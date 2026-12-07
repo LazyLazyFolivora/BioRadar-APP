@@ -15,6 +15,10 @@ class Envelope(BaseModel, Generic[T]):
     message: str = "ok"
     contract_version: str = "v1.1"
     coverage_statement: str = ""
+    coverage: dict | None = None
+    sources_fresh_to: dict = Field(default_factory=dict)
+    guardrail_notice: str | None = None
+    mock: bool = False
     total: int | None = None
     data: T
 
@@ -116,6 +120,8 @@ class ArticleDetail(ArticleSummary):
 class ArticlePage(BaseModel):
     items: list[ArticleSummary]
     next_cursor: str | None
+    total: int | None = None
+    next_page: int | None = None
 
 
 class TopicView(BaseModel):
@@ -158,6 +164,8 @@ class TopicCreated(BaseModel):
     saved: bool
     upstream_saved: bool
     push_enabled: bool
+    first_report_id: str | None = None
+    effective_status_after_action: str = "专题定义已保存；请运行专题生成首篇研报，系统推送未启用。"
 
 
 class Recipe(BaseModel):

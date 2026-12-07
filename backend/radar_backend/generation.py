@@ -106,6 +106,9 @@ async def query(model: Model, mcp: CachedMCP, task: dict, skill: Skill, budget: 
                     name = function.get("name", "")
                     args = {}
                     cached = False
+                    recorded_call = False
+                    executed_args = {}
+                    pages = []
                     try:
                         args = json.loads(function.get("arguments", "{}"))
                         if not isinstance(args, dict):
@@ -129,38 +132,100 @@ async def query(model: Model, mcp: CachedMCP, task: dict, skill: Skill, budget: 
                             no_progress += 1
                         else:
                             seen.add(key)
-                            payload, cached = await mcp.call(name, args)
-                            status = normalized_status(payload)
-                            result.coverage.append(coverage(payload))
-                            if status != "normal":
-                                result.gaps.append(str(payload.get("coverage_statement") or status))
+                            pages = []
+                            page_args = dict(args)
+                            page_cursors = set()
                             before = digest(known_cards)
-                            publishable = status in {"normal", "partial_coverage", "pending_review"}
-                            material = extract_cards(payload)
-                            if not material:
-                                material = structured_evidence(name, args, payload)
-                            if name == "evidence_inspect":
-                                material += inspected_evidence(payload)
-                            for card in material if publishable else []:
-                                from .sync import upstream_namespace
+                            while True:
+                                recorded_call = False
+                                executed_args = dict(page_args)
+                                payload, cached = await mcp.call(name, page_args)
+                                status = normalized_status(payload)
+                                result.coverage.append(coverage(payload))
+                                if status != "normal":
+                                    result.gaps.append(str(payload.get("coverage_statement") or status))
+                                publishable = status in {"normal", "partial_coverage", "pending_review"}
+                                material = extract_cards(payload)
+                                if not material:
+                                    material = structured_evidence(name, page_args, payload)
+                                if name == "evidence_inspect":
+                                    material += inspected_evidence(payload)
+                                for card in material if publishable else []:
+                                    from .sync import upstream_namespace
 
-                                card["upstream_namespace"] = upstream_namespace(mcp.settings)
-                                if card["card_id"] in known_cards or len(known_cards) < budget.max_cards:
-                                    known_cards[card["card_id"]] = card
-                            if material:
+                                    card["upstream_namespace"] = upstream_namespace(mcp.settings)
+                                    if card["card_id"] in known_cards or len(known_cards) < budget.max_cards:
+                                        known_cards[card["card_id"]] = card
+                                if len(known_cards) >= budget.max_cards:
+                                    result.gaps.append("资料数量达到预算，不能将当前材料视为全量。")
+                                if material:
+                                    payload = {
+                                        **payload,
+                                        "reference_materials": [
+                                            {
+                                                k: c.get(k)
+                                                for k in (
+                                                    "card_id",
+                                                    "record_kind",
+                                                    "result_nature",
+                                                    "source_name",
+                                                )
+                                            }
+                                            for c in material
+                                        ],
+                                    }
+                                pages.append(payload)
+                                next_cursor = payload.get("next_cursor")
+                                result.trace.append(
+                                    {
+                                        "tool": name,
+                                        "arguments": dict(page_args),
+                                        "status": normalized_status(payload),
+                                        "cache_hit": cached,
+                                        "elapsed_ms": int((time.monotonic() - start) * 1000),
+                                        "automatic_page": page_args != args,
+                                        "card_ids": [
+                                            c["card_id"] for c in payload.get("reference_materials", [])
+                                        ],
+                                    }
+                                )
+                                recorded_call = True
+                                if payload.get("dropped_fields"):
+                                    result.gaps.append(
+                                        "部分原文字段未返回，需要按上游提示精读补齐；不能把缺失字段当作没有相关事实。"
+                                    )
+                                if not next_cursor:
+                                    if payload.get("remaining_count", 0) or (
+                                        payload.get("truncation_warning")
+                                        and payload.get("remaining_count") != 0
+                                    ):
+                                        result.gaps.append(
+                                            "上游返回不完整且没有后续游标，需要缩小范围或补查，不能据此判断不存在。"
+                                        )
+                                    break
+                                if "cursor" not in parameters.get("properties", {}):
+                                    result.gaps.append("上游结果未取全，当前工具没有可用的分页参数。")
+                                    break
+                                if calls >= budget.max_calls or len(known_cards) >= budget.max_cards:
+                                    result.gaps.append(
+                                        "分页达到查询预算，后续结果尚未读取，不能将当前材料视为全量。"
+                                    )
+                                    break
+                                cursor_key = digest(next_cursor)
+                                if cursor_key in page_cursors:
+                                    result.gaps.append("上游分页游标重复，已停止翻页；结果可能不完整。")
+                                    break
+                                page_cursors.add(cursor_key)
+                                page_args = {**args, "cursor": next_cursor}
+                                seen.add(digest([name, page_args]))
+                                calls += 1
+                            if len(pages) > 1:
                                 payload = {
-                                    **payload,
+                                    **pages[0],
+                                    "pages": pages,
+                                    "next_cursor": pages[-1].get("next_cursor"),
                                     "reference_materials": [
-                                        {
-                                            k: c.get(k)
-                                            for k in (
-                                                "card_id",
-                                                "record_kind",
-                                                "result_nature",
-                                                "source_name",
-                                            )
-                                        }
-                                        for c in material
+                                        c for page in pages for c in page.get("reference_materials", [])
                                     ],
                                 }
                             # Ontology and entity resolution are useful even before cards exist.
@@ -175,18 +240,25 @@ async def query(model: Model, mcp: CachedMCP, task: dict, skill: Skill, budget: 
                     except (ValueError, PipelineError) as exc:
                         if isinstance(exc, PipelineError) and exc.retryable:
                             raise
-                        payload = {"status": "tool_error", "message": str(exc)[:1000]}
-                        no_progress += 1
-                    result.trace.append(
-                        {
-                            "tool": name,
-                            "arguments": args,
-                            "status": normalized_status(payload),
-                            "cache_hit": cached,
-                            "elapsed_ms": int((time.monotonic() - start) * 1000),
-                            "card_ids": [c["card_id"] for c in payload.get("reference_materials", [])],
+                        if pages and pages[-1].get("next_cursor"):
+                            result.gaps.append("后续分页读取失败，已保留先前材料，当前结果不完整。")
+                        payload = {
+                            "status": "tool_error",
+                            "message": str(exc)[:1000],
+                            "coverage_gaps": result.gaps,
                         }
-                    )
+                        no_progress += 1
+                    if not recorded_call:
+                        result.trace.append(
+                            {
+                                "tool": name,
+                                "arguments": executed_args or args,
+                                "status": normalized_status(payload),
+                                "cache_hit": cached,
+                                "elapsed_ms": int((time.monotonic() - start) * 1000),
+                                "card_ids": [c["card_id"] for c in payload.get("reference_materials", [])],
+                            }
+                        )
                     serialized = json.dumps(payload, ensure_ascii=False)
                     if len(serialized) > budget.max_tool_chars:
                         serialized = json.dumps(
@@ -195,6 +267,9 @@ async def query(model: Model, mcp: CachedMCP, task: dict, skill: Skill, budget: 
                                 "truncated": True,
                                 "message": "回包过长，仅保留预览。请缩小查询范围或按卡号取详情。",
                                 "preview": serialized[: budget.max_tool_chars],
+                                "next_cursor": payload.get("next_cursor"),
+                                "reference_materials": payload.get("reference_materials", []),
+                                "coverage_gaps": result.gaps,
                             },
                             ensure_ascii=False,
                         )
@@ -214,6 +289,8 @@ async def query(model: Model, mcp: CachedMCP, task: dict, skill: Skill, budget: 
     result.cards = list(known_cards.values())
     if result.stop_reason not in {"evidence_sufficient", "agent_finished"}:
         result.gaps.append(f"查询停止原因：{result.stop_reason}")
+    if result.gaps and result.stop_reason == "evidence_sufficient":
+        result.stop_reason = "coverage_gap"
     result.gaps = list(dict.fromkeys(result.gaps))
     return result
 

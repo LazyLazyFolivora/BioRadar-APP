@@ -961,6 +961,617 @@
         }
       }
     },
+    "/api/v1/mobile/reports/{report_id}/export": {
+      "get": {
+        "summary": "Export Report",
+        "operationId": "export_report_api_v1_mobile_reports__report_id__export_get",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Report Id"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "docx",
+                "md"
+              ],
+              "type": "string",
+              "default": "docx",
+              "title": "Format"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mobile/notifications": {
+      "get": {
+        "summary": "Notifications",
+        "operationId": "notifications_api_v1_mobile_notifications_get",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "name": "unread_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Unread Only"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Page Size"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_dict_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mobile/notifications/read": {
+      "post": {
+        "summary": "Read Notifications",
+        "operationId": "read_notifications_api_v1_mobile_notifications_read_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadNotices"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_dict_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mobile/topics/{topic_id}/subscribe": {
+      "post": {
+        "summary": "Subscribe",
+        "operationId": "subscribe_api_v1_mobile_topics__topic_id__subscribe_post",
+        "parameters": [
+          {
+            "name": "topic_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Topic Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubscriptionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_dict_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mobile/docs/{doc_id}/feedback": {
+      "post": {
+        "summary": "Feedback",
+        "operationId": "feedback_api_v1_mobile_docs__doc_id__feedback_post",
+        "parameters": [
+          {
+            "name": "doc_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Doc Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_dict_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mobile/judgments": {
+      "get": {
+        "summary": "Judgments",
+        "operationId": "judgments_api_v1_mobile_judgments_get",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "name": "topic_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Topic Id"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Page Size"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_dict_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mobile/judgments/{judgment_id}": {
+      "get": {
+        "summary": "Judgment",
+        "operationId": "judgment_api_v1_mobile_judgments__judgment_id__get",
+        "parameters": [
+          {
+            "name": "judgment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Judgment Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_dict_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mobile/meta": {
+      "get": {
+        "summary": "Meta",
+        "operationId": "meta_api_v1_mobile_meta_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_dict_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mobile/provenance/{version_id}": {
+      "get": {
+        "summary": "Provenance",
+        "operationId": "provenance_api_v1_mobile_provenance__version_id__get",
+        "parameters": [
+          {
+            "name": "version_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Version Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_dict_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health/live": {
       "get": {
         "summary": "Live",
@@ -1135,6 +1746,105 @@
             }
           },
           {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 10000,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 100,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page Size"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "all",
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "topic_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Topic Id"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "all",
+              "title": "Category"
+            }
+          },
+          {
+            "name": "track",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "all",
+              "title": "Track"
+            }
+          },
+          {
             "name": "authorization",
             "in": "header",
             "required": false,
@@ -1157,7 +1867,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_ArticlePage_"
+                  "$ref": "#/components/schemas/Envelope_dict_"
                 }
               }
             }
@@ -1360,7 +2070,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_ArticleDetail_"
+                  "$ref": "#/components/schemas/Envelope_dict_"
                 }
               }
             }
@@ -1416,7 +2126,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_ArticleDetail_"
+                  "$ref": "#/components/schemas/Envelope_dict_"
                 }
               }
             }
@@ -1736,7 +2446,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_TopicList_"
+                  "$ref": "#/components/schemas/Envelope_dict_"
                 }
               }
             }
@@ -2113,122 +2823,6 @@
   },
   "components": {
     "schemas": {
-      "ArticleDetail": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "kind": {
-            "type": "string",
-            "title": "Kind"
-          },
-          "source": {
-            "type": "string",
-            "title": "Source"
-          },
-          "topic_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Topic Id"
-          },
-          "revision": {
-            "type": "integer",
-            "title": "Revision"
-          },
-          "title": {
-            "type": "string",
-            "title": "Title"
-          },
-          "summary": {
-            "type": "string",
-            "title": "Summary"
-          },
-          "published_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Published At"
-          },
-          "as_of_date": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "As Of Date"
-          },
-          "tags": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Tags"
-          },
-          "is_demo": {
-            "type": "boolean",
-            "title": "Is Demo"
-          },
-          "recommendation_reasons": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Recommendation Reasons"
-          },
-          "body": {
-            "type": "string",
-            "title": "Body"
-          },
-          "sections": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "type": "array",
-            "title": "Sections"
-          },
-          "coverage": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Coverage"
-          },
-          "citations": {
-            "items": {
-              "$ref": "#/components/schemas/Citation"
-            },
-            "type": "array",
-            "title": "Citations"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "kind",
-          "source",
-          "topic_id",
-          "revision",
-          "title",
-          "summary",
-          "published_at",
-          "as_of_date",
-          "tags",
-          "is_demo",
-          "body",
-          "sections",
-          "coverage",
-          "citations"
-        ],
-        "title": "ArticleDetail"
-      },
       "ArticlePage": {
         "properties": {
           "items": {
@@ -2248,6 +2842,28 @@
               }
             ],
             "title": "Next Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "next_page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Page"
           }
         },
         "type": "object",
@@ -2389,67 +3005,6 @@
         ],
         "title": "Budget"
       },
-      "Citation": {
-        "properties": {
-          "citation_no": {
-            "type": "integer",
-            "title": "Citation No"
-          },
-          "card_id": {
-            "type": "string",
-            "title": "Card Id"
-          },
-          "card_revision": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Card Revision"
-          },
-          "evidence_version_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Evidence Version Id"
-          },
-          "source_name": {
-            "type": "string",
-            "title": "Source Name"
-          },
-          "result_nature": {
-            "type": "string",
-            "title": "Result Nature"
-          },
-          "support_note": {
-            "type": "string",
-            "title": "Support Note"
-          },
-          "snapshot": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Snapshot"
-          }
-        },
-        "type": "object",
-        "required": [
-          "citation_no",
-          "card_id",
-          "source_name",
-          "result_nature",
-          "support_note",
-          "snapshot"
-        ],
-        "title": "Citation"
-      },
       "ConfigDocument": {
         "properties": {
           "policy": {
@@ -2539,54 +3094,6 @@
         ],
         "title": "CreateTopicRequest"
       },
-      "Envelope_ArticleDetail_": {
-        "properties": {
-          "code": {
-            "type": "integer",
-            "title": "Code",
-            "default": 0
-          },
-          "status": {
-            "type": "string",
-            "title": "Status",
-            "default": "normal"
-          },
-          "message": {
-            "type": "string",
-            "title": "Message",
-            "default": "ok"
-          },
-          "contract_version": {
-            "type": "string",
-            "title": "Contract Version",
-            "default": "v1.1"
-          },
-          "coverage_statement": {
-            "type": "string",
-            "title": "Coverage Statement",
-            "default": ""
-          },
-          "total": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Total"
-          },
-          "data": {
-            "$ref": "#/components/schemas/ArticleDetail"
-          }
-        },
-        "type": "object",
-        "required": [
-          "data"
-        ],
-        "title": "Envelope[ArticleDetail]"
-      },
       "Envelope_ArticlePage_": {
         "properties": {
           "code": {
@@ -2613,6 +3120,39 @@
             "type": "string",
             "title": "Coverage Statement",
             "default": ""
+          },
+          "coverage": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage"
+          },
+          "sources_fresh_to": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Sources Fresh To"
+          },
+          "guardrail_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guardrail Notice"
+          },
+          "mock": {
+            "type": "boolean",
+            "title": "Mock",
+            "default": false
           },
           "total": {
             "anyOf": [
@@ -2662,6 +3202,39 @@
             "title": "Coverage Statement",
             "default": ""
           },
+          "coverage": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage"
+          },
+          "sources_fresh_to": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Sources Fresh To"
+          },
+          "guardrail_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guardrail Notice"
+          },
+          "mock": {
+            "type": "boolean",
+            "title": "Mock",
+            "default": false
+          },
           "total": {
             "anyOf": [
               {
@@ -2709,6 +3282,39 @@
             "type": "string",
             "title": "Coverage Statement",
             "default": ""
+          },
+          "coverage": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage"
+          },
+          "sources_fresh_to": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Sources Fresh To"
+          },
+          "guardrail_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guardrail Notice"
+          },
+          "mock": {
+            "type": "boolean",
+            "title": "Mock",
+            "default": false
           },
           "total": {
             "anyOf": [
@@ -2758,6 +3364,39 @@
             "title": "Coverage Statement",
             "default": ""
           },
+          "coverage": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage"
+          },
+          "sources_fresh_to": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Sources Fresh To"
+          },
+          "guardrail_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guardrail Notice"
+          },
+          "mock": {
+            "type": "boolean",
+            "title": "Mock",
+            "default": false
+          },
           "total": {
             "anyOf": [
               {
@@ -2778,54 +3417,6 @@
           "data"
         ],
         "title": "Envelope[TopicDetail]"
-      },
-      "Envelope_TopicList_": {
-        "properties": {
-          "code": {
-            "type": "integer",
-            "title": "Code",
-            "default": 0
-          },
-          "status": {
-            "type": "string",
-            "title": "Status",
-            "default": "normal"
-          },
-          "message": {
-            "type": "string",
-            "title": "Message",
-            "default": "ok"
-          },
-          "contract_version": {
-            "type": "string",
-            "title": "Contract Version",
-            "default": "v1.1"
-          },
-          "coverage_statement": {
-            "type": "string",
-            "title": "Coverage Statement",
-            "default": ""
-          },
-          "total": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Total"
-          },
-          "data": {
-            "$ref": "#/components/schemas/TopicList"
-          }
-        },
-        "type": "object",
-        "required": [
-          "data"
-        ],
-        "title": "Envelope[TopicList]"
       },
       "Envelope_dict_": {
         "properties": {
@@ -2853,6 +3444,39 @@
             "type": "string",
             "title": "Coverage Statement",
             "default": ""
+          },
+          "coverage": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage"
+          },
+          "sources_fresh_to": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Sources Fresh To"
+          },
+          "guardrail_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guardrail Notice"
+          },
+          "mock": {
+            "type": "boolean",
+            "title": "Mock",
+            "default": false
           },
           "total": {
             "anyOf": [
@@ -2904,6 +3528,39 @@
             "title": "Coverage Statement",
             "default": ""
           },
+          "coverage": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage"
+          },
+          "sources_fresh_to": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Sources Fresh To"
+          },
+          "guardrail_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guardrail Notice"
+          },
+          "mock": {
+            "type": "boolean",
+            "title": "Mock",
+            "default": false
+          },
           "total": {
             "anyOf": [
               {
@@ -2928,6 +3585,31 @@
           "data"
         ],
         "title": "Envelope[list[JobView]]"
+      },
+      "FeedbackRequest": {
+        "properties": {
+          "mark": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "useful",
+                  "useless",
+                  "known"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mark"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mark"
+        ],
+        "title": "FeedbackRequest"
       },
       "GenerateRequest": {
         "properties": {
@@ -3228,7 +3910,7 @@
           "require_verified_platform": {
             "type": "boolean",
             "title": "Require Verified Platform",
-            "default": true
+            "default": false
           },
           "draft_attempts": {
             "type": "integer",
@@ -3321,116 +4003,25 @@
         ],
         "title": "Preset"
       },
-      "ReportSummary": {
+      "ReadNotices": {
         "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "kind": {
-            "type": "string",
-            "title": "Kind"
-          },
-          "source": {
-            "type": "string",
-            "title": "Source"
-          },
-          "topic_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Topic Id"
-          },
-          "revision": {
-            "type": "integer",
-            "title": "Revision"
-          },
-          "title": {
-            "type": "string",
-            "title": "Title"
-          },
-          "summary": {
-            "type": "string",
-            "title": "Summary"
-          },
-          "published_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Published At"
-          },
-          "as_of_date": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "As Of Date"
-          },
-          "tags": {
+          "notice_ids": {
             "items": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             },
             "type": "array",
-            "title": "Tags"
+            "maxItems": 200,
+            "title": "Notice Ids"
           },
-          "is_demo": {
+          "all": {
             "type": "boolean",
-            "title": "Is Demo"
-          },
-          "recommendation_reasons": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Recommendation Reasons"
-          },
-          "report_id": {
-            "type": "string",
-            "title": "Report Id"
-          },
-          "badges": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Badges"
-          },
-          "biocheck_status": {
-            "type": "string",
-            "title": "Biocheck Status"
-          },
-          "content_available": {
-            "type": "boolean",
-            "title": "Content Available"
+            "title": "All",
+            "default": false
           }
         },
         "type": "object",
-        "required": [
-          "id",
-          "kind",
-          "source",
-          "topic_id",
-          "revision",
-          "title",
-          "summary",
-          "published_at",
-          "as_of_date",
-          "tags",
-          "is_demo",
-          "report_id",
-          "badges",
-          "biocheck_status",
-          "content_available"
-        ],
-        "title": "ReportSummary"
+        "title": "ReadNotices"
       },
       "Skill": {
         "properties": {
@@ -3516,6 +4107,19 @@
         ],
         "title": "Skill"
       },
+      "SubscriptionRequest": {
+        "properties": {
+          "push": {
+            "type": "boolean",
+            "title": "Push"
+          }
+        },
+        "type": "object",
+        "required": [
+          "push"
+        ],
+        "title": "SubscriptionRequest"
+      },
       "TopicCreated": {
         "properties": {
           "topic": {
@@ -3532,6 +4136,22 @@
           "push_enabled": {
             "type": "boolean",
             "title": "Push Enabled"
+          },
+          "first_report_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Report Id"
+          },
+          "effective_status_after_action": {
+            "type": "string",
+            "title": "Effective Status After Action",
+            "default": "专题定义已保存；请运行专题生成首篇研报，系统推送未启用。"
           }
         },
         "type": "object",
@@ -3651,30 +4271,6 @@
           "reports"
         ],
         "title": "TopicDetail"
-      },
-      "TopicList": {
-        "properties": {
-          "live_topics": {
-            "items": {
-              "$ref": "#/components/schemas/TopicView"
-            },
-            "type": "array",
-            "title": "Live Topics"
-          },
-          "reports": {
-            "items": {
-              "$ref": "#/components/schemas/ReportSummary"
-            },
-            "type": "array",
-            "title": "Reports"
-          }
-        },
-        "type": "object",
-        "required": [
-          "live_topics",
-          "reports"
-        ],
-        "title": "TopicList"
       },
       "TopicView": {
         "properties": {

@@ -1,6 +1,8 @@
 package cn.bioradar.mobile;
 
 import android.util.Base64;
+import android.content.ContentValues;
+import android.provider.MediaStore;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 
@@ -62,7 +64,30 @@ final class MobileApi {
                 payload = readResponse(stream);
             }
             JSONObject reply = new JSONObject().put("status", status);
-            if (IMAGE_TYPES.contains(mime)) {
+            if (status == 200 && route.matches("/api/v1/mobile/reports/[A-Za-z0-9_-]+/export\\?format=(docx|md)")
+                && (mime.equals("text/markdown") || mime.equals("application/vnd.openxmlformats-officedocument.wordprocessingml.document"))) {
+                String extension = mime.equals("text/markdown") ? "md" : "docx";
+                var resolver = webView.getContext().getContentResolver();
+                var values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME, "BioRadar-report-" + System.currentTimeMillis() + "." + extension);
+                values.put(MediaStore.Downloads.MIME_TYPE, mime);
+                values.put(MediaStore.Downloads.IS_PENDING, 1);
+                var saved = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (saved == null) throw new IOException("Unable to create export");
+                try {
+                    try (var output = resolver.openOutputStream(saved)) {
+                        if (output == null) throw new IOException("Unable to write export");
+                        output.write(payload);
+                    }
+                    values.clear();
+                    values.put(MediaStore.Downloads.IS_PENDING, 0);
+                    resolver.update(saved, values, null, null);
+                } catch (Exception failure) {
+                    resolver.delete(saved, null, null);
+                    throw failure;
+                }
+                reply.put("exported", true);
+            } else if (IMAGE_TYPES.contains(mime)) {
                 reply.put("image", "data:" + mime + ";base64," + Base64.encodeToString(payload, Base64.NO_WRAP));
             } else {
                 reply.put("body", new String(payload, StandardCharsets.UTF_8));

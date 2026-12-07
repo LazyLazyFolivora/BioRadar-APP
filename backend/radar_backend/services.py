@@ -102,11 +102,16 @@ class ContentService:
     def __init__(self, db: Database, config: Configuration):
         self.db, self.config = db, config
 
-    def detail(self, content_id: str, owner: str, kind: str | None = None) -> ArticleDetail:
+    def detail(
+        self, content_id: str, owner: str, kind: str | None = None, *, include_withdrawn=False
+    ) -> ArticleDetail:
         with self.db.session() as session:
             content = session.scalar(
                 select(Content).where(
-                    Content.id == content_id, visible(Content, owner), Content.status == "published"
+                    Content.id == content_id,
+                    visible(Content, owner),
+                    Content.status.in_(["published", "withdrawn"] if include_withdrawn else ["published"]),
+                    Content.published_at.is_not(None),
                 )
             )
             if (
@@ -157,6 +162,11 @@ class ContentService:
         scope: dict | None = None,
         interests: list[str] | None = None,
         topic_id: str | None = None,
+        include_withdrawn: bool = False,
+        page_number: int | None = None,
+        since: datetime | None = None,
+        document_kind: str = "all",
+        brief_only: bool = False,
     ) -> ArticlePage:
         scope, interests = scope or {}, sorted(set(interests or []))[:20]
         policy = self.config.effective(self.db).policy
@@ -167,6 +177,10 @@ class ContentService:
                 scope,
                 interests,
                 topic_id,
+                include_withdrawn,
+                since.isoformat() if since else None,
+                document_kind,
+                brief_only,
                 policy.feed_days,
                 policy.freshness_weight,
                 policy.interest_weight,
@@ -194,7 +208,17 @@ class ContentService:
                 ContentRevision.content_id == Content.id, ContentRevision.revision == Content.current_revision
             ),
         )
-        base = base.where(Content.status == "published", Content.published_at <= anchor)
+        base = base.where(
+            Content.status.in_(["published", "withdrawn"] if include_withdrawn else ["published"]),
+            Content.published_at <= anchor,
+        )
+        if since:
+            base = base.where(Content.published_at > since)
+        if brief_only:
+            base = base.where(Content.kind == "brief")
+        if document_kind not in {"all", "news"}:
+            # There are no generated alerts/judgments yet. Unknown enums safely yield an empty page.
+            base = base.where(False)
         if self.config.settings.environment == "production":
             base = base.where(Content.is_demo.is_(False))
         if topic_id:
@@ -228,7 +252,7 @@ class ContentService:
             score.label("score"),
             func.row_number()
             .over(
-                partition_by=Content.id if mine or topic_id else Content.dedupe_key,
+                partition_by=Content.id if mine or topic_id or include_withdrawn else Content.dedupe_key,
                 order_by=(moment.desc(), Content.id.desc()),
             )
             .label("duplicate_no"),
@@ -250,6 +274,11 @@ class ContentService:
                 or_(ranked.c.score < after_score, and_(ranked.c.score == after_score, Content.id < after_id))
             )
         with self.db.session() as session:
+            total = (
+                session.scalar(select(func.count()).select_from(query.subquery())) if page_number else None
+            )
+            if page_number:
+                query = query.offset((page_number - 1) * limit)
             rows = session.execute(
                 query.order_by(ranked.c.score.desc(), Content.id.desc()).limit(limit + 1)
             ).all()
@@ -277,7 +306,12 @@ class ContentService:
                 self.config.settings.auth_secret,
                 algorithm="HS256",
             )
-        return ArticlePage(items=items, next_cursor=next_cursor)
+        return ArticlePage(
+            items=items,
+            next_cursor=next_cursor,
+            total=total,
+            next_page=page_number + 1 if page_number and len(rows) > limit else None,
+        )
 
     def empty_state(self) -> tuple[str, str]:
         with self.db.session() as session:
@@ -312,8 +346,17 @@ class TopicService:
             query = select(Topic).where(visible(Topic, owner), Topic.status == "active")
             if scope:
                 query = query.where(Topic.scope_json.contains(scope))
+            from .storage import TopicSubscription
+
+            subscribed = set(
+                session.scalars(
+                    select(TopicSubscription.topic_id).where(
+                        TopicSubscription.user_id == owner, TopicSubscription.push.is_(True)
+                    )
+                )
+            )
             return [
-                topic_view(t)
+                {**topic_view(t), "subscribed": t.id in subscribed}
                 for t in session.scalars(query.order_by(Topic.created_at.desc(), Topic.id).limit(200))
             ]
 

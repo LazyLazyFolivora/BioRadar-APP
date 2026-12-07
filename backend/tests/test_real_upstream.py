@@ -354,4 +354,7 @@ async def test_notice_withdraws_referenced_content_and_blocks_stale_finish(h, fi
     with h.db.session.begin() as session:
         with pytest.raises(PipelineError, match="已更正或撤回"):
             assert_current_materials(session, [card])
-    assert h.client.get(f"/api/v1/mobile/articles/{content_id}", headers=h.a).status_code == 404
+    withdrawn = h.client.get(f"/api/v1/mobile/articles/{content_id}", headers=h.a)
+    assert withdrawn.status_code == 200
+    assert withdrawn.json()["data"]["withdrawn"]
+    assert withdrawn.json()["data"]["revision"] == 2

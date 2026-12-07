@@ -133,11 +133,20 @@ def ingest_page(db, namespace, consumer_id, since_seq, payload):
                     continue
                 if not state.blocked and citation.snapshot_json.get("card_revision") == state.revision:
                     continue
-                content = session.get(Content, citation.content_id)
+                content = session.get(Content, citation.content_id, with_for_update=True)
                 if content.current_revision != citation.revision or content.status == "withdrawn":
                     continue
                 content.status = "withdrawn"
                 content.moderation_revision += 1
+                from .documents import record_change
+
+                record_change(
+                    session,
+                    content,
+                    "withdrawal",
+                    "所引用的资料已更新，本文暂时撤回，等待重新整理。",
+                    {"event_key": card.get("event_key"), "field_diffs": card.get("field_diffs", [])},
+                )
                 invalidated += 1
                 session.add(
                     AdminAudit(

@@ -98,6 +98,7 @@ class ContentRevision(Base):
     subject_tags: Mapped[list] = mapped_column(JSONB, default=list)
     as_of_date: Mapped[str | None] = mapped_column(String(32))
     coverage_json: Mapped[dict] = mapped_column(JSONB, default=dict)
+    document_json: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
@@ -219,6 +220,55 @@ class UpstreamCardState(Base):
     revision: Mapped[str | None] = mapped_column(Text)
     blocked: Mapped[bool] = mapped_column(default=False)
     payload: Mapped[dict] = mapped_column(JSONB)
+
+
+class DocumentReceipt(Base):
+    __tablename__ = "document_receipts"
+    user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    content_id: Mapped[str] = mapped_column(ForeignKey("contents.id"), primary_key=True)
+    delivered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DocumentChange(Base):
+    __tablename__ = "document_changes"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    content_id: Mapped[str] = mapped_column(ForeignKey("contents.id"), index=True)
+    revision: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(32))
+    summary: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(Text)
+    details: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(String(128), index=True)
+    content_id: Mapped[str] = mapped_column(ForeignKey("contents.id"), index=True)
+    event_key: Mapped[str] = mapped_column(String(160))
+    kind: Mapped[str] = mapped_column(String(32))
+    title: Mapped[str] = mapped_column(Text)
+    summary: Mapped[str] = mapped_column(Text)
+    details: Mapped[dict] = mapped_column(JSONB, default=dict)
+    read: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (UniqueConstraint("user_id", "event_key", name="uq_notice_event_user"),)
+
+
+class TopicSubscription(Base):
+    __tablename__ = "topic_subscriptions"
+    user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    topic_id: Mapped[str] = mapped_column(ForeignKey("topics.id"), primary_key=True)
+    push: Mapped[bool] = mapped_column(default=True)
+
+
+class DocumentFeedback(Base):
+    __tablename__ = "document_feedback"
+    user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    content_id: Mapped[str] = mapped_column(ForeignKey("contents.id"), primary_key=True)
+    mark: Mapped[str | None] = mapped_column(String(16))
 
 
 class Database:

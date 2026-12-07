@@ -281,14 +281,14 @@ async function renderPulse() {
 
 function reportCard(report) {
   const detail = node('div', 'report-left', node('div', 'report-title', report.title),
-    node('div', 'report-desc', report.summary),
+    node('div', 'report-desc', report.lead || report.summary),
     node('div', 'report-foot', list(report.badges).map(label => pill(label, 'teal')), !mobileApi.contentBackend && checkBadge(report.biocheck_status),
       node('span', '', report.published_at)));
   const thumb = node('div', 'report-thumb');
   if (report.cover_media_sha256) loadMedia(thumb, report.cover_media_sha256, '研报配图');
   const card = node('article', 'card report-card', detail, thumb);
-  if (report.content_available) {
-    detail.append(button('阅读专题简报 ›', () => openGeneratedArticle(report.id || report.report_id, true)));
+  if (report.content_available || report.doc_type === 'report') {
+    detail.append(button('阅读专题简报 ›', () => openGeneratedArticle(report.doc_id || report.id || report.report_id, true)));
   }
   if (report.version_id) {
     detail.append(button('查看引用原件 ›', () => openProvenance(report.version_id)));
@@ -311,10 +311,14 @@ async function renderReports() {
     }), node('strong', '', selected?.label || '当前专题')) : null;
     const compiled = selected?.recipe ? (mobileApi.contentBackend
       ? node('div', 'notice', '研究配置已保存，可随时生成新的专题简报。',
-        button('运行专题', () => generateTopicReport(selected.topic_id)))
+        button('运行专题', () => generateTopicReport(selected.topic_id)),
+        button(selected.subscribed ? '取消关注' : '关注专题', async () => {
+          try { const result = await mobileApi.request('/topics/' + encodeURIComponent(selected.topic_id) + '/subscribe', { body: { push: !selected.subscribed } }); toast(result.data.effective_status_after_action); renderReports(); }
+          catch (error) { toast(message(error)); }
+        }))
       : notice('配方已保存在本机。接入网关后可生成专题简报。')) : null;
     const reports = list(data.reports);
-    target.replaceChildren(...[header, overlapStatus(response), compiled, ...reports.map(reportCard),
+    target.replaceChildren(...[mobileApi.contentBackend && button('在跟的研判', openJudgments), header, overlapStatus(response), compiled, ...reports.map(reportCard),
       !reports.length && !compiled && fallbackEmpty(response, '该专题暂无简报。')].filter(Boolean));
   } catch (error) {
     if (current('topics', serial)) target.replaceChildren(notice(message(error), '', renderReports));
@@ -796,8 +800,8 @@ async function openProvenance(id) {
       node('div', 'form-row', checkBadge(data.biocheck_status),
         data.source_tier && pill(levels[data.source_tier] || data.source_tier, 'navy')),
       kv('来源', data.source_name), kv('发布日期', data.disclosed_date), kv('补录说明', data.late_arrival_note),
-      kv('版本', data.version_id), kv('SHA-256', data.sha256), kv('核验摘要', data.biocheck_summary),
-      data.quoted_excerpt && node('blockquote', 'provenance-excerpt', data.quoted_excerpt));
+      kv('资料说明', data.support_note),
+      (data.quoted_excerpt || data.excerpt) && node('blockquote', 'provenance-excerpt', data.quoted_excerpt || data.excerpt));
     if (data.original_url && mobileApi.connected) {
       try {
         const url = new URL(data.original_url);
@@ -934,6 +938,7 @@ function refreshConnection() {
   if ($('contentOverlay')) closeContentPanel();
   generatedFeed.mine = false;
   generatedFeed.cursors = [null];
+  generatedFeed.page = 1;
   closeProvenance();
   closeObjectPage();
   closeSearch();

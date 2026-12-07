@@ -379,6 +379,14 @@ def make_admin_router(db, config, jobs):
                 payload.action
             ]
             content.moderation_revision += 1
+            from .documents import notify_publication, record_change
+
+            if payload.action == "withdraw":
+                record_change(session, content, "withdrawal", payload.reason)
+            elif payload.action == "publish":
+                if previous == "withdrawn":
+                    record_change(session, content, "correction", payload.reason or "本文已重新发布。")
+                notify_publication(session, content)
             session.add(
                 AdminAudit(
                     actor=admin.username,

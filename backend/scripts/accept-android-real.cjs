@@ -70,7 +70,7 @@ async function main() {
         await openGeneratedArticle(${JSON.stringify(job.result_id)}, ${name === 'report'});
         const body=document.querySelector('#contentBody');
         return {title:body.querySelector('h2')?.textContent,
-          paragraphs:body.querySelectorAll('section .content-paragraph').length,
+          paragraphs:body.querySelectorAll('.reader-article .content-paragraph').length,
           citations:body.querySelectorAll('.content-citation').length};
       })()`);
       if (!rendered.title || rendered.paragraphs < 1 || rendered.citations < 1) {
@@ -91,6 +91,24 @@ async function main() {
     }
     fs.writeFileSync(`artifacts/android-${editorial ? 'editorial' : 'real'}-acceptance.json`, JSON.stringify({ connected, results }, null, 2));
     if (editorial) await evaluate(`openGeneratedArticle(${JSON.stringify(state.jobs.report.result_id)},true)`);
+    if (process.argv.includes('--v11')) {
+      const exported = await evaluate(`(async()=>{
+        const result = await mobileApi.request('/reports/' + ${JSON.stringify(state.jobs.report.result_id)} + '/export', {params:{format:'docx'}});
+        return Boolean(result.data?.exported);
+      })()`);
+      if (!exported) throw new Error('Android native export did not complete');
+      await evaluate(`(async()=>{closeContentPanel();await renderGeneratedFeed();
+        const b=[...document.querySelectorAll('#pulseSignalList button')].find(b=>b.textContent.startsWith('通知'));
+        if(!b)throw new Error('Notification entry missing'); b.click();})()`);
+      let opened = false;
+      for (let attempt = 0; attempt < 30 && !opened; attempt++) {
+        opened = await evaluate(`document.querySelector('#contentTitle').textContent==='通知' && [...document.querySelectorAll('#contentBody button')].some(b=>b.textContent==='全部标为已读')`);
+        if (!opened) await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      if (!opened) throw new Error('Notification button failed in Android');
+      fs.writeFileSync('artifacts/android-v11-acceptance.json', JSON.stringify({nativeDocxExport:exported,notifications:opened}));
+      await evaluate(`openGeneratedArticle(${JSON.stringify(state.jobs.report.result_id)},true)`);
+    }
     console.log(JSON.stringify({ connected, results }, null, 2));
   } finally {
     ws.close();

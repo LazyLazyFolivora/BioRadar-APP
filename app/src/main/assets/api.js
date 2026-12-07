@@ -70,6 +70,16 @@ const mobileApi = (() => {
       method, headers, redirect: 'error', body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(65000)
     });
+    if (res.ok && /\/reports\/[^/]+\/export\?/.test(route)) {
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'BioRadar-report.' + (route.includes('format=md') ? 'md' : 'docx');
+      document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      return { status: res.status, exported: true };
+    }
     if (res.ok && res.headers.get('content-type')?.startsWith('image/')) {
       const image = await new Promise((resolve, reject) => {
         res.blob().then(blob => {
@@ -89,6 +99,7 @@ const mobileApi = (() => {
     const route = prefix + path + (query ? '?' + query : '');
     const reply = await transport(base, route, body ? 'POST' : 'GET', body, token);
     if (reply.error) throw new Error(reply.error);
+    if (reply.exported) return { status: 'normal', data: { exported: true } };
     if (reply.status === 401 || reply.status === 403) {
       throw new Error('登录已失效或访问权限不足，请检查连接设置。');
     }
@@ -246,14 +257,15 @@ const mobileApi = (() => {
   return {
     get connected() { return Boolean(connection); },
     get account() { return connection?.user || ''; },
-    get contentBackend() { return Boolean(connection?.capabilities?.generated_content); },
+    get contentBackend() { return Boolean(connection?.capabilities?.generated_content || connection?.capabilities?.document_contract); },
+    get canGenerate() { return Boolean(connection?.capabilities?.generated_content); },
     get backendDemo() { return Boolean(connection?.capabilities?.is_demo); },
     async connect(address, username, password) {
       const origin = validateBase(address);
       const reply = await remote(origin, '', '/auth/login', null, { username, password });
       if (!reply.data?.token) throw new Error('接口未返回登录凭据。');
       connection = {
-        origin, token: reply.data.token, capabilities: reply.data.capabilities || {},
+        origin, token: reply.data.token, capabilities: { ...reply.data.capabilities, document_contract: reply.contract_version === 'v1.1' },
         user: reply.data.user?.display_name || reply.data.user?.name || username
       };
       writeLocal('lastOrigin', origin);

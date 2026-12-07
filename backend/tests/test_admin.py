@@ -102,7 +102,10 @@ async def test_draft_publish_withdraw_and_private_isolation(h, admin):
         json={"action": "withdraw", "expected_revision": 2, "reason": "核实后重新生成"},
     )
     assert response.status_code == 200, response.text
-    assert h.client.get(M + "/articles/" + content_id, headers=h.a).status_code == 404
+    withdrawn = h.client.get(M + "/articles/" + content_id, headers=h.a)
+    assert withdrawn.status_code == 200
+    assert withdrawn.json()["data"]["withdrawn"]
+    assert withdrawn.json()["data"]["corrections"][-1]["type"] == "withdrawal"
     private = h.jobs.submit(kind="brief", owner="alice", prompt="用户私人监管研究", scope={}, key="private")
     await run_one(h.jobs, h.pipeline, private.id)
     with h.db.session() as session:

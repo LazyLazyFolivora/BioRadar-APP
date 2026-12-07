@@ -204,6 +204,10 @@ class Jobs:
                         )
                     )
                 current.result_content_id = content.id
+                from .documents import notify_publication
+
+                session.flush()
+                notify_publication(session, content)
             current.result_json = output
             current.status, current.finished_at = "succeeded", now()
             current.lease_token = current.lease_until = None
