@@ -1,0 +1,230 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    create_engine,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def new_id() -> str:
+    return str(uuid4())
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Topic(Base):
+    __tablename__ = "topics"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    source: Mapped[str] = mapped_column(String(16))
+    owner_user_id: Mapped[str | None] = mapped_column(String(128), index=True)
+    preset_key: Mapped[str | None] = mapped_column(String(80), unique=True)
+    compile_job_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), unique=True)
+    title: Mapped[str] = mapped_column(String(200))
+    prompt: Mapped[str] = mapped_column(Text)
+    scope_json: Mapped[dict] = mapped_column(JSONB, default=dict)
+    recipe_json: Mapped[dict] = mapped_column(JSONB, default=dict)
+    config_revision: Mapped[int] = mapped_column(Integer, default=1)
+    upstream_recipe_id: Mapped[str | None] = mapped_column(Text)
+    upstream_save_status: Mapped[str] = mapped_column(String(32), default="not_requested")
+    schedule_config: Mapped[dict] = mapped_column(JSONB, default=dict)
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    pin_to_home: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        CheckConstraint(
+            "(source = 'platform' AND owner_user_id IS NULL) OR "
+            "(source = 'user' AND owner_user_id IS NOT NULL)",
+            name="topic_owner",
+        ),
+    )
+
+
+class Content(Base):
+    __tablename__ = "contents"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    kind: Mapped[str] = mapped_column(String(24))
+    source: Mapped[str] = mapped_column(String(16))
+    owner_user_id: Mapped[str | None] = mapped_column(String(128), index=True)
+    topic_id: Mapped[str | None] = mapped_column(ForeignKey("topics.id"), index=True)
+    current_revision: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(String(16), default="published")
+    # Used for semantic ordering; completion time must not move older runs ahead of newer runs.
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    moderation_revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    input_scope: Mapped[dict] = mapped_column(JSONB, default=dict)
+    dedupe_key: Mapped[str] = mapped_column(String(64))
+    is_demo: Mapped[bool] = mapped_column(default=False)
+    __table_args__ = (
+        CheckConstraint(
+            "(source = 'platform' AND owner_user_id IS NULL) OR "
+            "(source = 'user' AND owner_user_id IS NOT NULL)",
+            name="content_owner",
+        ),
+        CheckConstraint("kind IN ('brief', 'topic_report')", name="content_kind"),
+        CheckConstraint("kind != 'topic_report' OR topic_id IS NOT NULL", name="report_topic"),
+        Index("ix_contents_feed", "source", "status", "published_at", "id"),
+    )
+
+
+class ContentRevision(Base):
+    __tablename__ = "content_revisions"
+    content_id: Mapped[str] = mapped_column(ForeignKey("contents.id"), primary_key=True)
+    revision: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(String(300))
+    summary: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
+    sections_json: Mapped[list] = mapped_column(JSONB)
+    subject_tags: Mapped[list] = mapped_column(JSONB, default=list)
+    as_of_date: Mapped[str | None] = mapped_column(String(32))
+    coverage_json: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ContentCitation(Base):
+    __tablename__ = "content_citations"
+    content_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    revision: Mapped[int] = mapped_column(Integer, primary_key=True)
+    citation_no: Mapped[int] = mapped_column(Integer, primary_key=True)
+    upstream_card_id: Mapped[str] = mapped_column(Text, index=True)
+    upstream_card_revision: Mapped[str | None] = mapped_column(Text)
+    evidence_version_id: Mapped[str | None] = mapped_column(Text)
+    result_nature: Mapped[str] = mapped_column(String(24))
+    snapshot_json: Mapped[dict] = mapped_column(JSONB)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["content_id", "revision"], ["content_revisions.content_id", "content_revisions.revision"]
+        ),
+    )
+
+
+class GenerationJob(Base):
+    __tablename__ = "generation_jobs"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    kind: Mapped[str] = mapped_column(String(24))
+    owner_user_id: Mapped[str | None] = mapped_column(String(128), index=True)
+    topic_id: Mapped[str | None] = mapped_column(ForeignKey("topics.id"))
+    idempotency_scope: Mapped[str] = mapped_column(String(180))
+    idempotency_key: Mapped[str] = mapped_column(String(128))
+    request_hash: Mapped[str] = mapped_column(String(64))
+    input_json: Mapped[dict] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(16), default="queued")
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0)
+    lease_token: Mapped[str | None] = mapped_column(Uuid(as_uuid=False))
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    result_content_id: Mapped[str | None] = mapped_column(ForeignKey("contents.id"))
+    result_json: Mapped[dict] = mapped_column(JSONB, default=dict)
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    error_message: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (
+        UniqueConstraint("idempotency_scope", "idempotency_key", name="uq_job_idempotency"),
+        CheckConstraint("status IN ('queued','running','succeeded','failed')", name="job_status"),
+        Index("ix_jobs_claim", "status", "available_at", "lease_until"),
+    )
+
+
+class MCPCache(Base):
+    __tablename__ = "mcp_cache"
+    cache_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tool_name: Mapped[str] = mapped_column(String(100))
+    input_hash: Mapped[str] = mapped_column(String(64))
+    response_json: Mapped[dict] = mapped_column(JSONB)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class Administrator(Base):
+    __tablename__ = "administrators"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    username: Mapped[str] = mapped_column(String(80), unique=True)
+    password_hash: Mapped[str] = mapped_column(Text)
+    active: Mapped[bool] = mapped_column(default=True)
+    token_version: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class AdminConfiguration(Base):
+    __tablename__ = "admin_configuration"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    data: Mapped[dict] = mapped_column(JSONB)
+    encrypted_secrets: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class AdminAudit(Base):
+    __tablename__ = "admin_audit"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    actor: Mapped[str] = mapped_column(String(128))
+    action: Mapped[str] = mapped_column(String(60))
+    object_id: Mapped[str] = mapped_column(String(128))
+    details: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+
+
+class WorkerHeartbeat(Base):
+    __tablename__ = "worker_heartbeats"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class UpstreamCursor(Base):
+    __tablename__ = "upstream_cursors"
+    namespace: Mapped[str] = mapped_column(String(64), primary_key=True)
+    consumer_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    committed_seq: Mapped[int] = mapped_column(default=0)
+    acked_seq: Mapped[int] = mapped_column(default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class UpstreamEvent(Base):
+    __tablename__ = "upstream_events"
+    namespace: Mapped[str] = mapped_column(String(64), primary_key=True)
+    consumer_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    is_preview: Mapped[bool] = mapped_column(primary_key=True)
+    seq: Mapped[int] = mapped_column(primary_key=True)
+    card_id: Mapped[str] = mapped_column(Text, index=True)
+    payload: Mapped[dict] = mapped_column(JSONB)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class UpstreamCardState(Base):
+    __tablename__ = "upstream_card_states"
+    namespace: Mapped[str] = mapped_column(String(64), primary_key=True)
+    card_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    last_seq: Mapped[int] = mapped_column()
+    revision: Mapped[str | None] = mapped_column(Text)
+    blocked: Mapped[bool] = mapped_column(default=False)
+    payload: Mapped[dict] = mapped_column(JSONB)
+
+
+class Database:
+    def __init__(self, url: str):
+        self.engine = create_engine(url, pool_pre_ping=True, pool_size=5, max_overflow=5)
+        self.session = sessionmaker(self.engine, expire_on_commit=False)
+
+    def close(self):
+        self.engine.dispose()

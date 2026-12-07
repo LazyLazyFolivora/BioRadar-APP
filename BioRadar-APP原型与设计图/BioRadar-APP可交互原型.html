@@ -1,0 +1,1485 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>药研雷达 BioRadar — 移动 APP 可交互原型 v2.0（省/校领导高位版 + MCP低代码专题）</title>
+<style>
+  :root {
+    --bg-outer: #EAF0F6;
+    --bg-screen: #F5F7FA;
+    --bg-card: #FFFFFF;
+    --navy: #0F3D6E;
+    --navy-dark: #0A2A4D;
+    --navy-soft: #EDF4FB;
+    --teal: #0D9488;
+    --teal-soft: #F0FDFA;
+    --emerald: #047857;
+    --emerald-soft: #ECFDF5;
+    --amber: #B45309;
+    --amber-soft: #FFFBEB;
+    --rose: #B91C1C;
+    --rose-soft: #FEF2F2;
+    --indigo: #4338CA;
+    --indigo-soft: #EEF2FF;
+    --text-1: #0F172A;
+    --text-2: #475569;
+    --text-3: #94A3B8;
+    --border: #E6ECF2;
+    --shadow-card: 0 2px 10px rgba(15, 61, 110, 0.04);
+    --radius-card: 14px;
+    --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", sans-serif;
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0;
+    font-family: var(--font-sans);
+    background: var(--bg-outer);
+    color: var(--text-1);
+    min-height: 100vh;
+  }
+
+  .stage {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 24px 20px;
+    display: flex;
+    gap: 28px;
+    align-items: flex-start;
+    justify-content: center;
+  }
+
+  .phone-wrap {
+    flex: 0 0 390px;
+    width: 390px;
+    height: 820px;
+    background: #111827;
+    border-radius: 46px;
+    padding: 11px;
+    box-shadow: 0 28px 60px rgba(15, 38, 68, 0.22), 0 4px 14px rgba(15, 38, 68, 0.1);
+    position: sticky;
+    top: 20px;
+  }
+  .phone-screen {
+    width: 100%;
+    height: 100%;
+    background: var(--bg-screen);
+    border-radius: 36px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+
+  .status-bar {
+    height: 36px;
+    padding: 10px 22px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--bg-card);
+    color: var(--text-1);
+    flex-shrink: 0;
+    z-index: 10;
+  }
+  .status-bar.navy-bar {
+    background: linear-gradient(180deg, #0D3560 0%, #12457A 100%);
+    color: #fff;
+  }
+  .status-notch {
+    width: 96px; height: 22px; background: #0B1220; border-radius: 99px;
+    position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
+    z-index: 12;
+  }
+  .status-icons { display: flex; gap: 5px; align-items: center; font-size: 11px; }
+
+  .app-body {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    position: relative;
+    scroll-behavior: smooth;
+  }
+  .app-body::-webkit-scrollbar { width: 0; height: 0; }
+
+  .tab-view { display: none; padding-bottom: 24px; }
+  .tab-view.active { display: block; }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 3px;
+    padding: 2px 7px; border-radius: 5px;
+    font-size: 10.5px; font-weight: 600; line-height: 1.4; white-space: nowrap;
+  }
+  .pill-fact { background: var(--emerald-soft); color: var(--emerald); }
+  .pill-clue { background: var(--amber-soft); color: var(--amber); border: 1px dashed #F59E0B66; }
+  .pill-alert { background: var(--rose-soft); color: var(--rose); }
+  .pill-navy { background: var(--navy-soft); color: var(--navy); }
+  .pill-teal { background: var(--teal-soft); color: var(--teal); }
+  .pill-indigo { background: var(--indigo-soft); color: var(--indigo); }
+  .pill-gray { background: #F1F5F9; color: var(--text-2); }
+
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+  }
+
+  /* ---------- TAB 1: PULSE (快讯) ---------- */
+  .pulse-header {
+    background: linear-gradient(180deg, #12457A 0%, #1B5A96 100%);
+    padding: 8px 14px 14px;
+    color: #fff;
+  }
+  .pulse-search-row { display: flex; align-items: center; gap: 8px; }
+  .region-btn {
+    background: rgba(255,255,255,0.18);
+    border: 1px solid rgba(255,255,255,0.28);
+    color: #fff; font-size: 12px; font-weight: 700;
+    padding: 6px 10px; border-radius: 99px; cursor: pointer;
+    display: flex; align-items: center; gap: 4px; white-space: nowrap;
+    transition: background .15s;
+  }
+  .region-btn:hover { background: rgba(255,255,255,0.28); }
+  .search-pill {
+    flex: 1; background: rgba(255,255,255,0.95); color: var(--text-3);
+    border-radius: 99px; padding: 7px 12px; font-size: 12px;
+    display: flex; align-items: center; gap: 6px; cursor: pointer;
+  }
+  .icon-btn-light {
+    width: 32px; height: 32px; border-radius: 50%;
+    background: rgba(255,255,255,0.14); border: none; color: #fff;
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+    position: relative;
+  }
+  .dot-badge {
+    width: 7px; height: 7px; background: #F43F5E; border-radius: 50%;
+    position: absolute; top: 6px; right: 6px; border: 1.5px solid #12457A;
+  }
+
+  .quick-grid {
+    display: flex; gap: 4px; overflow-x: auto;
+    background: var(--bg-card); padding: 12px 10px 10px;
+    border-bottom: 1px solid var(--border);
+    justify-content: space-between;
+  }
+  .quick-grid::-webkit-scrollbar { display: none; }
+  .quick-item {
+    flex: 0 0 66px;
+    display: flex; flex-direction: column; align-items: center; gap: 5px;
+    cursor: pointer; background: none; border: none; padding: 2px;
+  }
+  .quick-icon {
+    width: 38px; height: 38px; border-radius: 12px;
+    background: var(--navy-soft); color: var(--navy);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 17px; transition: transform .15s ease;
+  }
+  .quick-item:active .quick-icon { transform: scale(0.92); }
+  .quick-icon.teal { background: var(--teal-soft); color: var(--teal); }
+  .quick-icon.dashed {
+    background: #F8FAFC; color: var(--teal);
+    border: 1.5px dashed var(--teal); font-weight: 800; font-size: 18px;
+  }
+  .quick-label { font-size: 11px; color: var(--text-1); font-weight: 600; white-space: nowrap; }
+
+  .sub-tabs {
+    display: flex; gap: 16px; padding: 10px 14px 8px;
+    background: var(--bg-card); border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+  }
+  .sub-tab {
+    font-size: 13.5px; color: var(--text-2); font-weight: 500;
+    cursor: pointer; white-space: nowrap; position: relative; padding-bottom: 5px;
+    background: none; border: none;
+  }
+  .sub-tab.active { color: var(--navy); font-weight: 700; }
+  .sub-tab.active::after {
+    content: ""; position: absolute; left: 20%; right: 20%; bottom: 0;
+    height: 2.5px; border-radius: 2px; background: var(--teal);
+  }
+
+  .live-filter-strip {
+    display: flex; align-items: center; gap: 7px; padding: 9px 14px;
+    overflow-x: auto; background: var(--bg-screen);
+  }
+  .live-clock {
+    font-size: 11.5px; font-weight: 700; color: var(--navy);
+    display: flex; align-items: center; gap: 4px; white-space: nowrap;
+    padding-right: 4px; border-right: 1px solid #D8E1EB;
+  }
+  .pulse-dot {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--teal);
+    box-shadow: 0 0 0 3px rgba(13,148,136,0.2);
+  }
+  .chip-filter {
+    padding: 4px 10px; border-radius: 99px; font-size: 11.5px; font-weight: 500;
+    background: var(--bg-card); color: var(--text-2); border: 1px solid var(--border);
+    cursor: pointer; white-space: nowrap;
+  }
+  .chip-filter.active { background: var(--navy); color: #fff; border-color: var(--navy); }
+
+  .digest-card { margin: 0 12px 12px; padding: 13px 14px 6px; }
+  .digest-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .digest-title { font-size: 14.5px; font-weight: 700; color: var(--navy); display: flex; align-items: center; gap: 6px; }
+  .digest-sub { font-size: 10.5px; color: var(--emerald); font-weight: 600; background: var(--emerald-soft); padding: 2px 7px; border-radius: 99px; }
+
+  .signal-row {
+    display: flex; gap: 10px; padding: 10px 0;
+    border-top: 1px solid #F1F5F9; cursor: pointer;
+  }
+  .signal-row:hover { background: #FAFBFD; }
+  .signal-num {
+    font-size: 13px; font-weight: 800; color: var(--navy);
+    width: 20px; flex-shrink: 0; font-variant-numeric: tabular-nums; padding-top: 1px;
+  }
+  .signal-num.top3 { color: var(--teal); }
+  .signal-content { flex: 1; min-width: 0; }
+  .signal-text { font-size: 13px; line-height: 1.45; color: var(--text-1); font-weight: 500; margin-bottom: 5px; }
+  .signal-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; font-size: 10.5px; color: var(--text-3); }
+  .signal-ripple {
+    margin-top: 5px; padding: 5px 8px; border-radius: 7px;
+    background: var(--amber-soft); border: 1px dashed #F59E0B77;
+    font-size: 11px; color: #92400E; line-height: 1.4;
+  }
+
+  .ticker-bar {
+    background: #FFFFFF; border-top: 1px solid var(--border);
+    padding: 7px 14px; display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; flex-shrink: 0;
+  }
+  .ticker-item { display: flex; align-items: center; gap: 4px; color: var(--text-2); cursor: pointer; }
+  .ticker-val { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--navy); }
+  .ticker-val.teal { color: var(--teal); }
+  .ticker-val.rose { color: var(--rose); }
+
+  /* ---------- TAB 2: TOPICS WORKBENCH (可编排专题) ---------- */
+  .page-top-white {
+    background: var(--bg-card); padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .mcp-cta-btn {
+    background: linear-gradient(135deg, #0F3D6E 0%, #0D9488 100%);
+    color: #fff; border: none; border-radius: 99px;
+    padding: 6px 12px; font-size: 11.5px; font-weight: 700;
+    cursor: pointer; display: flex; align-items: center; gap: 4px;
+    box-shadow: 0 3px 8px rgba(15, 61, 110, 0.22);
+  }
+  .workbench-strip-card {
+    margin: 10px 12px 2px; padding: 10px 10px 8px;
+  }
+  .wb-strip-head {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 11px; color: var(--text-3); padding: 0 4px 8px;
+  }
+  .report-list { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+  .report-card { padding: 13px; display: flex; gap: 12px; align-items: stretch; cursor: pointer; }
+  .report-left { flex: 1; display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
+  .report-title { font-size: 14px; font-weight: 700; line-height: 1.42; color: var(--text-1); margin-bottom: 5px; }
+  .report-desc { font-size: 11.5px; color: var(--text-2); line-height: 1.4; margin-bottom: 8px; }
+  .report-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 10.5px; color: var(--text-3); }
+  .report-thumb {
+    width: 88px; height: 74px; border-radius: 10px; flex-shrink: 0;
+    border: 1px solid var(--border); background: #F8FAFC;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 5px; overflow: hidden; align-self: center;
+  }
+
+  /* ---------- TAB 3: ASK AI (豆包极简风) ---------- */
+  .ai-view-wrap { background: #FFFFFF; min-height: 100%; display: flex; flex-direction: column; padding-bottom: 12px; }
+  .ai-top { padding: 8px 16px 6px; display: flex; align-items: center; justify-content: space-between; }
+  .ai-title-wrap { text-align: center; }
+  .ai-title { font-size: 16px; font-weight: 800; color: var(--text-1); }
+  .ai-sub-pill { font-size: 10px; color: var(--emerald); background: var(--emerald-soft); padding: 1px 7px; border-radius: 99px; font-weight: 600; display: inline-block; margin-top: 2px; }
+  .segment-wrap { display: flex; justify-content: center; padding: 8px 16px 12px; }
+  .segment-control { background: #F1F5F9; border-radius: 99px; padding: 3px; display: inline-flex; width: 230px; }
+  .seg-btn {
+    flex: 1; border: none; background: transparent; border-radius: 99px;
+    padding: 7px 0; font-size: 13px; font-weight: 600; color: var(--text-2); cursor: pointer;
+  }
+  .seg-btn.active { background: #FFFFFF; color: var(--navy); box-shadow: 0 2px 6px rgba(15, 61, 110, 0.1); }
+  .chat-feed { padding: 4px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
+  .ai-greeting { text-align: center; padding: 18px 10px 8px; }
+  .ai-greeting h2 { margin: 0 0 6px; font-size: 19px; color: var(--text-1); }
+  .ai-greeting p { margin: 0; font-size: 12px; color: var(--text-3); }
+  .bubble-user {
+    align-self: flex-end; max-width: 86%;
+    background: var(--navy-soft); color: var(--navy-dark);
+    padding: 10px 13px; border-radius: 16px 16px 4px 16px;
+    font-size: 13px; line-height: 1.48; font-weight: 500;
+  }
+  .bubble-ai {
+    align-self: stretch; background: #FFFFFF; border: 1px solid var(--border);
+    border-radius: 16px; padding: 12px 13px; box-shadow: var(--shadow-card);
+  }
+  .ai-trust-head {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; color: var(--emerald); font-weight: 600;
+    padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid #F1F5F9;
+  }
+  .ai-list { margin: 4px 0 8px; padding-left: 16px; font-size: 12.5px; line-height: 1.55; color: var(--text-1); }
+  .cite-btn {
+    display: inline-flex; align-items: center; background: var(--navy-soft); color: var(--navy);
+    border: none; border-radius: 4px; padding: 0 5px; font-size: 10.5px; font-weight: 700; cursor: pointer; margin-left: 3px;
+  }
+  .source-carousel { display: flex; gap: 7px; overflow-x: auto; padding-top: 8px; border-top: 1px solid #F1F5F9; }
+  .source-mini-card { flex: 0 0 auto; background: #F8FAFC; border: 1px solid var(--border); border-radius: 9px; padding: 6px 9px; cursor: pointer; min-width: 110px; }
+  .source-mini-title { font-size: 11px; font-weight: 700; color: var(--navy); }
+  .source-mini-sub { font-size: 10px; color: var(--text-3); margin-top: 1px; }
+  .recommend-box { padding: 4px 14px 10px; }
+  .rec-label { font-size: 11.5px; color: var(--text-3); margin-bottom: 7px; font-weight: 600; }
+  .rec-chips { display: flex; flex-direction: column; gap: 7px; }
+  .rec-chip {
+    text-align: left; background: #F8FAFC; border: 1px solid var(--border);
+    border-radius: 11px; padding: 9px 12px; font-size: 12.5px; color: var(--text-1);
+    cursor: pointer; display: flex; align-items: center; justify-content: space-between;
+  }
+  .rec-chip:hover { border-color: var(--teal); background: var(--teal-soft); }
+  .ai-input-dock {
+    padding: 8px 12px; background: #FFFFFF; border-top: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .ai-input-box {
+    flex: 1; display: flex; align-items: center; gap: 8px;
+    background: #F5F7FA; border: 1px solid var(--border); border-radius: 99px; padding: 8px 12px;
+  }
+  .ai-input-box input { flex: 1; border: none; background: transparent; outline: none; font-size: 13px; color: var(--text-1); }
+  .ai-send-btn {
+    width: 30px; height: 30px; border-radius: 50%; border: none; background: var(--navy); color: #fff; cursor: pointer;
+  }
+
+  /* ---------- TAB 4: RADAR INSIGHTS (高位态势与区域对标) ---------- */
+  .kpi-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px 12px 10px; }
+  .kpi-card { padding: 11px 10px; }
+  .kpi-num { font-size: 19px; font-weight: 800; color: var(--navy); font-variant-numeric: tabular-nums; line-height: 1.15; }
+  .kpi-name { font-size: 11px; color: var(--text-2); font-weight: 600; margin-top: 3px; }
+  .kpi-sub { font-size: 10px; color: var(--teal); margin-top: 2px; font-weight: 600; }
+  .sec-card { margin: 0 12px 12px; padding: 13px 14px; }
+  .sec-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .sec-title { font-size: 14px; font-weight: 700; color: var(--text-1); }
+  .sec-tag { font-size: 10.5px; color: var(--text-3); }
+
+  .bar-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; }
+  .bar-name { width: 54px; font-weight: 700; color: var(--text-1); }
+  .bar-track { flex: 1; height: 9px; background: #EEF2F6; border-radius: 99px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 99px; background: #94A3B8; }
+  .bar-fill.js { background: linear-gradient(90deg, #0F3D6E, #0D9488); }
+  .bar-val { width: 42px; text-align: right; font-weight: 700; color: var(--navy); font-variant-numeric: tabular-nums; }
+
+  .track-row, .org-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 9px 0; border-top: 1px solid #F1F5F9; cursor: pointer;
+  }
+  .track-row:first-of-type, .org-row:first-of-type { border-top: none; padding-top: 2px; }
+  .track-name, .org-name { font-size: 13px; font-weight: 700; color: var(--text-1); }
+  .track-sub { font-size: 10.5px; color: var(--text-3); margin-top: 2px; }
+  .honest-note {
+    margin: 0 14px 12px; font-size: 11px; color: var(--text-3); line-height: 1.5;
+    padding: 8px 10px; background: #EEF3F8; border-radius: 9px;
+  }
+
+  /* ---------- TAB 5: CALENDAR ---------- */
+  .week-strip {
+    display: grid; grid-template-columns: repeat(7, 1fr);
+    background: var(--bg-card); padding: 10px 10px 12px;
+    border-bottom: 1px solid var(--border); text-align: center;
+  }
+  .day-cell { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px; border-radius: 12px; cursor: pointer; border: none; background: transparent; }
+  .day-wk { font-size: 10.5px; color: var(--text-3); }
+  .day-num { font-size: 14px; font-weight: 700; color: var(--text-1); }
+  .day-dot { width: 5px; height: 5px; border-radius: 50%; background: transparent; }
+  .day-dot.has { background: var(--teal); }
+  .day-cell.active { background: var(--navy); }
+  .day-cell.active .day-wk, .day-cell.active .day-num { color: #fff; }
+  .cal-list { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .cal-card { padding: 12px 13px; border-left: 3.5px solid var(--navy); cursor: pointer; }
+  .cal-card.teal { border-left-color: var(--teal); }
+  .cal-card.amber { border-left-color: #D97706; }
+  .cal-card.indigo { border-left-color: var(--indigo); }
+  .cal-card.emerald { border-left-color: var(--emerald); }
+  .cal-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .cal-title { font-size: 13.5px; font-weight: 700; color: var(--text-1); line-height: 1.4; margin-bottom: 5px; }
+  .cal-meta { font-size: 11px; color: var(--text-2); display: flex; align-items: center; justify-content: space-between; }
+  .remind-btn { border: 1px solid var(--border); background: #F8FAFC; color: var(--text-2); font-size: 10.5px; padding: 3px 8px; border-radius: 99px; cursor: pointer; font-weight: 600; }
+  .remind-btn.on { background: var(--teal-soft); color: var(--teal); border-color: var(--teal); }
+
+  /* ---------- BOTTOM NAV ---------- */
+  .bottom-nav {
+    height: 62px; background: #FFFFFF; border-top: 1px solid var(--border);
+    display: grid; grid-template-columns: repeat(5, 1fr); align-items: center;
+    padding: 0 4px 4px; flex-shrink: 0; position: relative; z-index: 15;
+  }
+  .nav-item {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px; background: none; border: none; cursor: pointer;
+    color: var(--text-3); font-size: 10.5px; font-weight: 600; padding: 4px 0;
+  }
+  .nav-item.active { color: var(--navy); }
+  .nav-ai-orb {
+    width: 44px; height: 44px; border-radius: 50%;
+    background: linear-gradient(135deg, #0F3D6E 0%, #0D9488 100%);
+    color: #fff; display: flex; align-items: center; justify-content: center;
+    margin-top: -18px; box-shadow: 0 6px 16px rgba(15, 61, 110, 0.32);
+    border: 3px solid #FFFFFF;
+  }
+
+  /* ---------- DROPDOWN: 战略视域展开面板 (01B) ---------- */
+  .scope-backdrop {
+    position: absolute; inset: 0; background: rgba(15, 23, 42, 0.48);
+    z-index: 35; display: none; flex-direction: column;
+  }
+  .scope-backdrop.open { display: flex; }
+  .scope-panel {
+    background: #FFFFFF; border-radius: 0 0 22px 22px;
+    padding: 12px 15px 16px; margin-top: 84px;
+    box-shadow: 0 18px 40px rgba(15, 23, 42, 0.2);
+    animation: slideDown .18s ease;
+  }
+  @keyframes slideDown { from { transform: translateY(-18px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+  .scope-sec-title { font-size: 11.5px; font-weight: 700; color: var(--text-3); margin: 10px 0 7px; }
+  .scope-sec-title:first-child { margin-top: 0; }
+  .scope-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+  .scope-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; }
+  .scope-pill {
+    border: 1px solid var(--border); background: #F8FAFC; color: var(--text-1);
+    border-radius: 9px; padding: 8px 6px; font-size: 12px; font-weight: 600;
+    cursor: pointer; text-align: center;
+  }
+  .scope-pill.active { background: var(--navy); color: #fff; border-color: var(--navy); }
+  .scope-pill.teal-active { background: var(--teal-soft); color: var(--teal); border-color: var(--teal); }
+  .scope-pool-card {
+    border: 1px solid var(--border); background: #F8FAFC; border-radius: 10px;
+    padding: 8px 10px; text-align: left; cursor: pointer;
+  }
+  .scope-pool-card.active { background: var(--navy-soft); border-color: var(--navy); }
+  .scope-pool-name { font-size: 12px; font-weight: 700; color: var(--text-1); }
+  .scope-pool-sub { font-size: 10.5px; color: var(--text-3); margin-top: 2px; }
+
+  /* ---------- OVERLAYS: MCP低代码定制专题 (02B) / 对象三层页 (06) / 原件抽屉 ---------- */
+  .overlay-page {
+    position: absolute; inset: 0; background: var(--bg-screen);
+    z-index: 38; display: none; flex-direction: column;
+    animation: slideInRight .2s ease;
+  }
+  .overlay-page.open { display: flex; }
+  @keyframes slideInRight { from { transform: translateX(100%); } to { transform: translateX(0); } }
+
+  .sheet-backdrop {
+    position: absolute; inset: 0; background: rgba(15, 23, 42, 0.48);
+    z-index: 45; display: none; align-items: flex-end;
+  }
+  .sheet-backdrop.open { display: flex; }
+  .bottom-sheet {
+    width: 100%; max-height: 80%; background: #FFFFFF;
+    border-radius: 22px 22px 0 0; padding: 10px 16px 20px; overflow-y: auto;
+    animation: slideUp .2s ease;
+  }
+  @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+  .sheet-handle { width: 38px; height: 4px; border-radius: 99px; background: #CBD5E1; margin: 0 auto 12px; }
+
+  .recipe-item {
+    display: flex; gap: 8px; align-items: flex-start;
+    padding: 8px 10px; background: #F8FAFC; border: 1px solid var(--border);
+    border-radius: 10px; margin-bottom: 7px; font-size: 11.5px;
+  }
+  .recipe-tag {
+    font-family: ui-monospace, Consolas, monospace;
+    background: var(--navy-soft); color: var(--navy);
+    padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 700;
+  }
+
+  .layer-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; background: #F1F5F9; padding: 3px; border-radius: 10px; }
+  .layer-tab { border: none; background: transparent; border-radius: 8px; padding: 7px 4px; font-size: 11.5px; font-weight: 700; color: var(--text-2); cursor: pointer; }
+  .layer-tab.active { background: #FFFFFF; color: var(--navy); box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+  .kv-row { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid #F1F5F9; font-size: 12px; }
+  .kv-k { color: var(--text-3); flex-shrink: 0; }
+  .kv-v { color: var(--text-1); font-weight: 600; text-align: right; }
+  .primary-btn {
+    width: 100%; padding: 11px; border: none; border-radius: 11px;
+    background: var(--navy); color: #fff; font-size: 13.5px; font-weight: 700; cursor: pointer; margin-top: 10px;
+  }
+
+  /* ---------- DESKTOP SPEC SIDEBAR ---------- */
+  .spec-panel {
+    flex: 1; max-width: 740px; background: #FFFFFF; border-radius: 20px;
+    padding: 24px 26px; border: 1px solid var(--border);
+    box-shadow: 0 10px 30px rgba(15, 61, 110, 0.06);
+  }
+  .spec-badge-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .spec-h1 { margin: 0 0 6px; font-size: 21px; color: var(--navy); }
+  .spec-lead { margin: 0 0 16px; font-size: 13.5px; color: var(--text-2); line-height: 1.6; }
+  .spec-box { background: #F8FAFC; border: 1px solid var(--border); border-radius: 14px; padding: 15px 18px; margin-bottom: 14px; }
+  .spec-box h3 { margin: 0 0 8px; font-size: 14.5px; color: var(--navy); }
+  .spec-box p, .spec-box li { font-size: 13px; color: var(--text-2); line-height: 1.65; }
+  .spec-box ul { margin: 6px 0 0; padding-left: 18px; }
+  .code-pill { font-family: ui-monospace, Consolas, monospace; background: #E2E8F0; color: #0F172A; font-size: 11.5px; padding: 1px 6px; border-radius: 4px; }
+  .demo-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .demo-btn {
+    border: 1px solid #CBD5E1; background: #fff; color: var(--navy);
+    padding: 7px 12px; border-radius: 9px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  }
+  .demo-btn:hover { background: var(--navy-soft); border-color: var(--navy); }
+  .demo-btn.highlight { background: var(--teal-soft); border-color: var(--teal); color: #0F766E; }
+
+  @media (max-width: 920px) { .stage { flex-direction: column; align-items: center; padding: 10px; } .spec-panel { width: 100%; max-width: 440px; } }
+  @media (max-width: 460px) {
+    .stage { padding: 0; }
+    .phone-wrap { width: 100%; flex: none; height: 100vh; border-radius: 0; padding: 0; position: static; }
+    .phone-screen { border-radius: 0; }
+    .status-notch, .spec-panel { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="stage">
+  <div class="phone-wrap">
+    <div class="phone-screen">
+      <div class="status-notch"></div>
+      <div id="statusBar" class="status-bar navy-bar">
+        <span>09:41</span>
+        <div class="status-icons"><span>5G</span><span>Wi-Fi</span><span>96%</span></div>
+      </div>
+
+      <div class="app-body" id="appBody">
+        <!-- ================= TAB 1: 快讯 ================= -->
+        <div id="tab-pulse" class="tab-view active">
+          <div class="pulse-header">
+            <div class="pulse-search-row">
+              <button class="region-btn" id="scopeTriggerBtn" onclick="toggleScopePanel()">
+                <span id="scopeLabel">江苏动态</span> <span id="scopeArrow">▾</span>
+              </button>
+              <div class="search-pill" onclick="switchTab('ask')">
+                🔍 搜企业、靶点、成分、受理号...
+              </div>
+              <button class="icon-btn-light" onclick="openProvenance('fda_glp1')" title="监管预警">
+                🔔<span class="dot-badge"></span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 可定制的本体快捷专题入口 -->
+          <div class="quick-grid" id="homeQuickTopics"></div>
+
+          <div class="sub-tabs" id="pulseSubTabs">
+            <button class="sub-tab active" onclick="filterPulse('all', this)">重要事件</button>
+            <button class="sub-tab" onclick="filterPulse('industry', this)">产业动态</button>
+            <button class="sub-tab" onclick="filterPulse('reg', this)">监管审评</button>
+            <button class="sub-tab" onclick="filterPulse('rd', this)">前沿科研</button>
+            <button class="sub-tab" onclick="filterPulse('pharm', this)">药学专题</button>
+          </div>
+
+          <div class="live-filter-strip">
+            <div class="live-clock"><span class="pulse-dot"></span> 12-04 09:40</div>
+            <button class="chip-filter active" onclick="filterTopic('all', this)">全部赛道</button>
+            <button class="chip-filter" onclick="filterTopic('GLP-1', this)">GLP-1</button>
+            <button class="chip-filter" onclick="filterTopic('ADC', this)">ADC/双抗</button>
+            <button class="chip-filter" onclick="filterTopic('风险预警', this)">风险预警</button>
+          </div>
+
+          <div class="card digest-card">
+            <div class="digest-head">
+              <div class="digest-title">📡 今日重要事件 <span style="font-weight:400;font-size:11px;color:#94A3B8" id="digestScopeTag">江苏动态 · 集团口径</span></div>
+              <span class="digest-sub">✓ BioCheck 核验</span>
+            </div>
+            <div id="pulseSignalList"></div>
+          </div>
+        </div>
+
+        <!-- ================= TAB 2: 专题工作台 (LLM + MCP 低代码可编排) ================= -->
+        <div id="tab-topics" class="tab-view">
+          <div class="page-top-white">
+            <div>
+              <span style="font-size:16px;font-weight:800;color:var(--navy)">专题工作台</span>
+              <span class="pill pill-teal" style="margin-left:5px">本体驱动</span>
+            </div>
+            <button class="mcp-cta-btn" onclick="openMcpBuilder()">✦ 定制专题</button>
+          </div>
+
+          <div class="card workbench-strip-card">
+            <div class="wb-strip-head">
+              <span>我的活专题（支持自然语言 · MCP 编排）</span>
+              <span style="color:var(--navy);font-weight:700;cursor:pointer" onclick="openMcpBuilder()">+ 新增/编辑</span>
+            </div>
+            <div class="quick-grid" style="border:none;padding:4px 0 2px" id="workbenchTopics"></div>
+          </div>
+
+          <div class="report-list" id="reportList"></div>
+        </div>
+
+        <!-- ================= TAB 3: 问雷达 ================= -->
+        <div id="tab-ask" class="tab-view" style="padding-bottom:0; height:100%;">
+          <div class="ai-view-wrap">
+            <div class="ai-top">
+              <span style="font-size:18px;color:var(--text-2);cursor:pointer" onclick="resetChat()">☰</span>
+              <div class="ai-title-wrap">
+                <div class="ai-title">问雷达</div>
+                <span class="ai-sub-pill">✓ BioCheck 溯源核验 · Qwen4 + MCP本体</span>
+              </div>
+              <span style="font-size:16px;color:var(--text-2);cursor:pointer" onclick="resetChat()">↻</span>
+            </div>
+            <div class="segment-wrap">
+              <div class="segment-control">
+                <button class="seg-btn active" id="modeQuery" onclick="setAiMode('query')">查数问图</button>
+                <button class="seg-btn" id="modeDeep" onclick="setAiMode('deep')">深度研判</button>
+              </div>
+            </div>
+            <div class="chat-feed" id="chatFeed">
+              <div class="ai-greeting">
+                <h2>有什么我能帮您的吗？</h2>
+                <p id="aiModeHint">直连 Atlas 49.7万本体对象与 76万官方原件 · 每句可溯源</p>
+              </div>
+            </div>
+            <div class="recommend-box" id="recommendBox">
+              <div class="rec-label">省/校领导与专家常问推荐</div>
+              <div class="rec-chips">
+                <button class="rec-chip" onclick="runDemoAsk('js_rank')"><span>江苏在 ADC 与小核酸赛道和上海、北京相比位次如何？</span><span>↗</span></button>
+                <button class="rec-chip" onclick="runDemoAsk('mech_glp1')"><span>评估 GLP-1 靶点在代谢性肝病中的机制证据硬度</span><span>↗</span></button>
+                <button class="rec-chip" onclick="runDemoAsk('l3_nimo')"><span>查一下尼莫地平片持有人（MAH）与生产企业分立情况</span><span>↗</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ================= TAB 4: 态势总览 (高位区域对标 + 赛道变点) ================= -->
+        <div id="tab-radar" class="tab-view">
+          <div class="page-top-white">
+            <div style="font-size:16px;font-weight:800;color:var(--navy)">态势总览</div>
+            <div class="segment-control" style="width:162px;padding:2px;">
+              <button class="seg-btn active" id="radarJsBtn" style="padding:4px 0;font-size:11.5px" onclick="setRadarScope('js')">江苏动态</button>
+              <button class="seg-btn" id="radarCnBtn" style="padding:4px 0;font-size:11.5px" onclick="setRadarScope('cn')">全国对标</button>
+            </div>
+          </div>
+
+          <div class="kpi-row" id="radarKpis"></div>
+
+          <div class="card sec-card">
+            <div class="sec-head">
+              <span class="sec-title">区域位次客观对标（近一年1类新药受理）</span>
+              <span class="sec-tag">CDE 客观口径</span>
+            </div>
+            <div class="bar-row"><span class="bar-name">江苏</span><div class="bar-track"><div class="bar-fill js" style="width:92%"></div></div><span class="bar-val">184 项</span></div>
+            <div class="bar-row"><span class="bar-name">上海</span><div class="bar-track"><div class="bar-fill" style="width:86%"></div></div><span class="bar-val">171 项</span></div>
+            <div class="bar-row"><span class="bar-name">北京</span><div class="bar-track"><div class="bar-fill" style="width:64%"></div></div><span class="bar-val">128 项</span></div>
+            <div class="bar-row" style="margin-bottom:0"><span class="bar-name">广东</span><div class="bar-track"><div class="bar-fill" style="width:55%"></div></div><span class="bar-val">110 项</span></div>
+          </div>
+
+          <div class="card sec-card">
+            <div class="sec-head">
+              <span class="sec-title">前沿赛道季度态势（M5 变点）</span>
+              <span class="sec-tag">零黑盒打分</span>
+            </div>
+            <div class="track-row" onclick="switchTab('topics')">
+              <div><div class="track-name">GLP-1 / 代谢</div><div class="track-sub">江苏活跃企业 7 家</div></div>
+              <svg width="64" height="22" viewBox="0 0 64 22"><path d="M2 18 L18 15 L34 11 L48 7 L62 3" fill="none" stroke="#0D9488" stroke-width="2.2" stroke-linecap="round"/></svg>
+              <div style="text-align:right"><div style="font-size:12px;font-weight:700;color:var(--navy)">+18 项</div><span class="pill pill-fact">升温 ↗</span></div>
+            </div>
+            <div class="track-row" onclick="switchTab('topics')">
+              <div><div class="track-name">ADC 偶联药物</div><div class="track-sub">江苏活跃企业 11 家</div></div>
+              <svg width="64" height="22" viewBox="0 0 64 22"><path d="M2 12 L18 10 L34 9 L48 7 L62 6" fill="none" stroke="#0F3D6E" stroke-width="2.2" stroke-linecap="round"/></svg>
+              <div style="text-align:right"><div style="font-size:12px;font-weight:700;color:var(--navy)">+24 项</div><span class="pill pill-navy">领跑 →</span></div>
+            </div>
+            <div class="track-row" onclick="switchTab('topics')">
+              <div><div class="track-name">双抗 / 小核酸</div><div class="track-sub">江苏活跃企业 9 家</div></div>
+              <svg width="64" height="22" viewBox="0 0 64 22"><path d="M2 19 L18 17 L34 13 L48 9 L62 4" fill="none" stroke="#0D9488" stroke-width="2.2" stroke-linecap="round"/></svg>
+              <div style="text-align:right"><div style="font-size:12px;font-weight:700;color:var(--navy)">+15 项</div><span class="pill pill-fact">升温 ↗</span></div>
+            </div>
+          </div>
+
+          <div class="card sec-card">
+            <div class="sec-head">
+              <span class="sec-title">重点标杆药企动态榜（近90天）</span>
+              <span class="sec-tag">集团全口径</span>
+            </div>
+            <div id="radarOrgList"></div>
+          </div>
+
+          <div class="honest-note">
+            <strong>口径与覆盖声明：</strong>区域对标基于已核属地企业与 CDE/CT.gov 官方登记；当前江苏首批精核重点标杆企业 43 家（含 6 龙头/32 专精特新/5 重点），未核属地企业单列不混入确定计数。
+          </div>
+        </div>
+
+        <!-- ================= TAB 5: 日历 ================= -->
+        <div id="tab-calendar" class="tab-view">
+          <div class="page-top-white">
+            <div style="font-size:16px;font-weight:800;color:var(--navy)">关键日历 <span style="font-size:12px;font-weight:600;color:var(--text-3)">2026年12月</span></div>
+            <span class="pill pill-teal">含美专利 22,599 条</span>
+          </div>
+          <div class="live-filter-strip" style="background:#fff;border-bottom:1px solid var(--border)">
+            <button class="chip-filter active" onclick="filterCal('all', this)">全部</button>
+            <button class="chip-filter" onclick="filterCal('js', this)">江苏动态</button>
+            <button class="chip-filter" onclick="filterCal('patent', this)">美专利到期</button>
+            <button class="chip-filter" onclick="filterCal('trial', this)">临床主完成</button>
+            <button class="chip-filter" onclick="filterCal('reg', this)">监管/中药</button>
+          </div>
+          <div class="week-strip" id="weekStrip">
+            <button class="day-cell active" onclick="selectDay('all', this)"><span class="day-wk">全部</span><span class="day-num">30天</span><span class="day-dot has"></span></button>
+            <button class="day-cell" onclick="selectDay('16', this)"><span class="day-wk">三</span><span class="day-num">16</span><span class="day-dot has"></span></button>
+            <button class="day-cell" onclick="selectDay('18', this)"><span class="day-wk">五</span><span class="day-num">18</span><span class="day-dot has"></span></button>
+            <button class="day-cell" onclick="selectDay('22', this)"><span class="day-wk">二</span><span class="day-num">22</span><span class="day-dot has"></span></button>
+            <button class="day-cell" onclick="selectDay('28', this)"><span class="day-wk">一</span><span class="day-num">28</span><span class="day-dot has"></span></button>
+            <button class="day-cell" onclick="selectDay('05', this)"><span class="day-wk">1月</span><span class="day-num">05</span><span class="day-dot has"></span></button>
+            <button class="day-cell" onclick="selectDay('all', this)"><span class="day-wk">更多</span><span class="day-num">…</span><span class="day-dot"></span></button>
+          </div>
+          <div class="cal-list" id="calList"></div>
+        </div>
+      </div>
+
+      <!-- Pinned Objective Telemetry Strip (Tab 1 only) -->
+      <div id="pulseTickerBar" class="ticker-bar">
+        <div class="ticker-item" onclick="switchTab('radar')">本月新受理 <span class="ticker-val">+128</span></div>
+        <div class="ticker-item" onclick="switchTab('topics')">出海动态 <span class="ticker-val teal">14</span></div>
+        <div class="ticker-item" onclick="openProvenance('fda_glp1')">监管预警 <span class="ticker-val rose">3</span></div>
+      </div>
+
+      <!-- Pinned AI Input Bar (Tab 3 only) -->
+      <div id="aiInputDock" class="ai-input-dock" style="display:none;">
+        <span style="font-size:18px;color:var(--text-2);cursor:pointer">📷</span>
+        <div class="ai-input-box">
+          <input id="aiInput" type="text" placeholder="发消息或按住说话（如：对比苏沪ADC）..." onkeydown="if(event.key==='Enter') sendCustomAsk()" />
+          <span style="font-size:15px;color:var(--text-3)">🎙️</span>
+        </div>
+        <button class="ai-send-btn" onclick="sendCustomAsk()">↑</button>
+      </div>
+
+      <!-- BOTTOM 5-TAB NAV -->
+      <div class="bottom-nav">
+        <button class="nav-item active" id="nav-pulse" onclick="switchTab('pulse')"><span style="font-size:18px">📡</span><span>快讯</span></button>
+        <button class="nav-item" id="nav-topics" onclick="switchTab('topics')"><span style="font-size:18px">📑</span><span>专题</span></button>
+        <button class="nav-item" id="nav-ask" onclick="switchTab('ask')"><div class="nav-ai-orb">✦</div><span style="margin-top:1px">问雷达</span></button>
+        <button class="nav-item" id="nav-radar" onclick="switchTab('radar')"><span style="font-size:18px">📊</span><span>态势</span></button>
+        <button class="nav-item" id="nav-calendar" onclick="switchTab('calendar')"><span style="font-size:18px">📅</span><span>日历</span></button>
+      </div>
+
+      <!-- ================= 01B: 战略视域展开面板 ================= -->
+      <div id="scopeBackdrop" class="scope-backdrop" onclick="if(event.target===this) closeScopePanel()">
+        <div class="scope-panel">
+          <div class="scope-sec-title">空间视域（省 / 区域战略对标）</div>
+          <div class="scope-grid-3" id="spacePills">
+            <button class="scope-pill" onclick="pickSpace('全球视野', this)">全球视野</button>
+            <button class="scope-pill" onclick="pickSpace('全国格局', this)">全国格局</button>
+            <button class="scope-pill active" onclick="pickSpace('江苏动态', this)">江苏动态 ✓</button>
+            <button class="scope-pill" onclick="pickSpace('长三角对标', this)">长三角对标</button>
+            <button class="scope-pill" onclick="pickSpace('粤港澳', this)">粤港澳</button>
+            <button class="scope-pill" onclick="pickSpace('京津冀', this)">京津冀</button>
+          </div>
+
+          <div class="scope-sec-title">江苏地市与生物医药园区下钻</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap" id="parkPills">
+            <button class="scope-pill teal-active" style="padding:5px 10px;font-size:11.5px" onclick="pickPark('全省', this)">全省</button>
+            <button class="scope-pill" style="padding:5px 10px;font-size:11.5px" onclick="pickPark('南京', this)">南京</button>
+            <button class="scope-pill" style="padding:5px 10px;font-size:11.5px" onclick="pickPark('苏州 BioBAY', this)">苏州 BioBAY</button>
+            <button class="scope-pill" style="padding:5px 10px;font-size:11.5px" onclick="pickPark('泰州医药城', this)">泰州医药城</button>
+            <button class="scope-pill" style="padding:5px 10px;font-size:11.5px" onclick="pickPark('连云港', this)">连云港</button>
+          </div>
+
+          <div class="scope-sec-title">监测对象池（支持自助增删名单）</div>
+          <div class="scope-grid-2">
+            <div class="scope-pool-card active" onclick="pickPool('省重点标杆企', this)">
+              <div class="scope-pool-name">省重点标杆企</div>
+              <div class="scope-pool-sub">已核 43 家（6龙头+32专精+5重点）</div>
+            </div>
+            <div class="scope-pool-card" onclick="pickPool('上市药企盘', this)">
+              <div class="scope-pool-name">上市药企盘</div>
+              <div class="scope-pool-sub">A/港/美 600 家法定披露</div>
+            </div>
+            <div class="scope-pool-card" onclick="pickPool('校企合作清单', this)">
+              <div class="scope-pool-name">校企合作清单</div>
+              <div class="scope-pool-sub">自定义追踪 18 家</div>
+            </div>
+            <div class="scope-pool-card" style="border-style:dashed;background:#fff" onclick="alert('正式版进入监测名单管理页，可自助增删任意企事业单位与园区。')">
+              <div class="scope-pool-name" style="color:var(--teal)">+ 管理监测名单</div>
+              <div class="scope-pool-sub">自助增删企业/园区</div>
+            </div>
+          </div>
+
+          <div class="scope-sec-title">本体统计口径（企业归并开关）</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;background:#F8FAFC;padding:6px 10px;border-radius:10px;border:1px solid var(--border)">
+            <span style="font-size:12px;font-weight:600;color:var(--text-1)">集团归并口径</span>
+            <div class="segment-control" style="width:170px;padding:2px;">
+              <button class="seg-btn active" id="groupOnBtn" style="padding:4px 0;font-size:11px" onclick="setGroupMode('集团口径')">含集团子公司</button>
+              <button class="seg-btn" id="groupOffBtn" style="padding:4px 0;font-size:11px" onclick="setGroupMode('单法人口径')">仅单法人</button>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:8px;margin-top:12px;">
+            <button onclick="resetScope()" style="flex:1;padding:10px;border-radius:10px;border:1px solid var(--border);background:#fff;font-weight:700;color:var(--text-2);cursor:pointer">重置默认</button>
+            <button onclick="applyScope()" style="flex:2;padding:10px;border-radius:10px;border:none;background:var(--navy);font-weight:700;color:#fff;cursor:pointer">应用视域</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= 02B: LLM + MCP 低代码定制专题页 ================= -->
+      <div id="mcpBuilderOverlay" class="overlay-page">
+        <div class="status-bar"><span>09:41</span><div class="status-icons"><span>5G</span><span>96%</span></div></div>
+        <div class="page-top-white">
+          <button onclick="closeMcpBuilder()" style="border:none;background:none;font-size:16px;font-weight:700;color:var(--navy);cursor:pointer">← 返回</button>
+          <span style="font-size:15px;font-weight:800;color:var(--text-1)">✦ 自然语言定制专题</span>
+          <span class="pill pill-teal">MCP 编排</span>
+        </div>
+        <div style="flex:1;overflow-y:auto;padding:12px;">
+          <div class="card" style="padding:13px;margin-bottom:11px;">
+            <div style="font-size:12px;font-weight:700;color:var(--navy);margin-bottom:6px;">1. 用大白话说出你想长期盯的专题业务</div>
+            <textarea id="mcpPromptInput" rows="3" style="width:100%;border:1px solid var(--border);border-radius:10px;padding:9px;font-size:12.5px;font-family:var(--font-sans);line-height:1.5;background:#F8FAFC;color:var(--text-1);resize:none;">帮我拉一个专题：盯住江苏和上海在做小核酸/siRNA的企业，每周汇总 CDE 受理、III 期进展、FDA 警告信，并附管线原图。</textarea>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;">
+              <button class="chip-filter active" onclick="loadMcpPreset('sirna', this)">小核酸苏沪对标</button>
+              <button class="chip-filter" onclick="loadMcpPreset('tcm', this)">江苏中药保护与经典名方</button>
+              <button class="chip-filter" onclick="loadMcpPreset('crl', this)">出海 FDA 拒批卡点追踪</button>
+            </div>
+          </div>
+
+          <div class="card" style="padding:13px;margin-bottom:11px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <span style="font-size:12px;font-weight:700;color:var(--navy)">2. LLM 自动编译的 MCP 本体工具配方</span>
+              <span class="pill pill-fact">只读可验证</span>
+            </div>
+            <div id="mcpRecipeBox"></div>
+          </div>
+
+          <div class="card" style="padding:12px;background:var(--teal-soft);border-color:#99F6E4;margin-bottom:10px;">
+            <div style="font-size:12px;font-weight:700;color:#0F766E;margin-bottom:4px;">⚡ 实时试跑预览（已过四态覆盖闸）</div>
+            <div id="mcpPreviewText" style="font-size:11.5px;color:#115E59;line-height:1.5;">
+              预计命中：<strong>19 条</strong>近期官方临床/受理动态（含前沿生物、瑞博生物等）＋ <strong>3 张</strong> MinIO 年报管线原图 · 事实与线索已自动分层。
+            </div>
+          </div>
+
+          <button class="primary-btn" onclick="commitNewTopic()">✦ 生成活专题并置顶到首页与工作台</button>
+        </div>
+      </div>
+
+      <!-- ================= OVERLAY: 对象三层档案页 (06) ================= -->
+      <div id="objectOverlay" class="overlay-page">
+        <div class="status-bar"><span>09:41</span><div class="status-icons"><span>5G</span><span>96%</span></div></div>
+        <div class="page-top-white">
+          <button onclick="closeObjectPage()" style="border:none;background:none;font-size:16px;font-weight:700;color:var(--navy);cursor:pointer">← 返回</button>
+          <span style="font-size:15px;font-weight:800;color:var(--text-1)" id="objPageTitle">对象档案</span>
+          <span class="pill pill-fact">本体锚定</span>
+        </div>
+        <div style="flex:1;overflow-y:auto;padding:12px;" id="objPageBody"></div>
+      </div>
+
+      <!-- ================= BOTTOM SHEET: 原件溯源抽屉 ================= -->
+      <div id="provBackdrop" class="sheet-backdrop" onclick="if(event.target===this) closeProvenance()">
+        <div class="bottom-sheet" id="provSheetContent"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT: ARCHITECTURE & LEADERSHIP SIDEBAR -->
+  <div class="spec-panel">
+    <div class="spec-badge-row">
+      <span class="pill pill-navy">BioRadar 移动 APP 原型 v2.0（高位升级版）</span>
+      <span class="pill pill-teal">战略视域展开 ＋ MCP 自然语言低代码编排</span>
+      <span class="pill pill-fact">100% 后端本体可兑现</span>
+    </div>
+    <h1 class="spec-h1" id="specTitle">当前视图：Tab 1 ·「快讯」雷达脉搏首页</h1>
+    <p class="spec-lead" id="specLead"></p>
+
+    <div class="spec-box">
+      <h3>🏛️ 省领导 / 校领导站在高位看什么？</h3>
+      <p id="specLeaderView"></p>
+    </div>
+
+    <div class="spec-box">
+      <h3>🔌 与 BioRadar 本体 + MCP 后端的 1:1 映射</h3>
+      <div id="specBackendMap"></div>
+    </div>
+
+    <div class="spec-box" style="margin-bottom:0">
+      <h3>⚡ 立即体验本次重点升级的 4 个核心交互</h3>
+      <div class="demo-actions">
+        <button class="demo-btn highlight" onclick="switchTab('pulse'); toggleScopePanel()">1. 点开「江苏动态 ▾」战略视域展开面板</button>
+        <button class="demo-btn highlight" onclick="openMcpBuilder()">2. 体验「LLM + MCP 低代码自然语言新建专题」</button>
+        <button class="demo-btn" onclick="switchTab('radar')">3. 查看「区域位次客观对标」态势页</button>
+        <button class="demo-btn" onclick="openObjectPage('adebrelimab')">4. 穿透「三层药档案 + 1跳图谱 + BioCheck」</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const STATE = {
+  space: '江苏动态',
+  park: '全省',
+  pool: '省重点标杆企',
+  groupMode: '集团口径',
+  pulseCat: 'all',
+  pulseTopic: 'all',
+  radarScope: 'js',
+  calFilter: 'all',
+  calDay: 'all',
+  mcpPreset: 'sirna',
+  topics: [
+    { id: 'rank', icon: '🗺️', label: '区域对标', cat: 'jiangsu', teal: false },
+    { id: 'track', icon: '🎯', label: '前沿赛道', cat: 'target', teal: true },
+    { id: 'alert', icon: '🛡️', label: '出海警戒', cat: 'reg', teal: false },
+    { id: 'pharm7', icon: '🧪', label: '药学七向', cat: 'pharm', teal: true }
+  ]
+};
+
+const SIGNALS = [
+  {
+    id: 'ctr_shr8068', cat: 'industry', topic: 'ADC',
+    title: '恒瑞医药（苏州盛迪亚）SHR-8068 联合阿得贝利单抗胆道癌 III 期临床登记',
+    tags: [{t:'CDE CTR', cls:'pill-navy'}, {t:'确定事实 · 已核', cls:'pill-fact'}],
+    meta: '申办方：苏州盛迪亚 · 集团：恒瑞医药 · CTR20254313', objId: 'adebrelimab', ripple: ''
+  },
+  {
+    id: 'innovent_p19', cat: 'industry', topic: 'ADC',
+    title: '信达生物 2026 中报披露多款双抗与 ADC 临床后期管线更新（含 P19 原图）',
+    tags: [{t:'港交所中报', cls:'pill-navy'}, {t:'附 MinIO 管线原图', cls:'pill-teal'}],
+    meta: '来源：HKEX 披露易 · 锚点：中报第 19 页', objId: null, ripple: ''
+  },
+  {
+    id: 'fda_glp1', cat: 'reg', topic: 'GLP-1',
+    title: 'FDA 发布 GLP-1 受体激动剂安全通讯并更新说明书风险提示',
+    tags: [{t:'FDA 安全通讯', cls:'pill-alert'}, {t:'确定事实 · 已核', cls:'pill-fact'}],
+    meta: '领域：临床药学 / 药物警戒 · 小类保底召回', objId: null,
+    ripple: '可能相关·线索（M8）：顺图检索本省同机制在研企业 7 家（仅作待核线索，不断言受阻）'
+  },
+  {
+    id: 'frontier_fb7023', cat: 'rd', topic: 'ADC',
+    title: '前沿生物双靶点小核酸药物 FB7023 亮相 AHA 2026 国际学术年会',
+    tags: [{t:'企业官网', cls:'pill-gray'}, {t:'企业资讯线索', cls:'pill-clue'}],
+    meta: '主体：前沿生物（南京·专精特新）· 附官网原图', objId: null, ripple: ''
+  },
+  {
+    id: 'btk_term', cat: 'rd', topic: '风险预警',
+    title: '某海外 BTK 抑制剂 III 期临床终止 · 跨领域顺图提示江苏 2 企同靶点待核',
+    tags: [{t:'CT.gov M1差异', cls:'pill-alert'}, {t:'跨领域穿透', cls:'pill-indigo'}],
+    meta: '硬护栏：试验终止 ≠ 靶点机制失败 · 同靶点仅标线索', objId: 'adebrelimab',
+    ripple: '可能相关·线索：同靶点在研涉及江苏 2 家重点企业，建议结合 MechEvidence 评估'
+  }
+];
+
+const REPORTS = [
+  {
+    id: 'rep_js_rank', cat: 'jiangsu',
+    title: '长三角与全国创新药位次对标：江苏优势与短板内参',
+    desc: '按 CDE 1 类新药受理、海外 FDA 临床推进、突破性认定三维度横向对比苏/沪/京/粤，附官方原件清单。',
+    badges: [{t:'专家定稿', cls:'pill-navy'}, {t:'BioCheck已核', cls:'pill-fact'}],
+    meta: '今日 08:30 · 附 14 处原件 · 可导 Word', prov: 'ctr_shr8068',
+    thumb: `<svg width="76" height="54" viewBox="0 0 76 54"><rect x="6" y="10" width="60" height="8" rx="3" fill="#0F3D6E"/><rect x="6" y="23" width="52" height="8" rx="3" fill="#0D9488"/><rect x="6" y="36" width="38" height="8" rx="3" fill="#94A3B8"/></svg>`
+  },
+  {
+    id: 'rep_multitarget', cat: 'target',
+    title: '多靶标双抗与 ADC 全球竞争格局与通路拓展（MCP 活专题）',
+    desc: '由本体函数实时拉取 OptimusKG 3.2 20.19 万药理边与 22.8 万全球临床，自动区分骨架内/外管线。',
+    badges: [{t:'MCP活专题', cls:'pill-teal'}, {t:'BioCheck已核', cls:'pill-fact'}],
+    meta: '实时更新 · OptimusKG + MechEvidence', prov: 'btk_term',
+    thumb: `<svg width="76" height="54" viewBox="0 0 76 54"><line x1="38" y1="27" x2="16" y2="14" stroke="#0F3D6E" stroke-width="1.6"/><line x1="38" y1="27" x2="60" y2="15" stroke="#0D9488" stroke-width="1.6"/><line x1="38" y1="27" x2="58" y2="41" stroke="#D97706" stroke-width="1.5" stroke-dasharray="3 2"/><circle cx="38" cy="27" r="7" fill="#0F3D6E"/><circle cx="16" cy="14" r="5" fill="#0D9488"/><circle cx="60" cy="15" r="5" fill="#3B82F6"/><circle cx="58" cy="41" r="5" fill="#F59E0B"/></svg>`
+  },
+  {
+    id: 'rep_crl', cat: 'reg',
+    title: 'FDA 完整回应函 (466 封 CRL) 共性 CMC 卡点与江苏药企出海预警',
+    desc: '梳理生产场地 FEI 缺陷、临床桥接与质量合规共性痛点，并支持 MAH ≠ 生产企业同厂批文穿透。',
+    badges: [{t:'出海警戒', cls:'pill-alert'}, {t:'质量 / 监管', cls:'pill-navy'}],
+    meta: '昨天 · 466 封官方 CRL 原件', prov: 'fda_glp1',
+    thumb: `<svg width="76" height="54" viewBox="0 0 76 54"><circle cx="38" cy="27" r="17" fill="none" stroke="#E2E8F0" stroke-width="6"/><circle cx="38" cy="27" r="17" fill="none" stroke="#0F3D6E" stroke-width="6" stroke-dasharray="68 42" transform="rotate(-90 38 27)"/><text x="38" y="30" font-size="9" font-weight="700" fill="#0F3D6E" text-anchor="middle">466</text></svg>`
+  },
+  {
+    id: 'rep_pharm7', cat: 'pharm',
+    title: '药学七方向：国内 341 份说明书修订与中药品种保护到期专报',
+    desc: '打通临床药学药物警戒与中药 479 项保护库，助力学院制剂、药理、中药、药事管理多学科协同。',
+    badges: [{t:'药学七向', cls:'pill-indigo'}, {t:'BioCheck已核', cls:'pill-fact'}],
+    meta: '12-03 · NMPA 官方公告全量', prov: 'nimodipine_l3',
+    thumb: `<svg width="76" height="54" viewBox="0 0 76 54"><rect x="10" y="8" width="24" height="36" rx="4" fill="#EFF6FF" stroke="#0F3D6E"/><rect x="42" y="8" width="24" height="36" rx="4" fill="#F0FDFA" stroke="#0D9488"/><line x1="15" y1="18" x2="29" y2="18" stroke="#0F3D6E" stroke-width="2"/><line x1="47" y1="18" x2="61" y2="18" stroke="#0D9488" stroke-width="2"/><line x1="47" y1="27" x2="58" y2="27" stroke="#F59E0B" stroke-width="2"/></svg>`
+  }
+];
+
+const MCP_PRESETS = {
+  sirna: {
+    name: '小核酸苏沪', icon: '🧬',
+    prompt: '帮我拉一个专题：盯住江苏和上海在做小核酸/siRNA的企业，每周汇总 CDE 受理、III 期进展、FDA 警告信，并附管线原图。',
+    recipes: [
+      { k: '本体范围', v: '地区.企业与态势清单(江苏, 上海) × L1成分(形态=小核酸)' },
+      { k: '动态信号', v: '名单.动态 + M1版本差异 + M8同靶点波及' },
+      { k: '语义与图', v: 'WeKnora(quality_gmp_enforce) + MinIO 管线原图' },
+      { k: '质量红线', v: '✓ BioCheck 逐句核验  ✓ 事实/线索硬隔离' }
+    ],
+    preview: '预计命中：<strong>19 条</strong>近期官方临床/受理动态（含前沿生物、瑞博生物等）＋ <strong>3 张</strong> MinIO 年报管线原图 · 事实与线索已自动分层。',
+    reportTitle: '【自定义活专题】苏沪小核酸/siRNA 企业临床、受理与合规动态',
+    reportDesc: '由自然语言通过 MCP 本体工具实时编排生成，已锁定 BioCheck 逐句核验与 MinIO 原图锚定。'
+  },
+  tcm: {
+    name: '中药保护', icon: '🌿',
+    prompt: '帮我拉一个专题：追踪江苏省中药创新药 1.1/3.1 类受理、NMPA 二级中药品种保护到期日，以及相关企业临床动态。',
+    recipes: [
+      { k: '本体范围', v: '地区.企业与态势清单(江苏) × L1中药处方 / 药学.中药' },
+      { k: '动态信号', v: '受理号.节点与时长(中药) + M7期望单(品种保护到期)' },
+      { k: '语义检索', v: 'WeKnora(reg_approval_tcm) + CDE 中药指导原则' },
+      { k: '质量红线', v: '✓ BioCheck 逐句核验  ✓ 缺公开源字段诚实折叠' }
+    ],
+    preview: '预计命中：<strong>479 条</strong> NMPA 中药保护底账筛选 ＋ 江苏康缘等重点企最新注册动态。',
+    reportTitle: '【自定义活专题】江苏中药创新药受理与品种保护到期监测',
+    reportDesc: '由自然语言通过 MCP 本体工具自动拉取 NMPA 中药保护库与 CDE 中药受理流水。'
+  },
+  crl: {
+    name: '出海卡点', icon: '✈️',
+    prompt: '帮我拉一个专题：汇总近三年中国创新药出海美国收到的 FDA CRL 拒批原因、FEI 生产场地警告信，以及近期出海临床三期读出日历。',
+    recipes: [
+      { k: '本体范围', v: 'FDA CRL(466封) + FDA Warning Letters(FEI场地) + 中国申办方' },
+      { k: '动态信号', v: '产品.同厂产品(线索) + 公司.关键日子(海外三期)' },
+      { k: '语义检索', v: 'WeKnora(quality_gmp_enforce) + SEC 8-K/6-K 披露' },
+      { k: '质量红线', v: '✓ 同厂波及强标「线索」  ✓ 试验终止不等同机制失败' }
+    ],
+    preview: '预计命中：<strong>466 封</strong>全量公开 FDA CRL ＋ 已采警告信 FEI 场地映射与同厂穿透线索。',
+    reportTitle: '【自定义活专题】中国创新药出海 FDA 拒批与 FEI 场地卡点监测',
+    reportDesc: '由自然语言调用 MCP 工具自动联动 FDA 拒批信、警告信与海外临床里程碑。'
+  }
+};
+
+const CAL_ITEMS = [
+  { day: '16', cat: 'reg', js: true, cls: '', badge: {t:'CDE 公示截止', cls:'pill-navy'}, title: '信达双抗 1 类新药拟纳入突破性治疗品种公示截止', meta: '2026-12-16 · 信达生物 · CDE四名单', prov: 'innovent_p19' },
+  { day: '18', cat: 'patent', js: false, cls: 'teal', badge: {t:'美国专利到期悬崖', cls:'pill-teal'}, title: 'FDA 橙皮书核心制剂专利 US-9402848 保护期届满', meta: '2026-12-18 · 含 RLD 参比标识 · FDA Orange Book', prov: 'fda_glp1' },
+  { day: '22', cat: 'trial', js: true, cls: 'indigo', badge: {t:'临床预计主完成日', cls:'pill-indigo'}, title: 'SHR-8068 联合阿得贝利单抗胆道癌 III 期预计主完成', meta: '2026-12-22 · 苏州盛迪亚（恒瑞）· CDE CTR', prov: 'ctr_shr8068' },
+  { day: '28', cat: 'reg', js: false, cls: 'amber', badge: {t:'附条件到期期望单 (M7)', cls:'pill-clue'}, title: '附条件批准品种确证性试验承诺截止预警（暂未见新登记）', meta: '2026-12-28 · 已过覆盖闸 · CDE 附条件批准库', prov: 'btk_term' },
+  { day: '05', cat: 'reg', js: true, cls: 'emerald', badge: {t:'中药品种保护到期', cls:'pill-fact'}, title: '二级中药保护品种保护期限届满节点', meta: '2027-01-05 · 药学·中药方向 · NMPA 479项', prov: 'nimodipine_l3' }
+];
+
+const PROVENANCES = {
+  ctr_shr8068: { status: 'BioCheck 逐句核验通过 · 100% 命中官方结构化原件', tier: '③ 官方栏目原样（official_structured）', source: 'CDE 药物临床试验登记与信息公示平台 (CTR20254313)', date: '披露日：2025-11-03（2026-12-02 补到）', hash: 'vid: 20788aa5...536（SHA-256 存证）', snippet: '【官方原件】申办方：苏州盛迪亚生物医药有限公司（母集团：江苏恒瑞医药股份有限公司）｜药物：SHR-8068、阿得贝利单抗｜分期：III 期｜状态：进行中。', hasChart: false },
+  innovent_p19: { status: 'BioCheck 逐句核验通过 · 已锚定港交所中报第 19 页原图', tier: '③ 法定上市披露原件（HKEX 披露易）', source: '信达生物制药 2026 中期报告 PDF · 第 19 页管线图', date: 'MinIO 桶 bioradar-media 实存', hash: 'media_sha256: 8c91d4...2a7f（页码 P19）', snippet: '【原件图文锚点】已通过 MinerU 3.4 抽取中报第 19 页完整研发管线进度表原图，支持在专题内参及 Word 汇报稿中一键原图插入并附脚注。', hasChart: true },
+  fda_glp1: { status: 'BioCheck 已核 · 官方事实与同机制线索已硬隔离', tier: '③ 官方监管原件（FDA Drug Safety）', source: '美国 FDA 药品安全通讯（WeKnora safety_vigilance 保底召回）', date: '发布日：2026-12-03', hash: 'vid: 91fe20c8...812（SHA-256 存证）', snippet: '【官方原件】FDA 提醒关注 GLP-1 类药物安全警示更新。下方本省 7 家同机制在研企业由图谱 1 跳查出，严守「可能相关·线索」护栏。', hasChart: false },
+  frontier_fb7023: { status: '已标「企业资讯线索」· 严禁混入硬事实图谱', tier: '⑤ 企业官网监测线索', source: '前沿生物（南京）官网新闻（company_news 每日早 5 点扫新）', date: '发布日：2026-12-03', hash: 'vid: 44ab79d0...c41（含 MinIO 原图）', snippet: '【官网原件】前沿生物自主研发双靶点小核酸 FB7023 亮相 AHA 2026 学术年会。实质配图已存入 MinIO 桶。', hasChart: true },
+  btk_term: { status: 'BioCheck 已核 · 触发 M1 版本差异 + M8 跨领域波及', tier: '③ 官方登记 + ⑤ 线索（M8 一跳）', source: 'ClinicalTrials.gov 增量版本差异比对', date: '捕获日：2026-12-04', hash: 'diff_id: ct_v18_to_v19', snippet: '【确定事实】海外 BTK III 期临床状态由 Recruiting 变为 Terminated。【护栏】试验终止 ≠ 靶点机制失败；顺图江苏 2 企仅作待核线索。', hasChart: false },
+  nimodipine_l3: { status: 'BioCheck 已核 · Atlas L3 上市产品三层模型实库样板', tier: '③ 官方结构化目录（CDE 目录集）', source: 'CDE 化学药品目录集（全库 18,107 条）', date: '核验基准：2026-12-04', hash: 'object_id: product:cn:国药准字H...', snippet: '【官方字段】活性成分：尼莫地平（L1）｜持有人（MAH）与实际生产企业严格分栏存储，支持按生产场地穿透同厂其他批文（线索）。', hasChart: false }
+};
+
+const SPEC_CONTENT = {
+  pulse: {
+    title: '当前视图：Tab 1 ·「快讯」雷达脉搏首页（v2.0 升级）',
+    lead: '顶栏彻底告别内部词“江苏43家”，升级为大气的战略视域切换器「江苏动态 ▾」（点开可切全球/全国/长三角对标/江苏各园区/监测池/集团口径）；下方 5 格入口统一为“4 个置顶本体专题 ＋ 1 个虚线框「+ 定制专题」”。',
+    leader: '省领导与校领导每天 3 分钟一屏看清：今天全球与本省的头等大事、跨领域风险波及线索，以及本月新受理/出海动态/监管预警水位；点一下左上角就能在“江苏动态”与“全国格局/长三角对标/苏州园区”之间无缝切换。',
+    backend: `<ul>
+      <li><strong>「江苏动态 ▾」展开面板</strong>：直连 <span class="code-pill">地区.企业与态势清单</span>（行政区划代码 + 自助监测名单 + 集团/法人双口径）。</li>
+      <li><strong>顶部 5 格快捷区</strong>：不再写死！由 <span class="code-pill">MCP 低代码专题配方</span> 动态渲染，点末尾 <span class="code-pill">+ 定制专题</span> 直接用自然语言拉起新专题。</li>
+      <li><strong>重要事件与波及</strong>：<span class="code-pill">interface_b.v1.2</span> + <span class="code-pill">M1 版本差异</span> + <span class="code-pill">M8 跨领域波及</span> + <span class="code-pill">BioCheck</span>。</li>
+    </ul>`
+  },
+  topics: {
+    title: '当前视图：Tab 2 ·「专题工作台」（LLM + MCP 低代码可编排）',
+    lead: '正面回应核心设计灵魂：为什么“江苏位次、多靶标、药学七向、出海警戒”能并排放在这里？因为它们不是写死的静态菜单，而是全部基于同一套「本体论 + MCP Tool 低代码引擎」拉起来的活专题，支持随时用自然语言新建、修改与置顶！',
+    leader: '省领导今天批示关心“小核酸”或“中药经典名方”，学院专家点右上角「✦ 定制专题」，说一句大白话，3 秒编排出透明的 MCP 工具配方并生成活专题，10 分钟即可导出带官方原件与年报原图的汇报内参——这才是高校高端智库的分钟级响应能力。',
+    backend: `<ul>
+      <li><strong>自然语言编排</strong>：本地 <span class="code-pill">Qwen4-35B</span> 将业务诉求编译为透明的 <span class="code-pill">L2 只读 MCP Tool</span> 组合配方（不写野 SQL、强制锁 <span class="code-pill">BioCheck</span> 与事实/线索隔离）。</li>
+      <li><strong>图文同构内参</strong>：挂载 <span class="code-pill">MinIO (bioradar-media)</span> 年报管线原图，支持导出带脚注的 Word / Excel 专报。</li>
+    </ul>`
+  },
+  ask: {
+    title: '当前视图：Tab 3 ·「问雷达」（豆包极简风 + OpenEvidence 溯源）',
+    lead: '正中主入口保留豆包式极简留白与语音/拍照极低门槛交互，底层实现「查数问图（Atlas 34+ 本体函数）」与「深度研判（WeKnora 10 意图码 + MechEvidence）」双通道智能路由。',
+    leader: '领导开会或调研药企前直接开口问：“江苏在 ADC 和小核酸赛道和上海比位次如何？”——3 秒给出事实与线索分离的结构化答案，文内 [原件1] 点开直接看到官方登记与年报原图，杜绝普通 AI 幻觉。',
+    backend: `<ul>
+      <li><strong>查数问图</strong>：路由 <span class="code-pill">Atlas 34+ 只读本体函数</span>，计数由数据库确定性完成。</li>
+      <li><strong>深度研判</strong>：路由 <span class="code-pill">WeKnora 10 大意图码</span> + <span class="code-pill">MechEvidence</span> + <span class="code-pill">BioCheck</span>。</li>
+    </ul>`
+  },
+  radar: {
+    title: '当前视图：Tab 4 ·「态势总览」（高位区域位次对标 + 赛道变点）',
+    lead: '站在省领导/校领导战略高位重构“行情”Tab：新增「区域位次客观对标（江苏 vs 上海/北京/广东）」，配合 M5 前沿赛道季度变点趋势与重点企业活跃榜，把“43 家重点标杆企”严谨地放进底部口径说明。',
+    leader: '高位者最想看清“位次与比较”：江苏在全国和长三角是在拉大优势还是被反超？GLP-1 / ADC / 双抗·小核酸哪条赛道在加速升温、江苏有多少家企业在卡位？完全客观计数，绝不打黑盒分。',
+    backend: `<ul>
+      <li><strong>区域位次对标</strong>：<span class="code-pill">地区.企业与态势清单</span> + <span class="code-pill">M4 同行/区域动态超车</span>。</li>
+      <li><strong>前沿赛道态势</strong>：<span class="code-pill">M5 赛道升温与回落</span>（经验贝叶斯 + 变点检测）。</li>
+    </ul>`
+  },
+  calendar: {
+    title: '当前视图：Tab 5 ·「关键日历」（临床读出 + 美国专利悬崖 + 期望单）',
+    lead: '把库里全量沉睡的 22,599 条 FDA 橙皮书专利到期日、临床试验主完成日、CDE 公示截止、附条件到期期望单与 479 条中药品种保护期限盘活为前瞻决策日历。',
+    leader: '让学校科研立项与省内药企提前 30–90 天抓住窗口期（重磅原研药专利到期仿制/改良窗口、重磅三期临床读出、法规征求意见截止与附条件审批履约预警）。',
+    backend: `<ul>
+      <li><strong>专利与临床</strong>：<span class="code-pill">fda_orangebook_files</span> + <span class="code-pill">公司.关键日子 (/api/overdue)</span>。</li>
+      <li><strong>履约与中药</strong>：<span class="code-pill">M7 期望单</span>（146 项附条件）+ <span class="code-pill">NMPA 中药保护</span>（479 项）。</li>
+    </ul>`
+  }
+};
+
+function renderTopicStrips() {
+  const html = STATE.topics.map(t => `
+    <button class="quick-item" onclick="switchTab('topics'); renderReports('${t.cat}')">
+      <div class="quick-icon ${t.teal ? 'teal' : ''}">${t.icon}</div>
+      <span class="quick-label">${t.label}</span>
+    </button>
+  `).join('') + `
+    <button class="quick-item" onclick="openMcpBuilder()">
+      <div class="quick-icon dashed">+</div>
+      <span class="quick-label" style="color:var(--teal)">定制专题</span>
+    </button>
+  `;
+  document.getElementById('homeQuickTopics').innerHTML = html;
+  document.getElementById('workbenchTopics').innerHTML = html;
+}
+
+function renderPulse() {
+  const box = document.getElementById('pulseSignalList');
+  const list = SIGNALS.filter(s => {
+    if (STATE.pulseCat !== 'all' && s.cat !== STATE.pulseCat) return false;
+    if (STATE.pulseTopic !== 'all' && s.topic !== STATE.pulseTopic) return false;
+    return true;
+  });
+  box.innerHTML = list.map((s, idx) => `
+    <div class="signal-row" onclick="${s.objId ? `openObjectPage('${s.objId}')` : `openProvenance('${s.id}')`}">
+      <div class="signal-num ${idx < 3 ? 'top3' : ''}">0${idx + 1}</div>
+      <div class="signal-content">
+        <div class="signal-text">${s.title}</div>
+        <div class="signal-meta">
+          ${s.tags.map(t => `<span class="pill ${t.cls}">${t.t}</span>`).join('')}
+          <span onclick="event.stopPropagation();openProvenance('${s.id}')" style="color:var(--navy);font-weight:600;margin-left:auto">看原件 ›</span>
+        </div>
+        <div style="font-size:10.5px;color:#94A3B8;margin-top:4px;">${s.meta}</div>
+        ${s.ripple ? `<div class="signal-ripple">⚡ ${s.ripple}</div>` : ''}
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderReports(cat = 'all') {
+  const list = cat === 'all' ? REPORTS : REPORTS.filter(r => r.cat === cat || r.cat === 'custom');
+  document.getElementById('reportList').innerHTML = list.map(r => `
+    <div class="card report-card" onclick="openProvenance('${r.prov}')">
+      <div class="report-left">
+        <div>
+          <div class="report-title">${r.title}</div>
+          <div class="report-desc">${r.desc}</div>
+        </div>
+        <div class="report-foot">
+          ${r.badges.map(b => `<span class="pill ${b.cls}">${b.t}</span>`).join('')}
+          <span>${r.meta}</span>
+        </div>
+      </div>
+      <div class="report-thumb">${r.thumb}</div>
+    </div>
+  `).join('');
+}
+
+function renderRadar() {
+  const isJs = STATE.radarScope === 'js';
+  document.getElementById('radarKpis').innerHTML = isJs ? `
+    <div class="card kpi-card"><div class="kpi-num">184</div><div class="kpi-name">江苏1类受理</div><div class="kpi-sub">全国领先位次</div></div>
+    <div class="card kpi-card"><div class="kpi-num">38项</div><div class="kpi-name">海外临床/出海</div><div class="kpi-sub">近季新增 +9</div></div>
+    <div class="card kpi-card"><div class="kpi-num">3条</div><div class="kpi-name">质量警戒线索</div><div class="kpi-sub">已做同厂穿透</div></div>
+  ` : `
+    <div class="card kpi-card"><div class="kpi-num">600家</div><div class="kpi-name">A/港/美上市企</div><div class="kpi-sub">法定披露全覆盖</div></div>
+    <div class="card kpi-card"><div class="kpi-num">15.5万</div><div class="kpi-name">CDE 受理底账</div><div class="kpi-sub">2016–2026全量</div></div>
+    <div class="card kpi-card"><div class="kpi-num">22.8万</div><div class="kpi-name">全球临床试验</div><div class="kpi-sub">106万行历史快照</div></div>
+  `;
+  const orgs = isJs ? [
+    {name:'江苏恒瑞医药（含盛迪亚）', tag:'龙头', cls:'pill-navy', stat:'14 项动态', obj:'adebrelimab'},
+    {name:'信达生物制药集团', tag:'重点', cls:'pill-teal', stat:'9 项动态', prov:'innovent_p19'},
+    {name:'翰森药业（江苏豪森）', tag:'龙头', cls:'pill-navy', stat:'7 项动态', obj:'nimodipine'},
+    {name:'前沿生物（南京）', tag:'专精特新', cls:'pill-indigo', stat:'3 项小核酸', prov:'frontier_fb7023'}
+  ] : [
+    {name:'江苏恒瑞医药（江苏）', tag:'A股龙头', cls:'pill-navy', stat:'14 项动态', obj:'adebrelimab'},
+    {name:'百济神州 ONC（京/美）', tag:'出海标杆', cls:'pill-teal', stat:'11 项动态', prov:'btk_term'},
+    {name:'信达生物（江苏·苏州）', tag:'港股18A', cls:'pill-teal', stat:'9 项动态', prov:'innovent_p19'}
+  ];
+  document.getElementById('radarOrgList').innerHTML = orgs.map(o => `
+    <div class="org-row" onclick="${o.obj ? `openObjectPage('${o.obj}')` : `openProvenance('${o.prov}')`}">
+      <div style="display:flex;align-items:center;gap:6px"><span class="org-name">${o.name}</span><span class="pill ${o.cls}">${o.tag}</span></div>
+      <div style="font-size:12px;font-weight:700;color:var(--navy)">${o.stat} <span style="color:#94A3B8">›</span></div>
+    </div>
+  `).join('');
+}
+
+function renderCal() {
+  const list = CAL_ITEMS.filter(c => {
+    if (STATE.calFilter === 'js' && !c.js) return false;
+    if (STATE.calFilter !== 'all' && STATE.calFilter !== 'js' && c.cat !== STATE.calFilter) return false;
+    if (STATE.calDay !== 'all' && c.day !== STATE.calDay) return false;
+    return true;
+  });
+  document.getElementById('calList').innerHTML = list.map(c => `
+    <div class="card cal-card ${c.cls}" onclick="openProvenance('${c.prov}')">
+      <div class="cal-top">
+        <span class="pill ${c.badge.cls}">${c.badge.t}</span>
+        <button class="remind-btn" onclick="event.stopPropagation();this.classList.toggle('on');this.textContent=this.classList.contains('on')?'✓ 已设提醒':'🔔 提醒'">🔔 提醒</button>
+      </div>
+      <div class="cal-title">${c.title}</div>
+      <div class="cal-meta"><span>${c.meta}</span><span style="color:var(--navy);font-weight:600">原件 ›</span></div>
+    </div>
+  `).join('');
+}
+
+function switchTab(tab) {
+  closeScopePanel();
+  document.querySelectorAll('.tab-view').forEach(v => v.classList.remove('active'));
+  document.getElementById('tab-' + tab).classList.add('active');
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById('nav-' + tab).classList.add('active');
+  document.getElementById('statusBar').className = tab === 'pulse' ? 'status-bar navy-bar' : 'status-bar';
+  document.getElementById('pulseTickerBar').style.display = tab === 'pulse' ? 'flex' : 'none';
+  document.getElementById('aiInputDock').style.display = tab === 'ask' ? 'flex' : 'none';
+  document.getElementById('appBody').scrollTop = 0;
+
+  const sp = SPEC_CONTENT[tab];
+  document.getElementById('specTitle').textContent = sp.title;
+  document.getElementById('specLead').textContent = sp.lead;
+  document.getElementById('specLeaderView').textContent = sp.leader;
+  document.getElementById('specBackendMap').innerHTML = sp.backend;
+}
+
+// 01B Scope Panel
+function toggleScopePanel() {
+  const el = document.getElementById('scopeBackdrop');
+  const open = !el.classList.contains('open');
+  el.classList.toggle('open', open);
+  document.getElementById('scopeArrow').textContent = open ? '▴' : '▾';
+}
+function closeScopePanel() {
+  document.getElementById('scopeBackdrop').classList.remove('open');
+  document.getElementById('scopeArrow').textContent = '▾';
+}
+function pickSpace(name, el) {
+  STATE.space = name;
+  document.querySelectorAll('#spacePills .scope-pill').forEach(b => { b.classList.remove('active'); b.textContent = b.textContent.replace(' ✓', ''); });
+  el.classList.add('active'); el.textContent = name + ' ✓';
+}
+function pickPark(name, el) {
+  STATE.park = name;
+  document.querySelectorAll('#parkPills .scope-pill').forEach(b => b.classList.remove('teal-active'));
+  el.classList.add('teal-active');
+}
+function pickPool(name, el) {
+  STATE.pool = name;
+  el.parentElement.querySelectorAll('.scope-pool-card').forEach(c => c.classList.remove('active'));
+  el.classList.add('active');
+}
+function setGroupMode(m) {
+  STATE.groupMode = m;
+  document.getElementById('groupOnBtn').classList.toggle('active', m === '集团口径');
+  document.getElementById('groupOffBtn').classList.toggle('active', m !== '集团口径');
+}
+function resetScope() {
+  STATE.space = '江苏动态'; STATE.park = '全省'; STATE.pool = '省重点标杆企'; STATE.groupMode = '集团口径';
+  applyScope();
+}
+function applyScope() {
+  const label = STATE.space === '江苏动态' && STATE.park !== '全省' ? STATE.park : STATE.space;
+  document.getElementById('scopeLabel').textContent = label;
+  document.getElementById('digestScopeTag').textContent = `${label} · ${STATE.groupMode}`;
+  closeScopePanel();
+}
+
+// 02B MCP Low-Code Builder
+function openMcpBuilder() {
+  closeScopePanel();
+  document.getElementById('mcpBuilderOverlay').classList.add('open');
+  renderMcpPreset(STATE.mcpPreset);
+}
+function closeMcpBuilder() {
+  document.getElementById('mcpBuilderOverlay').classList.remove('open');
+}
+function loadMcpPreset(key, el) {
+  STATE.mcpPreset = key;
+  el.parentElement.querySelectorAll('.chip-filter').forEach(b => b.classList.remove('active'));
+  el.classList.add('active');
+  renderMcpPreset(key);
+}
+function renderMcpPreset(key) {
+  const p = MCP_PRESETS[key];
+  document.getElementById('mcpPromptInput').value = p.prompt;
+  document.getElementById('mcpRecipeBox').innerHTML = p.recipes.map(r => `
+    <div class="recipe-item">
+      <span class="recipe-tag">${r.k}</span>
+      <span style="color:var(--text-1);line-height:1.45">${r.v}</span>
+    </div>
+  `).join('');
+  document.getElementById('mcpPreviewText').innerHTML = p.preview;
+}
+function commitNewTopic() {
+  const p = MCP_PRESETS[STATE.mcpPreset];
+  if (!STATE.topics.some(t => t.label === p.name)) {
+    STATE.topics.unshift({ id: 'custom_' + Date.now(), icon: p.icon, label: p.name, cat: 'custom', teal: true });
+    REPORTS.unshift({
+      id: 'rep_custom_' + Date.now(), cat: 'custom',
+      title: p.reportTitle, desc: p.reportDesc,
+      badges: [{t:'新拉起 · MCP活专题', cls:'pill-teal'}, {t:'BioCheck已核', cls:'pill-fact'}],
+      meta: '刚刚由自然语言编排生成 · 自动日更', prov: 'frontier_fb7023',
+      thumb: `<svg width="76" height="54" viewBox="0 0 76 54"><rect x="8" y="8" width="60" height="38" rx="8" fill="#F0FDFA" stroke="#0D9488" stroke-dasharray="3 2"/><text x="38" y="31" font-size="11" font-weight="700" fill="#0F766E" text-anchor="middle">${p.name}</text></svg>`
+    });
+  }
+  renderTopicStrips();
+  renderReports('all');
+  closeMcpBuilder();
+  switchTab('topics');
+}
+
+function filterPulse(cat, el) {
+  STATE.pulseCat = cat;
+  document.querySelectorAll('#pulseSubTabs .sub-tab').forEach(b => b.classList.remove('active'));
+  el.classList.add('active'); renderPulse();
+}
+function filterTopic(topic, el) {
+  STATE.pulseTopic = topic;
+  el.parentElement.querySelectorAll('.chip-filter').forEach(b => b.classList.remove('active'));
+  el.classList.add('active'); renderPulse();
+}
+function setRadarScope(scope) {
+  STATE.radarScope = scope;
+  document.getElementById('radarJsBtn').classList.toggle('active', scope === 'js');
+  document.getElementById('radarCnBtn').classList.toggle('active', scope === 'cn');
+  renderRadar();
+}
+function filterCal(cat, el) {
+  STATE.calFilter = cat;
+  el.parentElement.querySelectorAll('.chip-filter').forEach(b => b.classList.remove('active'));
+  el.classList.add('active'); renderCal();
+}
+function selectDay(day, el) {
+  STATE.calDay = day;
+  document.querySelectorAll('#weekStrip .day-cell').forEach(b => b.classList.remove('active'));
+  el.classList.add('active'); renderCal();
+}
+
+// AI Ask
+function setAiMode(mode) {
+  document.getElementById('modeQuery').classList.toggle('active', mode === 'query');
+  document.getElementById('modeDeep').classList.toggle('active', mode === 'deep');
+  const h = document.getElementById('aiModeHint');
+  if (h) h.textContent = mode === 'query' ? '直连 Atlas 34+ 只读本体函数 · 计数绝不让大模型盲算' : '路由 WeKnora 10 意图码 + MechEvidence · 强制过 BioCheck';
+}
+function resetChat() {
+  document.getElementById('chatFeed').innerHTML = `<div class="ai-greeting"><h2>有什么我能帮您的吗？</h2><p id="aiModeHint">直连 Atlas 49.7万本体对象与 76万官方原件 · 每句可溯源</p></div>`;
+  document.getElementById('recommendBox').style.display = 'block';
+}
+function runDemoAsk(key) {
+  document.getElementById('recommendBox').style.display = 'none';
+  const qa = {
+    js_rank: {
+      q: '江苏在 ADC 与小核酸赛道和上海、北京相比位次如何？',
+      fn: '已调 MCP 本体函数：地区.企业与态势清单 + M5赛道变点 · 核验 16 份原件',
+      facts: [
+        '按 CDE 1 类新药受理与 III 期推进客观计数，江苏与上海处于全国第一梯队领跑位置，其中恒瑞、信达、映恩/宜联在 ADC 领域管线厚度突出 <button class="cite-btn" onclick="openProvenance(\'ctr_shr8068\')">原件1</button>',
+        '信达生物 2026 中报第 19 页披露多款双抗及 ADC 后期管线，原始管线图已入 MinIO 桶 <button class="cite-btn" onclick="openProvenance(\'innovent_p19\')">原图2</button>'
+      ],
+      clues: [
+        '小核酸细分领域，南京前沿生物 FB7023 亮相 AHA 2026，苏州瑞博等多家专精特新持续活跃（官网资讯列为线索） <button class="cite-btn" onclick="openProvenance(\'frontier_fb7023\')">原图3</button>'
+      ],
+      cards: [
+        {id:'ctr_shr8068', t:'CDE CTR20254313', s:'官方登记'},
+        {id:'innovent_p19', t:'信达中报 P19', s:'MinIO原图'},
+        {id:'frontier_fb7023', t:'前沿生物官网', s:'企业线索'}
+      ]
+    },
+    mech_glp1: {
+      q: '评估 GLP-1 靶点在代谢性肝病中的机制证据硬度',
+      fn: '已调用：OptimusKG 3.2 + MechEvidence 只读评估 · BioCheck 已核',
+      facts: [
+        'OptimusKG 3.2 骨架收录 GLP1R 受体激动与下游代谢通路（标注公开库收录，不冒充官方获批） <button class="cite-btn" onclick="openProvenance(\'fda_glp1\')">底图1</button>',
+        'MechEvidence 结合 Europe PMC 专题文献给出机制证据链评估，并同步透出 FDA 安全通讯提醒 <button class="cite-btn" onclick="openProvenance(\'fda_glp1\')">原件2</button>'
+      ],
+      clues: ['同通路多靶标组合（GLP-1/GIP/GCGR）在本省 7 家重点企中有研发布局线索。'],
+      cards: [{id:'fda_glp1', t:'FDA 安全通讯', s:'警戒保底库'}]
+    },
+    l3_nimo: {
+      q: '查一下尼莫地平片持有人（MAH）与生产企业分立情况',
+      fn: '已调本体函数：成分.产品列表 + 产品.档案（L3 目录集样板）',
+      facts: [
+        'Atlas L3 上市产品层已将 MAH 持有人与实际生产企业严格分栏，尼莫地平片已完成阶段 1 样板核验入库 <button class="cite-btn" onclick="openProvenance(\'nimodipine_l3\')">原件1</button>'
+      ],
+      clues: ['可继续调用「产品.同厂产品」一键排查同一生产厂受托生产的其他批文（线索）。'],
+      cards: [{id:'nimodipine_l3', t:'CDE 化学药品目录集', s:'18,107条全量'}]
+    }
+  }[key];
+  document.getElementById('chatFeed').innerHTML = `
+    <div class="bubble-user">${qa.q}</div>
+    <div class="bubble-ai">
+      <div class="ai-trust-head"><span>✓ ${qa.fn}</span></div>
+      <span class="pill pill-fact">确定事实</span>
+      <ul class="ai-list">${qa.facts.map(f => `<li>${f}</li>`).join('')}</ul>
+      <span class="pill pill-clue">可能相关 · 线索（不混事实）</span>
+      <ul class="ai-list">${qa.clues.map(c => `<li>${c}</li>`).join('')}</ul>
+      <div class="source-carousel">${qa.cards.map(c => `<div class="source-mini-card" onclick="openProvenance('${c.id}')"><div class="source-mini-title">${c.t}</div><div class="source-mini-sub">${c.s} ›</div></div>`).join('')}</div>
+    </div>
+    <div style="display:flex;gap:7px;flex-wrap:wrap;">
+      <button class="chip-filter" onclick="openMcpBuilder()">✦ 把此问题转为长期活专题</button>
+      <button class="chip-filter" onclick="resetChat()">换个问题 ↻</button>
+    </div>
+  `;
+}
+function sendCustomAsk() {
+  const inp = document.getElementById('aiInput'); const txt = inp.value.trim(); if (!txt) return; inp.value = '';
+  if (txt.includes('尼莫')) return runDemoAsk('l3_nimo');
+  if (txt.includes('GLP') || txt.includes('机制')) return runDemoAsk('mech_glp1');
+  runDemoAsk('js_rank');
+}
+
+// 3-Layer Object Detail
+function openObjectPage(id) {
+  document.getElementById('objectOverlay').classList.add('open');
+  renderObjectLayer(id, 'L1');
+}
+function closeObjectPage() { document.getElementById('objectOverlay').classList.remove('open'); }
+function renderObjectLayer(id, layer) {
+  const isNimo = id === 'nimodipine';
+  document.getElementById('objPageTitle').textContent = isNimo ? '三层档案 · 尼莫地平' : '三层档案 · 阿得贝利单抗';
+  const layerHtml = isNimo ? {
+    L1: `<div class="kv-row"><span class="kv-k">层级</span><span class="kv-v">L1 活性成分（化药）</span></div><div class="kv-row"><span class="kv-k">靶点/机制</span><span class="kv-v">CACNA1C 钙通道阻滞剂</span></div>`,
+    L2: `<div class="kv-row"><span class="kv-k">临床登记</span><span class="kv-v">CT.gov + ChiCTR 多项改良剂型研究</span></div>`,
+    L3: `<div class="kv-row"><span class="kv-k">持有人 (MAH)</span><span class="kv-v" style="color:var(--navy)">持有人实体 A（分栏存储）</span></div><div class="kv-row"><span class="kv-k">实际生产企业</span><span class="kv-v" style="color:var(--teal)">受托生产厂 B（支持同厂穿透）</span></div>`
+  } : {
+    L1: `<div class="kv-row"><span class="kv-k">层级</span><span class="kv-v">L1 成分 · 生物药单抗</span></div><div class="kv-row"><span class="kv-k">核心靶点</span><span class="kv-v">PD-L1 (CD274) · OptimusKG 已核</span></div>`,
+    L2: `<div class="kv-row"><span class="kv-k">最新 III 期</span><span class="kv-v">CTR20254313（胆道癌一线）</span></div><div class="kv-row"><span class="kv-k">申办方/集团</span><span class="kv-v">苏州盛迪亚 / 恒瑞医药集团</span></div>`,
+    L3: `<div class="kv-row"><span class="kv-k">上市产品</span><span class="kv-v">阿得贝利单抗注射液（艾瑞利）</span></div><div class="kv-row"><span class="kv-k">安全警戒</span><span class="kv-v">已挂载 NMPA 说明书修订库</span></div>`
+  };
+  document.getElementById('objPageBody').innerHTML = `
+    <div class="card" style="padding:14px;margin-bottom:12px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <div style="font-size:17px;font-weight:800;color:var(--navy)">${isNimo ? '尼莫地平' : '阿得贝利单抗'}</div>
+        <span class="pill pill-navy">L1–L2–L3 三层模型</span>
+      </div>
+      <div class="layer-tabs">
+        <button class="layer-tab ${layer==='L1'?'active':''}" onclick="renderObjectLayer('${id}','L1')">L1 成分机制</button>
+        <button class="layer-tab ${layer==='L2'?'active':''}" onclick="renderObjectLayer('${id}','L2')">L2 研发管线</button>
+        <button class="layer-tab ${layer==='L3'?'active':''}" onclick="renderObjectLayer('${id}','L3')">L3 上市产品</button>
+      </div>
+      <div style="margin-top:10px;">${layerHtml[layer]}</div>
+    </div>
+    <div class="card" style="padding:14px;margin-bottom:12px;">
+      <div class="sec-title" style="margin-bottom:8px;">图谱穿透 · 1跳（实线事实 / 虚线线索）</div>
+      <svg width="100%" height="144" viewBox="0 0 330 144" style="background:#F8FAFC;border-radius:10px;border:1px solid #E6ECF2;">
+        <line x1="165" y1="72" x2="62" y2="28" stroke="#0F3D6E" stroke-width="1.8"/>
+        <line x1="165" y1="72" x2="268" y2="28" stroke="#0D9488" stroke-width="1.8"/>
+        <line x1="165" y1="72" x2="68" y2="116" stroke="#0F3D6E" stroke-width="1.8"/>
+        <line x1="165" y1="72" x2="262" y2="116" stroke="#D97706" stroke-width="1.8" stroke-dasharray="5 3"/>
+        <rect x="112" y="54" width="106" height="36" rx="18" fill="#0F3D6E"/>
+        <text x="165" y="76" fill="#fff" font-size="11.5" font-weight="700" text-anchor="middle">${isNimo ? '尼莫地平 (L1)' : '阿得贝利单抗'}</text>
+        <rect x="12" y="14" width="100" height="28" rx="14" fill="#EFF6FF" stroke="#0F3D6E"/><text x="62" y="32" fill="#0F3D6E" font-size="10.5" font-weight="700" text-anchor="middle">${isNimo ? '靶点 CACNA1C' : '靶点 PD-L1'}</text>
+        <rect x="216" y="14" width="104" height="28" rx="14" fill="#F0FDFA" stroke="#0D9488"/><text x="268" y="32" fill="#0F766E" font-size="10.5" font-weight="700" text-anchor="middle">${isNimo ? 'MAH 持有人' : '申办 苏州盛迪亚'}</text>
+        <rect x="12" y="102" width="110" height="28" rx="14" fill="#EFF6FF" stroke="#0F3D6E"/><text x="67" y="120" fill="#0F3D6E" font-size="10.5" font-weight="700" text-anchor="middle">${isNimo ? '实际生产厂 B' : '集团 恒瑞医药'}</text>
+        <rect x="200" y="102" width="120" height="28" rx="14" fill="#FFFBEB" stroke="#D97706" stroke-dasharray="4 2"/><text x="260" y="120" fill="#B45309" font-size="10.5" font-weight="700" text-anchor="middle">${isNimo ? '同厂批文 (线索)' : '同靶点在研 (线索)'}</text>
+      </svg>
+    </div>
+    <button class="primary-btn" onclick="openProvenance('${isNimo ? 'nimodipine_l3' : 'ctr_shr8068'}')">🛡️ 查看官方原件与 BioCheck 逐句核验</button>
+  `;
+}
+
+function openProvenance(id) {
+  const p = PROVENANCES[id] || PROVENANCES.ctr_shr8068;
+  document.getElementById('provSheetContent').innerHTML = `
+    <div class="sheet-handle"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <span style="font-size:15.5px;font-weight:800;color:var(--navy)">原件溯源与 BioCheck 核验</span>
+      <button onclick="closeProvenance()" style="border:none;background:#F1F5F9;border-radius:50%;width:26px;height:26px;cursor:pointer">✕</button>
+    </div>
+    <div style="background:var(--emerald-soft);color:var(--emerald);padding:9px 11px;border-radius:10px;font-size:12px;font-weight:700;margin-bottom:10px;">🛡️ ${p.status}</div>
+    <div class="kv-row"><span class="kv-k">证据来路</span><span class="kv-v">${p.tier}</span></div>
+    <div class="kv-row"><span class="kv-k">官方来源</span><span class="kv-v">${p.source}</span></div>
+    <div class="kv-row"><span class="kv-k">存证标识</span><span class="kv-v" style="font-family:monospace;font-size:11px">${p.hash}</span></div>
+    <div style="margin-top:10px;padding:11px;border-radius:10px;background:#F8FAFC;border:1px solid var(--border);font-size:12px;line-height:1.58;">${p.snippet}</div>
+    ${p.hasChart ? `<div style="margin-top:10px;padding:9px;border-radius:10px;background:#F0FDFA;border:1px solid #99F6E4;font-size:11px;color:#0F766E;font-weight:700">📊 已锚定 MinIO 真实原图（点击下方直达高清原件）</div>` : ''}
+    <button class="primary-btn" onclick="alert('正式对接后端：/api/fabric/versions/{vid}/original')">查看完整官方原件 PDF / 原网页</button>
+  `;
+  document.getElementById('provBackdrop').classList.add('open');
+}
+function closeProvenance() { document.getElementById('provBackdrop').classList.remove('open'); }
+
+renderTopicStrips(); renderPulse(); renderReports('all'); renderRadar(); renderCal(); switchTab('pulse');
+</script>
+</body>
+</html>

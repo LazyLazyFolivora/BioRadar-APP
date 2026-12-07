@@ -1,0 +1,1263 @@
+openapi: 3.0.3
+info:
+  title: BioRadar 药研雷达 Mobile APP BFF API
+  version: 1.1.0
+  description: |
+    BioRadar 移动 APP 接口契约 v1.1（在 v1.0 上只加不改：v1.0 的 14 个接口、路径、字段一个不删、一个不改名；
+    新增 9 个接口 N1-N9，给老接口加可选字段）。
+    所有枚举都是开放枚举，后端以后可能增加新值：前端遇到不认识的值不许报错，按文档里的兜底显示；
+    代码生成器请把这些字段当普通字符串，不要生成严格枚举。
+    Mock 服务返回的信封里 mock=true，页面角落请显示“演示数据”。
+    以下为 v1.0 原说明：
+    BioRadar 移动 APP 前端冻结版接口契约（v1.0）。
+    严格对齐后端《09-本体函数》6固定入参/5固定输出与四态防假零规范，支持直接导入 Apifox / Postman / Swagger。
+    开发期请指向本地 Mock Server (http://127.0.0.1:8787)，后端阶段 2 就绪后仅需切换 Base URL。
+servers:
+  - url: http://127.0.0.1:8787
+    description: 本地零依赖 Mock Server（运行 mock_server.py）
+  - url: http://10.202.2.177:8000
+    description: 校内网 BioRadar 网关（阶段 2 联调占位）
+
+tags:
+  - name: Auth
+    description: 登录与会话（🟢 对应现有 POST /api/session）
+  - name: Pulse
+    description: Tab 1 快讯首页与 01B 战略视域展开
+  - name: Topics
+    description: Tab 2 专题工作台与 02B LLM+MCP 低代码定制专题
+  - name: Ask
+    description: Tab 3 问雷达（豆包极简 AI + OpenEvidence 溯源）
+  - name: Radar
+    description: Tab 4 态势总览（区域位次对标 + M5 赛道变点）
+  - name: Calendar
+    description: Tab 5 关键日历（🟢 临床/CDE/美专利悬崖/中药保护）
+  - name: Objects
+    description: 06 对象三层档案、1跳图谱、原件溯源、MinIO原图与机制证据（🟢 现货底层已就绪）
+  - name: Feed
+    description: v1.1 推文流、推文与研报详情、导出、文稿反馈（成品层）
+  - name: Judgments
+    description: v1.1 研判列表与详情
+  - name: Notifications
+    description: v1.1 通知与已读（更正、撤回置顶）
+  - name: Meta
+    description: v1.1 数据说明
+
+components:
+  parameters:
+    SpaceCode:
+      name: space_code
+      in: query
+      description: 空间视域：GLOBAL / CN / 320000(江苏动态) / YRD / GBA / BTH
+      schema:
+        type: string
+        default: "320000"
+    ParkName:
+      name: park_name
+      in: query
+      description: 江苏园区下钻：全省 / 南京 / 苏州 BioBAY / 泰州医药城 / 连云港
+      schema:
+        type: string
+        default: "全省"
+    PoolId:
+      name: pool_id
+      in: query
+      description: 监测对象池：js_focus_43 / listed_600 / univ_coop
+      schema:
+        type: string
+        default: "js_focus_43"
+    GroupMode:
+      name: group_mode
+      in: query
+      description: 企业归并口径：group(含集团子公司) / legal_entity(仅单法人)
+      schema:
+        type: string
+        enum: [group, legal_entity]
+        default: group
+    BusinessDate:
+      name: business_date
+      in: query
+      description: 业务日 YYYY-MM-DD（阶段1默认今日）
+      schema:
+        type: string
+    AsOfDate:
+      name: as_of_date
+      in: query
+      description: 所知日 YYYY-MM-DD（防穿越回放口径）
+      schema:
+        type: string
+    Page:
+      name: page
+      in: query
+      description: 页码，从 1 起
+      schema: { type: integer, default: 1 }
+    PageSize:
+      name: page_size
+      in: query
+      description: 每页条数，默认 10（通知默认 20），最大 50
+      schema: { type: integer, default: 10 }
+
+  responses:
+    NotFound:
+      description: 找不到对象。HTTP 404，信封 code 非 0，status 为 unresolved
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/EnvelopeBase" }
+    BadRequest:
+      description: 参数不合法。HTTP 400，信封 code 非 0，status 为 unresolved
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  schemas:
+    EnvelopeBase:
+      type: object
+      required: [code, status, message, contract_version, coverage_statement, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        status:
+          type: string
+          description: |
+            开放枚举，可能增加新值。已知 normal partial_coverage unresolved ambiguous，
+            v1.1 加 slot_empty（这个来源还没接）、not_built（这类汇总还没建）、unreplayable（这段历史回放不了）、pending_review（等人工核对），
+            以及 channel_not_covered（这个渠道没覆盖到）、pending_quota_exhausted（核查名额用完，还在排队）、history_closed（历史只开放到某一天）。
+            四态防假零：仅 normal 下的空列表允许展示 0；不认识的值按 partial_coverage 处理，显示 coverage_statement，不显示 0。
+          example: normal
+        message:
+          type: string
+          example: ok
+        contract_version:
+          type: string
+          example: v1.1
+        coverage_statement:
+          type: string
+          example: 按已核江苏省重点标杆企集团口径及官方结构化源统计；未核属地单列。
+        coverage:
+          $ref: "#/components/schemas/Coverage"
+        sources_fresh_to:
+          type: object
+          description: 各来源采到哪一天，只在“数据说明”页或长按时显示
+          additionalProperties: { type: string }
+          example: { cde: "2026-12-05", clinicaltrials: "2026-12-05" }
+        mock:
+          type: boolean
+          description: Mock 服务返回 true，真服务不返回或返回 false。mock=true 时页面角落显示“演示数据”
+        total:
+          type: integer
+          example: 5
+        data:
+          type: object
+
+    SignalItem:
+      type: object
+      required: [rank, event_id, title, result_nature, source_tier, biocheck_status]
+      properties:
+        rank: { type: integer, example: 1 }
+        event_id: { type: string }
+        object_id: { type: string, nullable: true }
+        object_layer:
+          type: string
+          description: 开放枚举，可能增加新值。已知 L1 L2 L3 org target event site disease modality literature regulatory_doc；不认识的值用通用对象页。
+          example: L1
+        company_group: { type: string }
+        title: { type: string }
+        source: { type: string, example: cde_ctr }
+        source_tier:
+          type: string
+          description: 开放枚举，显示原字符串。已知 human_verified licensed_db official_structured public_kg model_or_media_clue。
+          example: official_structured
+        result_nature:
+          type: string
+          description: 开放枚举，可能增加新值。已知 fact clue judgment；上游叫 lead 的线索由 APP 后端转成 clue，前端若收到 lead 也当 clue 画；不认识的值按 clue 处理（琥珀虚线）。
+          example: fact
+        biocheck_status:
+          type: string
+          description: 开放枚举，可能增加新值。已知 passed pending flagged insufficient not_applicable verified_template（按固定模板生成的确定事实，当 passed）pending_quota_exhausted（当 pending）；不认识的值按 pending 处理。
+          example: passed
+        version_id: { type: string }
+        disclosed_date_cst: { type: string }
+        late_arrival_note: { type: string, nullable: true }
+        evidence_kind: { type: string, description: 开放枚举。已知 text table image, example: text }
+        related_media:
+          type: array
+          items:
+            type: object
+            properties:
+              media_sha256: { type: string }
+              page_no: { type: integer }
+              caption: { type: string }
+              preview_url: { type: string }
+        guardrail_note: { type: string, nullable: true }
+        cross_domain_clues:
+          type: array
+          items:
+            type: object
+            properties:
+              result_nature: { type: string, example: clue }
+              algorithm_trigger: { type: string, example: M8_graph_ripple }
+              summary: { type: string }
+        doc_id: { type: string, description: v1.1 可选。有对应推文时给出，点列表项进 N2 }
+        headline: { type: string, description: v1.1 可选 }
+        lead: { type: string, description: v1.1 可选 }
+
+    Coverage:
+      type: object
+      description: 覆盖的分子分母。有就显示成“31/43 家已认准属地”，没有就不显示。
+      properties:
+        numerator: { type: integer, example: 31 }
+        denominator: { type: integer, example: 43 }
+        unit: { type: string, example: 家企业已认准属地 }
+        as_of: { type: string, example: "2026-12-06" }
+
+    ObjectRef:
+      type: object
+      properties:
+        object_id: { type: string, example: "drug:L1:adebrelimab" }
+        name: { type: string }
+        object_layer:
+          type: string
+          description: 开放枚举，可能增加新值。已知 L1 L2 L3 org target event site disease modality literature regulatory_doc；不认识的值用通用对象页（header + sections）。
+          example: L1
+
+    Verify:
+      type: object
+      properties:
+        status:
+          type: string
+          description: 开放枚举，可能增加新值。已知 passed pending flagged insufficient not_applicable verified_template（按固定模板生成的确定事实，当 passed）pending_quota_exhausted（当 pending）；不认识的值按 pending 处理。
+          example: passed
+        checked_at: { type: string, example: "2026-12-06 08:28" }
+        checked_sentences: { type: integer }
+        unsupported_sentences: { type: integer }
+        allow_auto_publish: { type: boolean, description: v1.1 可选。false 的文稿不应出现在推文流里，若出现按“待核”标 }
+        mode: { type: string, description: v1.1 可选，不用显示。Mock 取 llm_polished_checked 或 template }
+
+    ConfidencePart:
+      type: object
+      description: 把握分段。不打总分，前端不许合成分数、星级或百分比。
+      properties:
+        part:
+          type: string
+          description: 开放枚举，可能增加新值。已知 original verification mechanism graph corroboration replay coverage_and_freshness（覆盖和新鲜度：涉及的来源采到哪天、覆盖了多少）。
+          example: original
+        label: { type: string, example: 原件 }
+        state:
+          type: string
+          description: 开放枚举，可能增加新值。已知 ok partial missing pending unreplayed；ok 绿、partial 和 pending 琥珀、missing 灰；unreplayed 琥珀色显示“未回放”，和灰色的 missing 区分；不认识的值按 pending 画。
+          example: ok
+        text: { type: string }
+
+    Citation:
+      type: object
+      description: 引用。version_id 有值时点角标调溯源接口弹抽屉。
+      properties:
+        id: { type: string, example: c1 }
+        label: { type: string, example: CDE CTR20254313 }
+        tier: { type: string, example: 官方登记 }
+        source_tier:
+          type: string
+          description: 开放枚举，显示原字符串。已知 human_verified licensed_db official_structured public_kg model_or_media_clue。
+        version_id: { type: string, nullable: true, example: vid_ctr20254313 }
+        media_sha256: { type: string, nullable: true }
+        card_id: { type: string, nullable: true }
+        support_level:
+          type: string
+          description: 开放枚举，可能增加新值。原文到底支撑到哪一步：stated_done 原文说已经发生；stated_plan 原文只说了打算；reported_at_meeting 会议上报告的、还没正式发表；inferred 推出来的。不是 stated_done 的，角标旁显示 support_note。
+          example: stated_done
+        support_note: { type: string, nullable: true }
+
+    StatItem:
+      type: object
+      description: 数字原样显示，前端不许自己算、不许四舍五入。
+      properties:
+        label: { type: string }
+        value: { type: string }
+        unit: { type: string }
+        subtext: { type: string }
+        citation_ids: { type: array, items: { type: string } }
+
+    BlockItem:
+      type: object
+      properties:
+        text: { type: string }
+        nature: { type: string, description: "开放枚举：fact clue judgment；不认识的值按 clue 处理（琥珀）", example: fact }
+        citation_ids: { type: array, items: { type: string } }
+
+    Block:
+      type: object
+      required: [block_id, type]
+      description: |
+        正文块。type 是开放枚举，已知 heading paragraph bullet_list stat_row figure table callout coverage_note judgment_box；
+        遇到不认识的 type 直接跳过。各 type 用到的字段：
+        heading(level,text)；paragraph(text,nature,citation_ids)；bullet_list(items)；stat_row(items)；
+        figure(media_sha256,caption,citation_id)；table(columns,rows,caption,citation_ids)；
+        callout(tone,text)；coverage_note(text)；judgment_box(judgment_id)。
+      properties:
+        block_id: { type: string, example: b1 }
+        type: { type: string, example: paragraph }
+        level: { type: integer, description: heading 的级别 1-3 }
+        text: { type: string }
+        nature: { type: string, description: "开放枚举：fact clue judgment；不认识的值按 clue 处理", example: fact }
+        citation_ids: { type: array, items: { type: string } }
+        citation_id: { type: string }
+        items:
+          type: array
+          description: bullet_list 用 BlockItem；stat_row 用 StatItem
+          items: { type: object, additionalProperties: true }
+        media_sha256: { type: string }
+        caption: { type: string }
+        columns: { type: array, items: { type: string } }
+        rows: { type: array, items: { type: array, items: { type: string } } }
+        tone: { type: string, description: "开放枚举：info warn", example: info }
+        judgment_id: { type: string }
+
+    JudgmentStateStep:
+      type: object
+      properties:
+        state: { type: string, example: tracking }
+        at: { type: string, example: "2026-12-06 08:31" }
+        note: { type: string }
+
+    Judgment:
+      type: object
+      description: 研判：值得盯、但还没坐实的判断。必须同时显示 alternatives（也可能是）和 falsifiers（出现以下情况则撤回）；priority 和 evidence_strength 是两回事，分开显示。
+      properties:
+        judgment_id: { type: string, example: jdg_20261206_003 }
+        claim: { type: string }
+        why_flagged: { type: string, description: 可选，没有就不画那一行 }
+        alternatives: { type: array, items: { type: string } }
+        falsifiers: { type: array, items: { type: string } }
+        review_by: { type: string, example: "2027-01-05" }
+        state:
+          type: string
+          description: 开放枚举，可能增加新值。已知 open tracking confirmed refuted expired corrected corroborated（同跟踪中，加“已有旁证”）retracted（同 refuted）closed（灰色加“已结案”）decayed（同 expired）。
+          example: open
+        state_history: { type: array, items: { $ref: "#/components/schemas/JudgmentStateStep" } }
+        priority: { type: string, description: 可选。开放枚举。已知 high normal, example: high }
+        evidence_strength: { type: string, description: 可选。开放枚举。已知 single_source multi_source pattern, example: single_source }
+        alert_level: { type: string, description: 可选，开放枚举。alert 预警；worth_watching_hint 值得跟（研判框标题写“值得跟”，不写“预警”）, example: worth_watching_hint }
+        event_key: { type: string, description: 可选。同一件事的稳定键 }
+        doc_id: { type: string, description: 列表和详情里带：提它的那篇推文 }
+        topic_ids: { type: array, items: { type: string }, description: Mock 额外给的，方便按专题过滤 }
+
+    Correction:
+      type: object
+      properties:
+        revision: { type: integer }
+        at: { type: string }
+        type: { type: string, description: 开放枚举。已知 correction（更正）withdrawal（撤回）terminal_closure（事情有了结局，这条线到此结案；文稿顶部提示条写“已结案”加 summary）, example: correction }
+        summary: { type: string }
+        before: { type: string }
+        after: { type: string }
+        reason: { type: string }
+
+    Doc:
+      type: object
+      description: 文稿。推文和研报共用一套结构，前端写一个渲染器就够。
+      properties:
+        doc_id: { type: string, example: art_20261206_001 }
+        doc_type: { type: string, description: 开放枚举。已知 article report, example: article }
+        kind:
+          type: string
+          description: 开放枚举，可能增加新值。推文 news alert judgment correction；研报 brief weekly special。
+          example: news
+        title: { type: string }
+        lead: { type: string }
+        cover_media_sha256: { type: string, nullable: true }
+        published_at: { type: string, example: "2026-12-06 08:30" }
+        updated_at: { type: string }
+        revision: { type: integer, description: 大于 1 说明改过，标题旁显示“已更正” }
+        topic_ids: { type: array, items: { type: string } }
+        tags: { type: array, items: { type: string } }
+        object_refs: { type: array, items: { $ref: "#/components/schemas/ObjectRef" } }
+        nature_label: { type: string, description: 开放枚举。已知 fact_report judgment_note mixed, example: fact_report }
+        verify: { $ref: "#/components/schemas/Verify" }
+        confidence_parts: { type: array, items: { $ref: "#/components/schemas/ConfidencePart" } }
+        blocks: { type: array, items: { $ref: "#/components/schemas/Block" } }
+        citations: { type: array, items: { $ref: "#/components/schemas/Citation" } }
+        judgment: { allOf: [ { $ref: "#/components/schemas/Judgment" } ], nullable: true }
+        corrections: { type: array, items: { $ref: "#/components/schemas/Correction" } }
+        based_on:
+          type: object
+          properties:
+            cards: { type: integer }
+            originals: { type: integer }
+        exportable_formats: { type: array, items: { type: string } }
+        my_mark: { type: string, nullable: true, description: 开放枚举。已知 useful useless known；没有反馈为 null, example: useful }
+        withdrawn: { type: boolean, description: Mock 在推文详情里额外给的，等价于 corrections 里有 withdrawal }
+
+    ReportDoc:
+      allOf:
+        - $ref: "#/components/schemas/Doc"
+        - type: object
+          properties:
+            toc:
+              type: array
+              items:
+                type: object
+                properties:
+                  block_id: { type: string }
+                  text: { type: string }
+            authored_by: { type: string, description: 开放枚举。已知 expert recipe mixed, example: expert }
+            recipe_id: { type: string, description: 活专题生成的才有 }
+
+    FeedItem:
+      type: object
+      properties:
+        doc_id: { type: string }
+        doc_type: { type: string, example: article }
+        kind: { type: string, description: 开放枚举。已知 news alert judgment correction, example: news }
+        title: { type: string }
+        lead: { type: string }
+        cover_media_sha256: { type: string, nullable: true }
+        published_at: { type: string }
+        revision: { type: integer }
+        has_correction: { type: boolean }
+        withdrawn: { type: boolean, description: 被撤回的不从列表里删掉 }
+        nature_label: { type: string, example: fact_report }
+        verify_status: { type: string, example: passed }
+        tags: { type: array, items: { type: string } }
+        topic_ids: { type: array, items: { type: string } }
+        object_refs: { type: array, items: { $ref: "#/components/schemas/ObjectRef" } }
+        judgment_state: { type: string, nullable: true, example: tracking }
+
+    NoticeItem:
+      type: object
+      properties:
+        notice_id: { type: string, example: ntc_001 }
+        type:
+          type: string
+          description: 开放枚举，可能增加新值。new_doc correction withdrawal judgment_update topic_update terminal_closure。correction、withdrawal、terminal_closure 要置顶、标红点。
+          example: new_doc
+        title: { type: string }
+        summary: { type: string }
+        doc_id: { type: string, nullable: true }
+        doc_type: { type: string, nullable: true }
+        judgment_id: { type: string, nullable: true }
+        topic_id: { type: string, nullable: true }
+        created_at: { type: string }
+        read: { type: boolean }
+        event_key: { type: string, description: 可选 }
+        field_diffs:
+          type: array
+          description: 可选。有就逐行画“旧值 → 新值”
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              label: { type: string }
+              before: { type: string }
+              after: { type: string }
+
+    ObjectSection:
+      type: object
+      description: 通用对象页的一节。kind 开放枚举，已知 kv list timeline docs；不认识的 kind 跳过。
+      properties:
+        section_id: { type: string }
+        title: { type: string }
+        kind: { type: string, example: kv }
+        items:
+          type: array
+          description: kv 每项 {key,value}；list 每项 {text,nature}；timeline 每项 {at,text,version_id}；docs 每项 {doc_id,doc_type,kind,title}
+          items: { type: object, additionalProperties: true }
+
+    M5Trend:
+      type: object
+      properties:
+        track_id: { type: string }
+        name: { type: string }
+        new_trials_quarter: { type: integer }
+        trend_label: { type: string, description: 开放枚举。除升温、领跑外还有“样本不足”“未回放” }
+        jiangsu_orgs: { type: integer }
+        sparkline: { type: array, items: { type: integer } }
+        replay_status: { type: string, description: 可选，开放枚举。passed unreplayed failed；unreplayed 时趋势标签旁加“未回放”, example: unreplayed }
+        alert_level: { type: string, description: 可选。worth_watching_hint 等 }
+
+    MechLevel:
+      type: object
+      description: 单个分子的证据和整条技术路线的证据分两栏画，不许合成一个结论。status 不是 completed 时这一栏显示“暂无可评的研究材料”，不留白。
+      properties:
+        status: { type: string, description: 可选，开放枚举。completed no_research_material skipped not_configured, example: completed }
+        proposition: { type: string, description: 可选。送去评的那句话 }
+        verdict: { type: string }
+        support: { type: array, items: { type: string } }
+        counter: { type: array, items: { type: string } }
+        gaps: { type: array, items: { type: string } }
+
+    TopicItem:
+      type: object
+      properties:
+        topic_id: { type: string }
+        icon: { type: string }
+        label: { type: string }
+        cat: { type: string }
+        is_custom_mcp: { type: boolean }
+        subscribed: { type: boolean, description: v1.1 新增的可选字段 }
+
+    ReportListItem:
+      type: object
+      description: v1.0 接口 4 的 reports[] 每项（v1.0 字段全部保留），v1.1 加 doc_type kind revision has_correction。
+      properties:
+        report_id: { type: string }
+        topic_id: { type: string }
+        title: { type: string }
+        summary: { type: string }
+        badges: { type: array, items: { type: string } }
+        biocheck_status: { type: string }
+        citation_count: { type: integer }
+        published_at: { type: string }
+        version_id: { type: string }
+        cover_media_sha256: { type: string }
+        exportable_formats: { type: array, items: { type: string } }
+        doc_type: { type: string, example: report }
+        kind: { type: string, example: brief }
+        revision: { type: integer }
+        has_correction: { type: boolean }
+
+    NotCoveredItem:
+      type: object
+      properties:
+        code: { type: string, example: nhsa_price }
+        name: { type: string, example: 医保谈判与集采价格 }
+        note: { type: string }
+
+    AskDataV11:
+      type: object
+      description: 问雷达返回的 data。v1.0 的 facts clues citations followups 等照旧；v1.1 新增 judgments answer_blocks confidence_parts not_covered。
+      properties:
+        conversation_id: { type: string }
+        routed_engine: { type: string }
+        verified_source_count: { type: integer }
+        biocheck_status: { type: string }
+        facts: { type: array, items: { type: object, additionalProperties: true } }
+        clues: { type: array, items: { type: object, additionalProperties: true } }
+        citations: { type: array, items: { $ref: "#/components/schemas/Citation" } }
+        followups: { type: array, items: { type: string } }
+        judgments: { type: array, items: { $ref: "#/components/schemas/Judgment" } }
+        answer_blocks: { type: array, items: { $ref: "#/components/schemas/Block" } }
+        confidence_parts: { type: array, items: { $ref: "#/components/schemas/ConfidencePart" } }
+        guardrail_notice: { type: string, description: 可选。上游明说不许据此下某种结论（如技术路线排位），有就用琥珀提示条显示在结果上方；此时回答里不含名次 }
+        not_covered:
+          type: array
+          description: 问到了但库里没有的来源（如医保价、中国专利）。非空时要明白显示“以下内容暂无数据来源”，不能只是不提；此时信封 status 为 slot_empty。
+          items: { $ref: "#/components/schemas/NotCoveredItem" }
+
+    RegionalBenchmarkItem:
+      type: object
+      description: 区域对标项。rank 为 null 时不画名次、不排高低，按后端给的顺序列出，并显示 data.rank_withheld_reason。
+      properties:
+        region: { type: string }
+        count: { type: integer, nullable: true, description: 产线口径 not_built 时为 null，不显示 0 }
+        pct: { type: integer, nullable: true }
+        highlight: { type: boolean }
+        rank: { type: integer, nullable: true }
+        coverage: { $ref: "#/components/schemas/Coverage" }
+        dimension_kind: { type: string, description: 开放枚举。已知 official_region（行政区）custom_list（自定义名单，要标出名单名）, example: official_region }
+        list_name: { type: string, nullable: true }
+        list_version: { type: string, nullable: true }
+
+    MetaData:
+      type: object
+      properties:
+        contract_version: { type: string, example: v1.1 }
+        sources:
+          type: array
+          items:
+            type: object
+            properties:
+              code: { type: string }
+              name: { type: string }
+              fresh_to: { type: string }
+              state: { type: string, example: active }
+        not_connected: { type: array, items: { $ref: "#/components/schemas/NotCoveredItem" } }
+        enums:
+          type: object
+          description: 各枚举目前已知的值（开放枚举，会增加）
+          additionalProperties: { type: array, items: { type: string } }
+
+paths:
+  /api/v1/mobile/auth/login:
+    post:
+      tags: [Auth]
+      summary: 登录获取会话 Token（🟢 映射 POST /api/session）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, example: leader_demo }
+                password: { type: string, example: "123456" }
+      responses:
+        "200":
+          description: 登录成功
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/scope/options:
+    get:
+      tags: [Pulse]
+      summary: 获取「江苏动态 ▾」战略视域展开面板配置（01B 🟡）
+      responses:
+        "200":
+          description: 四层视域配置
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/pulse:
+    get:
+      tags: [Pulse]
+      summary: 获取快讯首页脉冲、置顶活专题与今日重要事件（01 🟡）。v1.1：首页列表改用 N1 feed，本接口继续提供顶部数字条和置顶专题，important_signals 保留并加可选的 doc_id/headline/lead
+      parameters:
+        - $ref: "#/components/parameters/SpaceCode"
+        - $ref: "#/components/parameters/ParkName"
+        - $ref: "#/components/parameters/PoolId"
+        - $ref: "#/components/parameters/GroupMode"
+        - $ref: "#/components/parameters/BusinessDate"
+        - $ref: "#/components/parameters/AsOfDate"
+        - name: category
+          in: query
+          schema: { type: string, default: all, enum: [all, industry, reg, rd, pharm] }
+        - name: track
+          in: query
+          schema: { type: string, default: all }
+      responses:
+        "200":
+          description: 重要事件与客观计数条
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/cards/{card_id}/feedback:
+    post:
+      tags: [Pulse]
+      summary: 提交卡片三态反馈（有用/没用/早就知道 🟢 映射 POST /api/cards/{id}/mark）
+      parameters:
+        - name: card_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mark]
+              properties:
+                mark: { type: string, description: 开放枚举。v1.0 的值 useful not_useful already_known, example: useful }
+                note: { type: string }
+      responses:
+        "200":
+          description: 反馈已记入机构研判层
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/topics:
+    get:
+      tags: [Topics]
+      summary: 获取专题工作台活专题列表与专家内参（02 🟡）。v1.1：live_topics[] 加 subscribed；reports[] 加 doc_type kind revision has_correction
+      parameters:
+        - $ref: "#/components/parameters/SpaceCode"
+        - name: topic_id
+          in: query
+          schema: { type: string, default: all }
+      responses:
+        "200":
+          description: 活专题栏与报告列表
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/topics/mcp-compile:
+    post:
+      tags: [Topics]
+      summary: LLM 自然语言编译透明 MCP 本体工具配方并试跑预览（02B 🟡）。v1.1：mcp_tools[].tool 换成新工具名（如 scope.slice facts.fetch graph.hop evidence.search verify.run），前端只显示 slot 和 readable，不要对 tool 的值写死判断
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [prompt]
+              properties:
+                prompt:
+                  type: string
+                  example: 帮我拉一个专题：盯住江苏和上海在做小核酸的企业，每周汇总 CDE 受理、III 期进展、FDA 警告信，并附管线原图。
+      responses:
+        "200":
+          description: 透明只读 MCP 配方与实时试跑命中预览
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/topics/mcp-create:
+    post:
+      tags: [Topics]
+      summary: 保存 MCP 活专题并置顶到工作台与首页（02B 🟡）。v1.1：返回里加 first_report_id（建完直接进 N3）和可选的 effective_status_after_action（一句话，原样显示，不许自己写“订阅成功，将为您推送”）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [recipe_id, topic_name]
+              properties:
+                recipe_id: { type: string, example: rcp_sirna_jssh }
+                topic_name: { type: string, example: 小核酸苏沪 }
+                pin_to_home: { type: boolean, default: true }
+      responses:
+        "200":
+          description: 活专题创建成功
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/ask:
+    post:
+      tags: [Ask]
+      summary: 问雷达 AI 对话与追问（03 豆包极简风 + 逐句溯源 🟡）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query: { type: string, example: 江苏在 ADC 与小核酸赛道和上海、北京相比位次如何？ }
+                mode:
+                  type: string
+                  enum: [structured_ontology, deep_synthesis]
+                  default: structured_ontology
+                conversation_id: { type: string, nullable: true }
+                space_code: { type: string, default: "320000" }
+      responses:
+        "200":
+          description: 事实/线索/研判分栏的结构化带出处回答；not_covered 非空时信封 status 为 slot_empty，且回答里不含对应来源的数字
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/EnvelopeBase"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/AskDataV11" }
+
+  /api/v1/mobile/radar/overview:
+    get:
+      tags: [Radar]
+      summary: 获取态势总览（KPI + 区域位次客观对标 + M5 赛道变点 + 企业榜 04 🟡）
+      description: |
+        v1.1：参数加 locality_basis；regional_benchmark[] 每项加 rank（可为 null）、coverage、dimension_kind、list_name、list_version；
+        data 加 rank_withheld_reason；m5_track_trends[].trend_label 加“样本不足”“未回放”。
+        rank 为 null 时不画名次、不排高低，按后端给的顺序列出，并显示 rank_withheld_reason。
+        Mock：locality_basis=plant 时信封 status=not_built；trial_site 时 partial_coverage；pool_id=js_focus_43 时条目标 custom_list。
+      parameters:
+        - $ref: "#/components/parameters/SpaceCode"
+        - $ref: "#/components/parameters/GroupMode"
+        - name: locality_basis
+          in: query
+          description: 属地口径，开放枚举。hq 总部（默认）、trial_site 试验地、plant 产线
+          schema: { type: string, default: hq, example: hq }
+        - name: pool_id
+          in: query
+          description: 监测对象池。注意：这里不设默认值，不传就是官方行政区口径；传 js_focus_43 时按“自定义名单”口径返回
+          schema: { type: string }
+      responses:
+        "200":
+          description: 高位态势总览数据
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/EnvelopeBase"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          space_code: { type: string }
+                          locality_basis: { type: string }
+                          rank_withheld_reason: { type: string, nullable: true }
+                          guardrail_notice: { type: string, description: 可选。trial_site 或 plant 口径时给，如“属地认定覆盖不足，不得据此排名” }
+                          regional_benchmark: { type: array, items: { $ref: "#/components/schemas/RegionalBenchmarkItem" } }
+                          kpis: { type: array, items: { type: object, additionalProperties: true } }
+                          m5_track_trends: { type: array, items: { $ref: "#/components/schemas/M5Trend" } }
+                          top_orgs: { type: array, items: { type: object, additionalProperties: true } }
+
+  /api/v1/mobile/calendar:
+    get:
+      tags: [Calendar]
+      summary: 获取生物医药关键节点与美国橙皮书专利悬崖日历（05 🟢）
+      parameters:
+        - $ref: "#/components/parameters/SpaceCode"
+        - name: month
+          in: query
+          schema: { type: string, default: "2026-12" }
+        - name: type
+          in: query
+          schema: { type: string, default: all, enum: [all, js, patent, trial, reg, tcm] }
+      responses:
+        "200":
+          description: 日历打点与节点清单
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/objects/search:
+    get:
+      tags: [Objects]
+      summary: 全局对象秒查（🟢 映射 GET /api/object-page/search）。Mock：q 含“渠道”时信封 status 为 channel_not_covered，items 为空
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, example: 阿得贝利单抗 }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 10 }
+      responses:
+        "200":
+          description: 匹配到的本体对象清单
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/objects/{object_id}:
+    get:
+      tags: [Objects]
+      summary: 获取对象三层档案（L1/L2/L3）与 1 跳图谱（06 🟢）。v1.1：加 sections[]；event、site 等其他类型用 header + sections[] 画（kind 为 kv list timeline docs）；data 里可选 guardrail_notice（有就用琥珀提示条显示）
+      parameters:
+        - name: object_id
+          in: path
+          required: true
+          schema: { type: string, example: drug:L1:adebrelimab }
+        - $ref: "#/components/parameters/BusinessDate"
+        - $ref: "#/components/parameters/AsOfDate"
+      responses:
+        "200":
+          description: 三层结构与实虚线 1 跳关系图
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/provenance/{version_id}:
+    get:
+      tags: [Objects]
+      summary: 获取原件溯源快照与 BioCheck 逐句核验结果（06 🟢）。v1.1：加 support_level、support_note、confidence_parts
+      parameters:
+        - name: version_id
+          in: path
+          required: true
+          schema: { type: string, example: vid_ctr20254313 }
+      responses:
+        "200":
+          description: 不可变原件摘录、SHA-256 哈希与核验状态
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/media/{sha256}:
+    get:
+      tags: [Objects]
+      summary: 获取 MinIO 管线图/新闻原图受控预览流（🟢 映射 /api/object-page/media/{sha256}）
+      parameters:
+        - name: sha256
+          in: path
+          required: true
+          schema: { type: string, example: innovent_2026_p19 }
+      responses:
+        "200":
+          description: 图片二进制流
+          content:
+            image/svg+xml:
+              schema: { type: string, format: binary }
+            image/png:
+              schema: { type: string, format: binary }
+
+  /api/v1/mobile/mech/evaluate:
+    post:
+      tags: [Objects]
+      summary: 调用冻结只读 MechEvidence 评估靶点机制证据硬度（🟢 映射 POST /v2/evaluate）。v1.1：响应加 molecule_level 和 route_level 两段（各有 verdict support counter gaps），两栏分开画，不许合成一个结论
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target, disease]
+              properties:
+                target: { type: string, example: GLP1R }
+                disease: { type: string, example: MASH }
+                species: { type: string, default: human }
+      responses:
+        "200":
+          description: 证据等级、引文与 material_notes 告警
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/EnvelopeBase"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          target: { type: string }
+                          disease: { type: string }
+                          species: { type: string }
+                          evidence_grade: { type: string }
+                          material_notes: { type: array, items: { type: string } }
+                          references: { type: array, items: { type: object, additionalProperties: true } }
+                          molecule_level: { $ref: "#/components/schemas/MechLevel" }
+                          route_level: { $ref: "#/components/schemas/MechLevel" }
+
+  # ===================== v1.1 新增接口 =====================
+  /api/v1/mobile/feed:
+    get:
+      tags: [Feed]
+      summary: N1 推文流（首页列表改用它；v1.0 的 pulse 继续提供顶部数字条和置顶专题）
+      parameters:
+        - $ref: "#/components/parameters/SpaceCode"
+        - $ref: "#/components/parameters/ParkName"
+        - $ref: "#/components/parameters/PoolId"
+        - $ref: "#/components/parameters/GroupMode"
+        - $ref: "#/components/parameters/BusinessDate"
+        - $ref: "#/components/parameters/AsOfDate"
+        - name: kind
+          in: query
+          description: 开放枚举。已知 all news alert judgment correction
+          schema: { type: string, default: all, example: all }
+        - name: topic_id
+          in: query
+          schema: { type: string }
+        - name: since
+          in: query
+          description: 只要这个时间之后的（YYYY-MM-DD 或 YYYY-MM-DD HH:mm）
+          schema: { type: string }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: 推文列表。被撤回的推文也在里面（withdrawn=true），不要删。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/EnvelopeBase"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items: { type: array, items: { $ref: "#/components/schemas/FeedItem" } }
+                          unread_notices: { type: integer }
+                          next_page: { type: integer, nullable: true }
+
+  /api/v1/mobile/articles/{doc_id}:
+    get:
+      tags: [Feed]
+      summary: N2 推文详情（完整文稿）
+      parameters:
+        - name: doc_id
+          in: path
+          required: true
+          schema: { type: string, example: art_20261206_001 }
+      responses:
+        "200":
+          description: 文稿
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/EnvelopeBase"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/Doc" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/mobile/reports/{report_id}:
+    get:
+      tags: [Feed]
+      summary: N3 研报详情（文稿 + toc、authored_by、recipe_id）
+      parameters:
+        - name: report_id
+          in: path
+          required: true
+          description: 就是 v1.0 接口 4 里 reports[].report_id
+          schema: { type: string, example: rep_js_rank }
+      responses:
+        "200":
+          description: 文稿（doc_type=report）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/EnvelopeBase"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/ReportDoc" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/mobile/reports/{report_id}/export:
+    get:
+      tags: [Feed]
+      summary: N4 研报导出（文件流）。Mock 只支持 docx 和 md
+      parameters:
+        - name: report_id
+          in: path
+          required: true
+          schema: { type: string, example: rep_js_rank }
+        - name: format
+          in: query
+          description: 取 exportable_formats 里有的值。Mock 对 docx 返回很小的示例文件，另支持 md；其他值 Mock 返回 400。
+          schema: { type: string, default: docx, example: docx }
+      responses:
+        "200":
+          description: 文件流，带 Content-Disposition
+          content:
+            application/vnd.openxmlformats-officedocument.wordprocessingml.document:
+              schema: { type: string, format: binary }
+            text/markdown:
+              schema: { type: string, format: binary }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/mobile/judgments:
+    get:
+      tags: [Judgments]
+      summary: N5 研判列表（入口放在“专题”页顶部“在跟的研判”横条）
+      parameters:
+        - $ref: "#/components/parameters/SpaceCode"
+        - $ref: "#/components/parameters/ParkName"
+        - $ref: "#/components/parameters/PoolId"
+        - $ref: "#/components/parameters/GroupMode"
+        - $ref: "#/components/parameters/BusinessDate"
+        - $ref: "#/components/parameters/AsOfDate"
+        - name: state
+          in: query
+          description: 可多个，逗号分隔，如 tracking,confirmed
+          schema: { type: string }
+        - name: topic_id
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: 研判列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/EnvelopeBase"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items: { type: array, items: { $ref: "#/components/schemas/Judgment" } }
+
+  /api/v1/mobile/judgments/{judgment_id}:
+    get:
+      tags: [Judgments]
+      summary: N5 研判详情（另带 related_docs）
+      parameters:
+        - name: judgment_id
+          in: path
+          required: true
+          schema: { type: string, example: jdg_20261206_003 }
+      responses:
+        "200":
+          description: 单条研判
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/EnvelopeBase"
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - $ref: "#/components/schemas/Judgment"
+                          - type: object
+                            properties:
+                              related_docs:
+                                type: array
+                                items:
+                                  type: object
+                                  properties:
+                                    doc_id: { type: string }
+                                    doc_type: { type: string }
+                                    kind: { type: string }
+                                    title: { type: string }
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/mobile/notifications:
+    get:
+      tags: [Notifications]
+      summary: N6 通知（APP 没做系统推送前用它轮询：打开 APP 时和每 5 分钟各拉一次）
+      parameters:
+        - name: since
+          in: query
+          schema: { type: string }
+        - name: unread_only
+          in: query
+          schema: { type: boolean, default: false }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: 通知列表。correction 和 withdrawal 要置顶、标红点，不能和普通新消息混在一起被划走。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/EnvelopeBase"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items: { type: array, items: { $ref: "#/components/schemas/NoticeItem" } }
+                          unread_notices: { type: integer }
+                          next_page: { type: integer, nullable: true }
+
+  /api/v1/mobile/notifications/read:
+    post:
+      tags: [Notifications]
+      summary: N6 通知标已读（Mock 真的改内存状态）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: notice_ids 和 all 二选一
+              properties:
+                notice_ids: { type: array, items: { type: string }, example: [ntc_001] }
+                all: { type: boolean }
+      responses:
+        "200":
+          description: 标记结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/EnvelopeBase"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          marked: { type: integer }
+                          unknown_ids: { type: array, items: { type: string } }
+                          unread_notices: { type: integer }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/v1/mobile/topics/{topic_id}/subscribe:
+    post:
+      tags: [Topics]
+      summary: N7 专题订阅（Mock 真的改内存状态；取消订阅传 subscribed=false 是 Mock 的额外支持）
+      parameters:
+        - name: topic_id
+          in: path
+          required: true
+          schema: { type: string, example: topic_alert }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                push: { type: boolean, example: true }
+                subscribed: { type: boolean, description: Mock 额外支持，传 false 取消订阅 }
+      responses:
+        "200":
+          description: 该专题对象（带 subscribed、push）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/EnvelopeBase"
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - $ref: "#/components/schemas/TopicItem"
+                          - type: object
+                            properties:
+                              push: { type: boolean }
+                              effective_status_after_action: { type: string, description: 可选。这一步之后实际会发生什么，原样显示，不许自己写“订阅成功，将为您推送” }
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/mobile/docs/{doc_id}/feedback:
+    post:
+      tags: [Feed]
+      summary: N8 文稿反馈（推文和研报都可以；v1.0 的卡片反馈接口保留）
+      parameters:
+        - name: doc_id
+          in: path
+          required: true
+          schema: { type: string, example: art_20261206_001 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mark]
+              properties:
+                mark:
+                  type: string
+                  nullable: true
+                  description: 开放枚举。已知 useful useless known，传 null 取消
+                  example: useful
+      responses:
+        "200":
+          description: 已记录；再取文稿详情能看到 my_mark
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/EnvelopeBase"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          doc_id: { type: string }
+                          my_mark: { type: string, nullable: true }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/mobile/meta:
+    get:
+      tags: [Meta]
+      summary: N9 数据说明（给“关于数据”页用，也方便前端启动时自检）
+      responses:
+        "200":
+          description: 来源新鲜度、未接入来源、枚举已知值
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/EnvelopeBase"
+                  - type: object
+                    properties:
+                      data: { $ref: "#/components/schemas/MetaData" }

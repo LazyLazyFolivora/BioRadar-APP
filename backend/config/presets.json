@@ -1,0 +1,4 @@
+[
+  {"key":"regulatory-daily","kind":"brief","title":"监管进展快讯","prompt":"核对最近一天的监管进展，挑选有原件支持的重要变化，区分递交、受理与批准。","skill_id":"regulatory","scope":{},"interval_minutes":1440,"enabled":false},
+  {"key":"clinical-weekly","kind":"topic","title":"临床进展专题","prompt":"跟踪近期临床进展，分清试验启动、完成与结果公布，说明证据局限和待确认事项。","skill_id":"clinical","scope":{},"interval_minutes":10080,"enabled":false}
+]

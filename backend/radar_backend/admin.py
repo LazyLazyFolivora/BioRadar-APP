@@ -1,0 +1,511 @@
+"""Operator API. All content operations are restricted to platform-owned resources."""
+
+import secrets
+import time
+from collections import defaultdict, deque
+from typing import Annotated, Literal
+from uuid import UUID
+
+import jwt
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import and_, func, select
+
+from .auth import password_hash, password_valid
+from .runtime_config import ConfigUpdate, RuntimeConfigService, configuration_snapshot
+from .schemas import Envelope, LoginRequest
+from .services import job_view
+from .storage import (
+    AdminAudit,
+    Administrator,
+    Content,
+    ContentCitation,
+    ContentRevision,
+    GenerationJob,
+    Topic,
+    now,
+)
+from .workers import worker_status
+
+
+class ModerationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["publish", "reject", "withdraw"]
+    expected_revision: int = Field(ge=1)
+    reason: str = Field(default="", max_length=2000)
+
+
+class PasswordRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=12, max_length=200)
+
+
+class AdminAuth:
+    def __init__(self, db, settings):
+        self.db, self.settings = db, settings
+        self.attempts = defaultdict(deque)
+        self.dummy = password_hash(secrets.token_urlsafe(32))
+
+    def login(self, payload, client):
+        attempts = self.attempts[client]
+        moment = time.monotonic()
+        while attempts and attempts[0] < moment - 60:
+            attempts.popleft()
+        if len(attempts) >= 8:
+            raise HTTPException(429, "登录尝试过多，请稍后重试")
+        attempts.append(moment)
+        with self.db.session.begin() as session:
+            row = session.scalar(select(Administrator).where(Administrator.username == payload.username))
+            valid = password_valid(payload.password, row.password_hash if row else self.dummy)
+            if not row or not row.active or not valid:
+                raise HTTPException(401, "管理员账号或密码错误")
+            issued = int(time.time())
+            expiry = min(28800, self.settings.token_expire_seconds)
+            token = jwt.encode(
+                {
+                    "sub": row.id,
+                    "ver": row.token_version,
+                    "iat": issued,
+                    "exp": issued + expiry,
+                    "iss": "bioradar-mobile",
+                    "aud": "bioradar-admin",
+                },
+                self.settings.auth_secret,
+                algorithm="HS256",
+            )
+            session.add(AdminAudit(actor=row.username, action="auth.login", object_id=row.id))
+            return {"access_token": token, "expires_in": expiry, "username": row.username}
+
+    def authenticate(self, authorization):
+        if not authorization or not authorization.startswith("Bearer "):
+            raise HTTPException(401, "请先登录管理后台")
+        try:
+            claims = jwt.decode(
+                authorization[7:],
+                self.settings.auth_secret,
+                algorithms=["HS256"],
+                audience="bioradar-admin",
+                issuer="bioradar-mobile",
+                options={"require": ["sub", "ver", "iat", "exp", "iss", "aud"]},
+            )
+            admin_id = str(UUID(claims["sub"]))
+        except (jwt.PyJWTError, ValueError, TypeError) as exc:
+            raise HTTPException(401, "管理员会话无效或已过期") from exc
+        with self.db.session() as session:
+            row = session.get(Administrator, admin_id)
+            if not row or not row.active or row.token_version != claims["ver"]:
+                raise HTTPException(401, "管理员会话已失效")
+            return row
+
+
+def content_row(content, revision):
+    return {
+        "id": content.id,
+        "kind": content.kind,
+        "status": content.status,
+        "title": revision.title,
+        "summary": revision.summary,
+        "tags": revision.subject_tags,
+        "topic_id": content.topic_id,
+        "revision": revision.revision,
+        "moderation_revision": content.moderation_revision,
+        "is_demo": content.is_demo,
+        "requested_at": content.requested_at,
+        "published_at": content.published_at,
+    }
+
+
+def make_admin_router(db, config, jobs):
+    router = APIRouter(prefix="/api/v1/admin", tags=["Administration"])
+    auth, configs = AdminAuth(db, config.settings), RuntimeConfigService(db, config)
+
+    def administrator(authorization: Annotated[str | None, Header()] = None):
+        return auth.authenticate(authorization)
+
+    Admin = Annotated[Administrator, Depends(administrator)]
+
+    def key(value: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]):
+        if not value.isascii():
+            raise HTTPException(400, "幂等键须为 ASCII 字符")
+        return value
+
+    Key = Annotated[str, Depends(key)]
+
+    @router.post("/auth/login", response_model=Envelope[dict])
+    def login(payload: LoginRequest, request: Request):
+        return Envelope(data=auth.login(payload, request.client.host if request.client else "local"))
+
+    @router.get("/auth/me", response_model=Envelope[dict])
+    def me(admin: Admin):
+        return Envelope(data={"username": admin.username})
+
+    @router.post("/auth/logout", response_model=Envelope[dict])
+    def logout(admin: Admin):
+        with db.session.begin() as session:
+            row = session.get(Administrator, admin.id, with_for_update=True)
+            row.token_version += 1
+            session.add(AdminAudit(actor=admin.username, action="auth.logout", object_id=admin.id))
+        return Envelope(data={"signed_out": True})
+
+    @router.post("/auth/password", response_model=Envelope[dict])
+    def change_password(payload: PasswordRequest, admin: Admin):
+        with db.session.begin() as session:
+            row = session.get(Administrator, admin.id, with_for_update=True)
+            if not password_valid(payload.current_password, row.password_hash):
+                raise HTTPException(403, "当前密码不正确")
+            row.password_hash = password_hash(payload.new_password)
+            row.token_version += 1
+            session.add(AdminAudit(actor=admin.username, action="auth.password", object_id=admin.id))
+        return Envelope(data={"sign_in_required": True})
+
+    @router.get("/overview", response_model=Envelope[dict])
+    def overview(admin: Admin):
+        effective = config.effective(db)
+        with db.session() as session:
+            content_counts = dict(
+                session.execute(
+                    select(Content.status, func.count())
+                    .where(Content.source == "platform")
+                    .group_by(Content.status)
+                ).all()
+            )
+            job_counts = dict(
+                session.execute(
+                    select(GenerationJob.status, func.count())
+                    .where(GenerationJob.owner_user_id.is_(None))
+                    .group_by(GenerationJob.status)
+                ).all()
+            )
+            latest = session.scalar(
+                select(GenerationJob)
+                .where(GenerationJob.owner_user_id.is_(None))
+                .order_by(GenerationJob.created_at.desc())
+                .limit(1)
+            )
+        return Envelope(
+            data={
+                "contents": content_counts,
+                "jobs": job_counts,
+                "rules": len(effective.presets),
+                "scheduled_rules": sum(p.enabled for p in effective.presets),
+                "environment": effective.settings.environment,
+                "mcp_mode": effective.settings.mcp_mode,
+                "llm_mode": effective.settings.llm_mode,
+                "model": effective.settings.llm_model,
+                "worker": worker_status(db),
+                "latest_job": job_view(latest).model_dump() if latest else None,
+            }
+        )
+
+    @router.get("/configuration", response_model=Envelope[dict])
+    def get_config(admin: Admin):
+        return Envelope(data=configs.get())
+
+    @router.put("/configuration", response_model=Envelope[dict])
+    def save_config(payload: ConfigUpdate, admin: Admin):
+        return Envelope(data=configs.save(payload, admin.username))
+
+    @router.post("/presets/{preset_key}/runs", response_model=Envelope[dict], status_code=202)
+    def run_preset(preset_key: str, admin: Admin, request_key: Key):
+        with configuration_snapshot(config, db) as (effective, session):
+            preset = next((p for p in effective.presets if p.key == preset_key), None)
+            if not preset:
+                raise HTTPException(404, "预置规则不存在")
+            topic = (
+                session.scalar(select(Topic).where(Topic.preset_key == preset.key))
+                if preset.kind == "topic"
+                else None
+            )
+            if preset.kind == "topic" and (not topic or topic.status != "active"):
+                raise HTTPException(409, "专题尚未同步，请先保存配置")
+            job = jobs.submit(
+                kind="topic_report" if topic else "brief",
+                owner=None,
+                prompt=preset.prompt,
+                scope=preset.scope,
+                key=request_key,
+                skill_id=preset.skill_id,
+                preset_key=preset.key,
+                topic_id=topic.id if topic else None,
+                recipe={**topic.recipe_json, "config_revision": topic.config_revision} if topic else None,
+                publication_mode=preset.publication_mode,
+                _config=effective,
+                _session=session,
+            )
+            # One audit entry per idempotent run.
+            if not session.scalar(
+                select(AdminAudit.id).where(AdminAudit.action == "preset.run", AdminAudit.object_id == job.id)
+            ):
+                session.add(
+                    AdminAudit(
+                        actor=admin.username,
+                        action="preset.run",
+                        object_id=job.id,
+                        details={"preset_key": preset.key},
+                    )
+                )
+        return Envelope(data=job_view(job).model_dump())
+
+    @router.get("/contents", response_model=Envelope[dict])
+    def contents(
+        admin: Admin,
+        status: Literal["all", "draft", "published", "rejected", "withdrawn"] = "all",
+        kind: Literal["all", "brief", "topic_report"] = "all",
+        q: str = Query("", max_length=200),
+        offset: int = Query(0, ge=0),
+        limit: int = Query(20, ge=1, le=100),
+    ):
+        query = (
+            select(Content, ContentRevision)
+            .join(
+                ContentRevision,
+                and_(
+                    ContentRevision.content_id == Content.id,
+                    ContentRevision.revision == Content.current_revision,
+                ),
+            )
+            .where(Content.source == "platform")
+        )
+        if status != "all":
+            query = query.where(Content.status == status)
+        if kind != "all":
+            query = query.where(Content.kind == kind)
+        if q:
+            query = query.where(ContentRevision.title.contains(q, autoescape=True))
+        with db.session() as session:
+            total = session.scalar(select(func.count()).select_from(query.subquery()))
+            rows = session.execute(
+                query.order_by(Content.requested_at.desc(), Content.id.desc()).offset(offset).limit(limit)
+            ).all()
+        return Envelope(data={"items": [content_row(*row) for row in rows], "total": total})
+
+    @router.get("/contents/{content_id}", response_model=Envelope[dict])
+    def detail(content_id: UUID, admin: Admin):
+        with db.session() as session:
+            content = session.get(Content, str(content_id))
+            if not content or content.source != "platform":
+                raise HTTPException(404, "平台内容不存在")
+            revision = session.get(ContentRevision, (content.id, content.current_revision))
+            citations = session.scalars(
+                select(ContentCitation)
+                .where(
+                    ContentCitation.content_id == content.id,
+                    ContentCitation.revision == content.current_revision,
+                )
+                .order_by(ContentCitation.citation_no)
+            ).all()
+            job = session.scalar(select(GenerationJob).where(GenerationJob.result_content_id == content.id))
+            data = {
+                **content_row(content, revision),
+                "body": revision.body,
+                "sections": revision.sections_json,
+                "coverage": revision.coverage_json,
+                "citations": [
+                    {
+                        "number": c.citation_no,
+                        "card_id": c.upstream_card_id,
+                        "evidence_version_id": c.evidence_version_id,
+                        "snapshot": c.snapshot_json,
+                    }
+                    for c in citations
+                ],
+                "job_id": job.id if job else None,
+            }
+        return Envelope(data=data)
+
+    @router.post("/contents/{content_id}/moderation", response_model=Envelope[dict])
+    def moderate(content_id: UUID, payload: ModerationRequest, admin: Admin):
+        with db.session.begin() as session:
+            from .sync import assert_current_materials
+
+            assert_current_materials(session, [])
+            content = session.get(Content, str(content_id), with_for_update=True)
+            if not content or content.source != "platform":
+                raise HTTPException(404, "平台内容不存在")
+            if content.moderation_revision != payload.expected_revision:
+                raise HTTPException(409, "内容状态已改变，请刷新后操作")
+            allowed = {
+                "publish": {"draft", "withdrawn", "rejected"},
+                "reject": {"draft"},
+                "withdraw": {"published"},
+            }
+            if content.status not in allowed[payload.action]:
+                raise HTTPException(409, "当前状态不能执行此操作")
+            if payload.action != "publish" and not payload.reason.strip():
+                raise HTTPException(422, "请填写退回或下架原因")
+            if payload.action == "publish":
+                revision = session.get(ContentRevision, (content.id, content.current_revision))
+                job = session.scalar(
+                    select(GenerationJob).where(
+                        GenerationJob.result_content_id == content.id, GenerationJob.status == "succeeded"
+                    )
+                )
+                citations = session.scalars(
+                    select(ContentCitation).where(
+                        ContentCitation.content_id == content.id,
+                        ContentCitation.revision == content.current_revision,
+                    )
+                ).all()
+                if not job or not citations or not revision.coverage_json.get("review", {}).get("supported"):
+                    raise HTTPException(409, "生成或证据核验未完成，不能发布")
+                if config.settings.environment == "production" and content.is_demo:
+                    raise HTTPException(409, "演示内容不能在生产环境发布")
+                from pydantic import ValidationError
+
+                from .config import Skill
+                from .errors import PipelineError
+                from .generation import Evidence, validate_draft
+                from .schemas import Draft
+
+                try:
+                    assert_current_materials(session, [c.snapshot_json for c in citations])
+                    validate_draft(
+                        Draft(
+                            title=revision.title,
+                            summary=revision.summary,
+                            sections=revision.sections_json,
+                            tags=revision.subject_tags,
+                        ),
+                        Evidence(cards=[c.snapshot_json for c in citations]),
+                        Skill.model_validate(job.input_json["config"]["skill"]),
+                        platform=True,
+                    )
+                except (PipelineError, ValidationError) as exc:
+                    raise HTTPException(409, "稿件不满足当前引用与证据规则，请重新生成") from exc
+                content.published_at = now()
+            previous = content.status
+            content.status = {"publish": "published", "reject": "rejected", "withdraw": "withdrawn"}[
+                payload.action
+            ]
+            content.moderation_revision += 1
+            session.add(
+                AdminAudit(
+                    actor=admin.username,
+                    action=f"content.{payload.action}",
+                    object_id=content.id,
+                    details={
+                        "from": previous,
+                        "to": content.status,
+                        "reason": payload.reason,
+                        "content_revision": content.current_revision,
+                        "moderation_revision": content.moderation_revision,
+                    },
+                )
+            )
+            result = {
+                "id": content.id,
+                "status": content.status,
+                "moderation_revision": content.moderation_revision,
+            }
+        return Envelope(data=result)
+
+    @router.get("/jobs", response_model=Envelope[dict])
+    def list_jobs(
+        admin: Admin,
+        status: Literal["all", "queued", "running", "succeeded", "failed"] = "all",
+        offset: int = Query(0, ge=0),
+        limit: int = Query(20, ge=1, le=100),
+    ):
+        query = select(GenerationJob).where(GenerationJob.owner_user_id.is_(None))
+        if status != "all":
+            query = query.where(GenerationJob.status == status)
+        with db.session() as session:
+            total = session.scalar(select(func.count()).select_from(query.subquery()))
+            rows = session.scalars(
+                query.order_by(GenerationJob.created_at.desc(), GenerationJob.id.desc())
+                .offset(offset)
+                .limit(limit)
+            ).all()
+        return Envelope(
+            data={
+                "total": total,
+                "items": [
+                    {
+                        **job_view(j).model_dump(exclude={"result"}),
+                        "preset_key": j.input_json.get("preset_key"),
+                        "prompt": j.input_json["prompt"],
+                    }
+                    for j in rows
+                ],
+            }
+        )
+
+    @router.get("/jobs/{job_id}", response_model=Envelope[dict])
+    def job_detail(job_id: UUID, admin: Admin):
+        with db.session() as session:
+            job = session.get(GenerationJob, str(job_id))
+            if not job or job.owner_user_id is not None:
+                raise HTTPException(404, "平台任务不存在")
+            return Envelope(data={**job_view(job).model_dump(), "input": job.input_json})
+
+    @router.post("/jobs/{job_id}/retry", response_model=Envelope[dict], status_code=202)
+    def retry(job_id: UUID, admin: Admin, request_key: Key):
+        with configuration_snapshot(config, db) as (effective, session):
+            old = session.get(GenerationJob, str(job_id), with_for_update=True)
+            if not old or old.owner_user_id is not None:
+                raise HTTPException(404, "平台任务不存在")
+            if old.status != "failed":
+                raise HTTPException(409, "只能重试已失败的任务")
+            values = old.input_json
+            skill_id = values["config"]["skill"]["id"]
+            if skill_id not in effective.skills:
+                raise HTTPException(409, "原任务 Skill 已移除，请从现有规则重新生成")
+            job = jobs.submit(
+                kind=old.kind,
+                owner=None,
+                prompt=values["prompt"],
+                scope=values["scope"],
+                key=request_key,
+                as_of_date=values.get("as_of_date"),
+                topic_id=old.topic_id,
+                recipe=values.get("recipe"),
+                skill_id=skill_id,
+                preset_key=values.get("preset_key"),
+                window=values.get("window"),
+                publication_mode="manual",
+                _config=effective,
+                retry_of=old.id,
+                _session=session,
+            )
+            if not session.scalar(
+                select(AdminAudit.id).where(AdminAudit.action == "job.retry", AdminAudit.object_id == job.id)
+            ):
+                session.add(
+                    AdminAudit(
+                        actor=admin.username,
+                        action="job.retry",
+                        object_id=job.id,
+                        details={"retry_of": old.id},
+                    )
+                )
+        return Envelope(data=job_view(job).model_dump())
+
+    @router.get("/audit", response_model=Envelope[dict])
+    def audit(admin: Admin, offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):
+        with db.session() as session:
+            total = session.scalar(select(func.count()).select_from(AdminAudit))
+            rows = session.scalars(
+                select(AdminAudit)
+                .order_by(AdminAudit.created_at.desc(), AdminAudit.id.desc())
+                .offset(offset)
+                .limit(limit)
+            ).all()
+        return Envelope(
+            data={
+                "total": total,
+                "items": [
+                    {
+                        "id": r.id,
+                        "actor": r.actor,
+                        "action": r.action,
+                        "object_id": r.object_id,
+                        "details": r.details,
+                        "created_at": r.created_at,
+                    }
+                    for r in rows
+                ],
+            }
+        )
+
+    return router

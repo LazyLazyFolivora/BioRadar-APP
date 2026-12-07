@@ -1,0 +1,639 @@
+{
+  "server_name": "bioradar-ontology-mcp",
+  "registry_version": "2026.12.06-v1",
+  "tool_schema_version": "2026.12.06-v3",
+  "tool_count": 12,
+  "tools": [
+    {
+      "name": "ontology_describe",
+      "description": "【首步必调｜本体目录与边界｜schema=2026.12.06-v3】何时该用：开始分析前先查可用赛道编码(available_tracks.scope_ref)、对象类(含 application 受理号 / product 上市产品目录)、命名统计口径、各源采到哪天(sources_fresh_to)、未接入空位(slot_empty)与配方参数。何时不该用：不查单品明细。返回必守：命中 slot_empty（医保谈判价、中国专利、生产场地、企业属地）必须原样披露缺口且严禁编造；问‘最近’必报 sources_fresh_to。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "detail_type": {
+            "type": "string",
+            "description": "可选：按对象类（drug|trial|org|application|product|target|production_site）、事实域（app|product|trial|reg|org|drug）或名单 ID（js_key_43）下钻 2 层。"
+          },
+          "metric": {
+            "type": "string",
+            "description": "可选：按命名口径或中文同义词下钻 2 层（如 quarterly_counts / group_counts / product_counts / track_momentum / nhsa_price_drop）。"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "entity_resolve",
+      "description": "【身份消歧｜认准规范 ID】何时该用：拿到自然语言药名、研发代号、试验号(NCT)、受理号(CXHL/CXSL)、批准文号(国药准字)或企业名时，先解析为 Atlas 规范 ID（drug:name:xxx、drug:dev_code:xxx、application:cde_accept:xxx、product:approval_cn:xxx）。何时不该用：批量圈选受理/批文/赛道请直接用 scope_slice 或 facts_aggregate。返回必守：unresolved_object 仅代表库内未认准，不代表库外不存在；返回 status='ambiguous_candidates'（存在多个独立候选主体）时，必须先列出候选并请用户明确指定后再继续统计，严禁自行合并多家主体作答！",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "object",
+              "event"
+            ],
+            "description": "消歧类型：object（药/上市产品/受理号/试验/企业）或 event（事件）。"
+          },
+          "queries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "待消歧名称或编码列表（如 ['Entinostat', 'NCT06000001']）。"
+          },
+          "as_of": {
+            "type": "string",
+            "description": "可选统计截点日期（YYYY-MM-DD，默认北京时间今日）。历史日期若无快照留痕将返 status=unreplayable，严禁用今日口径冒充历史。"
+          }
+        },
+        "required": [
+          "kind",
+          "queries"
+        ]
+      }
+    },
+    {
+      "name": "scope_slice",
+      "description": "【批量圈选对象集合】何时该用：按条件圈选 CDE 受理号清单(application)、化学药品目录集批文与持有人(product)、加快通道(accelerated_list)、企业目录(org)、赛道成员(trial/drug)或自定义名单(custom_list)。何时不该用：单对象全貌用 facts_fetch；汇总/按季计数直接用 facts_aggregate。返回必守：production_site 与 manufacturing_site 返 slot_empty 必原样披露；org 含 guardrail_notice 且 rank=null 严禁排位；application 须明示‘受理≠批准、线上检测器未接’；product 须明示‘化学药品目录集子集、非在产状态’。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "entity_type": {
+            "type": "string",
+            "enum": [
+              "drug",
+              "trial",
+              "org",
+              "application",
+              "product",
+              "accelerated_list",
+              "custom_list",
+              "production_site"
+            ],
+            "description": "对象类型枚举：application(CDE受理号) | product(上市产品/批文) | accelerated_list(加快通道) | org(企业) | trial | drug | custom_list | production_site(slot_empty)。"
+          },
+          "filters": {
+            "type": "object",
+            "description": "筛选对象：application 用 {date_from/since, date_to, year, days, apply_type('新药'|'补充申请'|'仿制'|'进口'), drug_type, reg_class('1'), ind_or_nda('IND'|'NDA'), domestic_or_import('domestic'|'import'), query}；product 用 {ingredient, query, holder, manufacturer, dosage_form, catalog_class, approval_no, is_reference}；accelerated_list 用 {list_code('btd'|'priority'|'data_protection'|'conditional'|'fda_crl'), since}；org 用 {region_basis('hq'|'trial_site'|'manufacturing_site'), country('CN'), name/query, lead_class, list_id}；custom_list 用 {list_id('js_key_43')}；trial/drug 用 {track, period('2026Q1')} 或 {query}。"
+          },
+          "as_of": {
+            "type": "string",
+            "description": "可选统计截点日期（YYYY-MM-DD，默认北京时间今日）。历史日期若无快照留痕将返 status=unreplayable，严禁用今日口径冒充历史。"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "单页明细上限（默认 20，最大 50；超限返 error_overflow，total_count 为全量）。"
+          },
+          "response_format": {
+            "type": "string",
+            "enum": [
+              "concise",
+              "detailed"
+            ],
+            "description": "输出详略档位：concise（默认精简摘要）或 detailed（完整明细）。"
+          }
+        },
+        "required": [
+          "entity_type",
+          "filters"
+        ]
+      }
+    },
+    {
+      "name": "facts_fetch",
+      "description": "【读取单/多对象结构化事实】何时该用：查已认准对象的全貌(profile，支持 drug/trial/org/application/product)、时间线(timeline)、版本变更(diff)或到期日程与逾期核查(schedule)。何时不该用：批量圈选用 scope_slice，按季/分组聚合用 facts_aggregate，非结构化公告检索用 evidence_search。返回必守：schedule 同步查 Atlas /api/due 与监管名单（附条件批准/数据保护等）明确有效期——返 schedule_status='registered_deadline' 且含 regulatory_deadlines 时必原样透出登记有效期、当前名单状态与来源版本（严禁误报‘无登记期限’），且严禁单凭日期已过直接断言违规或注销；仅当返 schedule_status='无登记期限' 且 is_overdue=false 时按 V10 标无登记期限且严禁判为逾期（突破性治疗非计时起点）；unreplayable 严禁冒充历史。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "profile",
+              "timeline",
+              "diff",
+              "schedule"
+            ],
+            "description": "模式：profile(全貌，超时自动降级) | timeline(时间线) | diff(版本变更/历史快照) | schedule(到期表与 V10 无期限核查)。"
+          },
+          "subject_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "规范对象 ID、NCT 号、受理号、批准文号或药名列表（如 ['drug:name:entinostat']、['NCT06000001']；非规范名自动尝试消歧）。"
+          },
+          "window": {
+            "type": "string",
+            "description": "schedule 可选窗：'upcoming' | 'overdue' | 'all' | '30d' | '90d' （自动映射到 Atlas /api/due 的 upcoming(28d)/overdue(180d+)，零 422）。"
+          },
+          "as_of": {
+            "type": "string",
+            "description": "可选统计截点日期（YYYY-MM-DD，默认北京时间今日）。历史日期若无快照留痕将返 status=unreplayable，严禁用今日口径冒充历史。"
+          },
+          "response_format": {
+            "type": "string",
+            "enum": [
+              "concise",
+              "detailed"
+            ],
+            "description": "输出详略档位：concise（默认精简摘要）或 detailed（完整明细）。"
+          }
+        },
+        "required": [
+          "mode",
+          "subject_ids"
+        ]
+      }
+    },
+    {
+      "name": "facts_aggregate",
+      "description": "【命名口径与真库聚合统计】何时该用：① 赛道按季试验计数(quarterly_counts + track:<id>)；② CDE 受理号分组计数与 IND/NDA 拆分(group_counts)；③ 上市产品批文数与去重持有人数(product_counts)；④ 临床试验计数(clinical_counts)；⑤ 核实暂不可算算子(track_momentum/regional_rank)或未接入源(nhsa_price_drop)。何时不该用：查公告原文用 evidence_search。返回必守：slot_empty 严禁编数；metric_not_yet_computable 或含 guardrail_notice 且 rank=null 时严禁对同靶点同类药、技术路线或企业排出‘谁最靠前/谁领先’（含严禁偷换概念改排‘监管成熟度谁最靠前’）、升温回落算法结论或路线优劣结论，仅分条并列展示各药/各对象客观注册与试验状态及缺失项；必报分母、口径、截止日与 small_count_warnings(<3)。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "metric": {
+            "type": "string",
+            "description": "口径编码（支持中文同义词）：quarterly_counts | group_counts | product_counts | clinical_counts | review_duration | cumulative_drift | track_momentum(暂不可算) | regional_rank(暂不可算) | nhsa_price_drop(slot_empty)。"
+          },
+          "scope_ref": {
+            "type": "string",
+            "description": "范围标识（兼容多写法）：① 赛道 'track:<track_id>' 或直接传 available_tracks 中的 track_id；② 受理 'applications:accept' / 'applications:implied' / 'applications:2026:新药'；③ 产品 'product:<活性成分>'；④ 名单 'custom_list:js_key_43'；⑤ scope_slice 返回的 detail_handle；⑥ JSON 串如 '{\"entity_type\":\"application\",\"filters\":{\"year\":2026}}'。"
+          },
+          "filters": {
+            "type": "object",
+            "description": "可选结构化筛选条件（与 scope_ref 叠加）：application 支持 {date_from/since, date_to, year, days, apply_type, drug_type, reg_class, ind_or_nda, query}；product 支持 {ingredient, query, holder, dosage_form}；track 支持 {measure('trials'|'sponsors'|'products'|'jiangsu_site_trials'|'share')}。"
+          },
+          "region_basis": {
+            "type": "string",
+            "enum": [
+              "hq",
+              "trial_site",
+              "manufacturing_site",
+              "generic_region"
+            ],
+            "description": "地区口径：hq(总部) | trial_site(试验地) | manufacturing_site(slot_empty) | generic_region(0/125)。"
+          },
+          "as_of": {
+            "type": "string",
+            "description": "可选统计截点日期（YYYY-MM-DD，默认北京时间今日）。历史日期若无快照留痕将返 status=unreplayable，严禁用今日口径冒充历史。"
+          },
+          "response_format": {
+            "type": "string",
+            "enum": [
+              "concise",
+              "detailed"
+            ],
+            "description": "输出详略档位：concise（默认精简摘要）或 detailed（完整明细）。"
+          }
+        },
+        "required": [
+          "metric",
+          "scope_ref"
+        ]
+      }
+    },
+    {
+      "name": "graph_hop",
+      "description": "【活图关系跳查】何时该用：沿 Atlas B4 活图（OptimusKG 3.2 + DrugBank 骨架）跳查同靶点竞品(drug_peers)、药物时间线(drug_timeline)、企业活动(org_activity)或加快通道(drug_regulatory)。何时不该用：不可按技术路线(ADC/单抗/疫苗)分组排名（modality 覆盖 0%），亦不可对同靶点同类药排先后（缺乏临床头对头/形态覆盖）。返回必守：信封带 guardrail_notice 且 rank=null，严禁对同靶点同类药、单分子、技术路线或企业排出‘谁最靠前/谁领先’（包括严禁偷换概念改排‘监管成熟度谁最靠前’）、‘排第几’、‘已越过突破’、‘最接近突破’或‘走不通’等结论；仅可分条并列展示各药客观注册/试验状态与缺失项，路线机制评估必配 verify_run(mechevidence)。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "start_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "起跳实体 ID 列表（如 ['drug:name:entinostat']；传药名自动消歧）。"
+          },
+          "relation_path": {
+            "type": "string",
+            "enum": [
+              "drug_peers",
+              "drug_timeline",
+              "org_activity",
+              "drug_regulatory",
+              "site_to_product"
+            ],
+            "description": "跳查路径：drug_peers | drug_timeline | org_activity | drug_regulatory | site_to_product(slot_empty)。"
+          },
+          "as_of": {
+            "type": "string",
+            "description": "可选统计截点日期（YYYY-MM-DD，默认北京时间今日）。历史日期若无快照留痕将返 status=unreplayable，严禁用今日口径冒充历史。"
+          },
+          "response_format": {
+            "type": "string",
+            "enum": [
+              "concise",
+              "detailed"
+            ],
+            "description": "输出详略档位：concise（默认精简摘要）或 detailed（完整明细）。"
+          }
+        },
+        "required": [
+          "start_ids",
+          "relation_path"
+        ]
+      }
+    },
+    {
+      "name": "evidence_search",
+      "description": "【多源公告/安全/文献原件检索】何时该用：查上市公司公告(corporate_disclosure)、FDA召回与安全警戒(safety_vigilance / quality_gmp_enforce)、试验设计文本(trial_design_semantic)、机制文献(rd_mechanism_science)、法规指导原则(reg_policy_guidance)或事实核查(factual_verify_only)。何时不该用：结构化批文/受理计数优先用 scope_slice/facts_aggregate。返回必守：自动过 parse_gate；channel_not_covered 必原样披露严禁编造；必守 disclosure_scope_notice：同一公司或监管事件在其他来源/交易所（如港交所、SEC、NMPA/CDE、FDA/EMA）可能另有同步或补充披露，单条命中的原文不代表唯一出处；必报 sources_fresh_to 与滞后风险，未命中仅可表述为‘在已查渠道/已采数据中未见’，严禁说‘从未公告’或‘最近没有’。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "intent_code": {
+            "type": "string",
+            "enum": [
+              "reg_policy_guidance",
+              "safety_vigilance",
+              "quality_gmp_enforce",
+              "reg_approval_tcm",
+              "drug_label_formulation",
+              "corporate_disclosure",
+              "rd_mechanism_science",
+              "trial_design_semantic",
+              "entity_full_profile",
+              "factual_verify_only"
+            ],
+            "description": "10 业务意图码：corporate_disclosure(公告) | safety_vigilance(召回/安全) | quality_gmp_enforce(GMP/警告信) | trial_design_semantic(试验设计) | rd_mechanism_science(机制文献) | reg_policy_guidance(指导原则) | reg_approval_tcm(注册/中药) | drug_label_formulation(说明书/制剂) | entity_full_profile(综合) | factual_verify_only(仅权威事实，硬锁线索)。"
+          },
+          "query": {
+            "type": "string",
+            "description": "检索关键词或短语（药名、公司名、NCT 号、靶点或安全事件词）。"
+          },
+          "include_clues": {
+            "type": "boolean",
+            "description": "是否包含线索级资讯源（默认 false；factual_verify_only 强制 false）。"
+          },
+          "top_k": {
+            "type": "integer",
+            "description": "最多返回命中条数（默认 6，上限 20）。"
+          },
+          "as_of": {
+            "type": "string",
+            "description": "可选统计截点日期（YYYY-MM-DD，默认北京时间今日）。历史日期若无快照留痕将返 status=unreplayable，严禁用今日口径冒充历史。"
+          },
+          "response_format": {
+            "type": "string",
+            "enum": [
+              "concise",
+              "detailed"
+            ],
+            "description": "输出详略档位：concise（默认精简摘要）或 detailed（完整明细）。"
+          }
+        },
+        "required": [
+          "intent_code",
+          "query"
+        ]
+      }
+    },
+    {
+      "name": "evidence_inspect",
+      "description": "【版本锚定原件精读｜支持单一 version_id 句柄】何时该用：拿到卡片 citations 或 evidence_search/facts_fetch 返回的 version_id 后，直接传 version_ids=['<version_id>'] 或 refs=[{'version_id':'...'}]（自动反查 Fabric 补齐 source_id/record_id，亦兼容完整三元组），读取该固定版本正文摘录、发布日、关联页图 media_sha256 与 parse_gate 状态。何时不该用：无 version_id 前先检索。返回必守：parse_gate_blocked=true 不得作事实证据。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "version_id": {
+            "type": "string",
+            "description": "便捷单一原件句柄（传单个 version_id 即可自动反查原件与页图）。"
+          },
+          "version_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "便捷单一原件句柄列表（最多 5 份，自动反查补齐 source_id/record_id）。"
+          },
+          "refs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "version_id": {
+                  "type": "string",
+                  "description": "Fabric 版本锚定 ID 或归档快照句柄（必填）。"
+                },
+                "source_id": {
+                  "type": "string",
+                  "description": "来源编码（可选；省略时自动反查 Fabric 版本表补齐）。"
+                },
+                "record_id": {
+                  "type": "string",
+                  "description": "来源记录主键（可选；省略时自动反查 Fabric 版本表补齐）。"
+                }
+              },
+              "required": [
+                "version_id"
+              ]
+            },
+            "description": "待精读原件版本引用数组（最多 5 份；可只传 version_id 或传完整三元组）。"
+          },
+          "as_of": {
+            "type": "string",
+            "description": "可选统计截点日期（YYYY-MM-DD，默认北京时间今日）。历史日期若无快照留痕将返 status=unreplayable，严禁用今日口径冒充历史。"
+          },
+          "response_format": {
+            "type": "string",
+            "enum": [
+              "concise",
+              "detailed"
+            ],
+            "description": "输出详略档位：concise（默认精简摘要）或 detailed（完整明细）。"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "verify_run",
+      "description": "【双引擎核验与机制评述】何时该用：① 事实句逐条核查 -> engine='biocheck'（fact 句必挂 cites 或 uses）；② **涉及技术路线/机制可行性比较（ADC vs 单抗 vs 疫苗等）、靶点成药性或追问‘哪条路线更有前景/最接近突破’时，必须调用 engine='mechevidence'，并拆分 molecule_proposition（单分子证据）与 route_proposition（技术路线证据）双命题评估！** 何时不该用：不替代查数。返回必守：biocheck 返 allow_auto_publish=false 时按 V11 严禁宣称放行；mechevidence 临床段与机制段必须分两段独立呈现，严禁合并成综合结论、严禁对同靶点同类药或技术路线排出‘谁最靠前/谁领先’（含严禁偷换‘监管成熟度谁最靠前’）或‘已越过/最接近突破’结论，仅分条并列展示各药客观注册/试验状态与缺失项。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "engine": {
+            "type": "string",
+            "enum": [
+              "biocheck",
+              "mechevidence"
+            ],
+            "description": "引擎：biocheck(事实核查) | mechevidence(技术路线/机制比较必用，双命题分段评估)。"
+          },
+          "claims": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "断言编号（如 'c1'）。"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "fact",
+                    "inference",
+                    "view"
+                  ],
+                  "description": "类型：fact(须挂 cites 或 uses) | inference | view。"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "断言文本或临床原件事实句。"
+                },
+                "cites": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "引用的 materials[].id（biocheck fact 必填其一）。"
+                },
+                "uses": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "引用的覆盖账目行 ID（如 ['coverage_ledger']）。"
+                }
+              },
+              "required": [
+                "text"
+              ]
+            },
+            "description": "待核验断言数组（biocheck 必填；mechevidence 传临床事实）。"
+          },
+          "materials": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "材料 ID，与 claims[].cites 对应。"
+                },
+                "version_id": {
+                  "type": "string",
+                  "description": "原件 version_id。"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "原件摘录或研究摘要。"
+                }
+              },
+              "required": [
+                "id",
+                "text"
+              ]
+            },
+            "description": "证据材料数组（biocheck 比对依据；mechevidence 送审文献）。"
+          },
+          "coverage_counts": {
+            "type": "object",
+            "description": "可选覆盖账目统计字典，自动拼装 LedgerRow 送检。"
+          },
+          "is_template_diff": {
+            "type": "boolean",
+            "description": "确定性字段 diff 模板为 true 时走 0 LLM 费用短路直通。"
+          },
+          "question": {
+            "type": "string",
+            "description": "mechevidence 核心科学/路线问题（mechevidence 必填）。"
+          },
+          "molecule_proposition": {
+            "type": "string",
+            "description": "mechevidence 单分子级机制命题（与 route_proposition 严格分立）。"
+          },
+          "route_proposition": {
+            "type": "string",
+            "description": "mechevidence 技术路线/靶点级机制命题（对比多路线可行性与反证边界）。"
+          }
+        },
+        "required": [
+          "engine"
+        ]
+      }
+    },
+    {
+      "name": "action_execute",
+      "description": "【受控写动作｜研判账与关注点】何时该用：仅当用户明确要求立案(open_hypothesis)、存关注点(save_watch_or_recipe)、提议状态变更(propose_transition)或只读回放(run_replay)时调用；绝不触碰事实账，dry_run 下 0 落库。何时不该用：纯问答查数不擅自调。返回必守：必须原样转述 effective_status_after_action（如‘演练模式，未实际落库’或‘推送未启用’），严禁宣称已入库或已开通推送；open_hypothesis 缺替代解释或证伪标准直接拒写。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "save_watch_or_recipe",
+              "open_hypothesis",
+              "propose_transition",
+              "run_replay"
+            ],
+            "description": "动作：open_hypothesis | save_watch_or_recipe | propose_transition | run_replay。"
+          },
+          "title": {
+            "type": "string",
+            "description": "标题（open_hypothesis / save_watch 必填）。"
+          },
+          "statement": {
+            "type": "string",
+            "description": "研判陈述正文（open_hypothesis 可选）。"
+          },
+          "subject_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "关联规范实体 ID 列表。"
+          },
+          "trigger_claim_id": {
+            "type": "string",
+            "description": "触发研判的 claim ID。"
+          },
+          "trigger_version_id": {
+            "type": "string",
+            "description": "触发研判的原件 version_id。"
+          },
+          "trigger_rules": {
+            "type": "string",
+            "description": "触发规则（save_watch_or_recipe 必填，如 'status_change'）。"
+          },
+          "alternative_explanations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "替代解释列表（open_hypothesis 必填至少 1 条）。"
+          },
+          "falsification_criteria": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "证伪标准列表（open_hypothesis 必填至少 1 条）。"
+          },
+          "review_due_date": {
+            "type": "string",
+            "description": "复核截止日（YYYY-MM-DD）。"
+          },
+          "hypothesis_id": {
+            "type": "string",
+            "description": "已有假设 ID（propose_transition 必填）。"
+          },
+          "proposed_state": {
+            "type": "string",
+            "enum": [
+              "escalate",
+              "withdraw"
+            ],
+            "description": "提议状态（propose_transition 必填：escalate | withdraw）。"
+          },
+          "reason": {
+            "type": "string",
+            "description": "状态提议理由。"
+          },
+          "recipient_role": {
+            "type": "string",
+            "description": "接收角色（editor | analyst）。"
+          },
+          "detector_or_watch_id": {
+            "type": "string",
+            "description": "run_replay 关注点 ID。"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "recipe_run",
+      "description": "【预设只读专题配方】何时该用：一键跑标准多步只读组合（锁 as_of 与登记册版本）：① disclosure_gap_check（试验状态/历史快照 + 法定公告披露缺口对照）；② drug_safety_and_peers（消歧→画像→同靶点竞品→安全警戒）；③ accelerated_pathway_check（加快通道名单/监管记录 + V10 无期限巡检）。何时不该用：非三类专题请按需单调工具。返回必守：遵守内含 guardrail_notice、V10 无登记期限与公告渠道标题级局限说明。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "recipe_id": {
+            "type": "string",
+            "enum": [
+              "drug_safety_and_peers",
+              "accelerated_pathway_check",
+              "disclosure_gap_check"
+            ],
+            "description": "配方枚举：disclosure_gap_check | drug_safety_and_peers | accelerated_pathway_check。"
+          },
+          "params": {
+            "type": "object",
+            "description": "按配方填键：disclosure_gap_check 传 {trial_id('NCT...'), subject_id/query, company(可选)}（trial_id 与 subject_id/query 至少其一）；drug_safety_and_peers 传 {subject_id/ref/query}；accelerated_pathway_check 传 {list_code('btd'|'priority'...), subject_id/query(可选), since(可选), window(可选)}。"
+          },
+          "as_of": {
+            "type": "string",
+            "description": "可选统计截点日期（YYYY-MM-DD，默认北京时间今日）。历史日期若无快照留痕将返 status=unreplayable，严禁用今日口径冒充历史。"
+          },
+          "response_format": {
+            "type": "string",
+            "enum": [
+              "concise",
+              "detailed"
+            ],
+            "description": "输出详略档位：concise（默认精简摘要）或 detailed（完整明细）。"
+          }
+        },
+        "required": [
+          "recipe_id"
+        ]
+      }
+    },
+    {
+      "name": "updates_pull",
+      "description": "【增量拉取新卡片与更正/撤回/终态结案通知】何时该用：当用户问‘看看我关注的有没有新情况/最新动态/新卡片/有没有更正或撤回’，或下游 APP 后端按游标同步雷达推送流时，先调 mode='pull' 传 consumer_id 增量拉取自洽事实卡(fact_card)、研判卡(judgment_card)及修订/撤回/终态结案通知卡(update_notice_card)；处理完后再调 mode='ack' 传 ack_seq 确认消费水位。何时不该用：现查单个药/试验历史画像或即时分组统计请用 facts_fetch / facts_aggregate。返回必守：严禁修改卡片原样数字与 guardrail_notice；收到 update_notice_card 必须按 original_card_id 追更或撤回下游稿件；cards 为空时明说暂无新动态。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "consumer_id": {
+            "type": "string",
+            "description": "下游消费者/订阅端唯一编号（必填，如 'app_backend_prod' 或 'user_alice'）。"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "pull",
+              "ack"
+            ],
+            "description": "操作模式：'pull' 增量拉取新卡片与更正通知（默认）；'ack' 确认已消费到 ack_seq。"
+          },
+          "since_seq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "mode='pull' 时拉取 seq > since_seq 的增量卡片（省略则从该 consumer 已确认的 acked_seq 续拉）。"
+          },
+          "ack_seq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "mode='ack' 时必填：确认已安全落库的最大卡片 seq 水位。"
+          },
+          "watchlist_id": {
+            "type": "string",
+            "description": "可选：仅拉取匹配该关注点 ID 的新卡（已送达该下游的更正/撤回/结案通知卡永不过滤）。"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "单次拉取卡片上限（默认 20，最大 100）。"
+          },
+          "response_format": {
+            "type": "string",
+            "enum": [
+              "concise",
+              "detailed"
+            ],
+            "description": "输出详略档位：concise（默认精简摘要）或 detailed（完整明细）。"
+          }
+        },
+        "required": [
+          "consumer_id"
+        ]
+      }
+    }
+  ]
+}

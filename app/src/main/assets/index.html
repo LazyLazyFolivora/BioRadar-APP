@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' http://127.0.0.1:* http://localhost:* https:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'" />
+<title>药研雷达 BioRadar</title>
+<link rel="stylesheet" href="styles.css" />
+<script defer src="api.js"></script>
+<script defer src="content.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+
+
+<div class="stage">
+  <div class="phone-wrap">
+    <div class="phone-screen">
+
+      
+      <div class="mobile-banner"><span id="environmentBadge">演示模式 · 样例数据</span><button onclick="openSettings()">连接设置</button></div>
+      <div class="app-body" id="appBody">
+        <!-- ================= TAB 1: 快讯 ================= -->
+        <div id="tab-pulse" class="tab-view active">
+          <div class="pulse-header">
+            <div class="pulse-search-row">
+              <button class="region-btn" id="scopeTriggerBtn" onclick="toggleScopePanel()">
+                <span id="scopeLabel">江苏动态</span> <span id="scopeArrow">▾</span>
+              </button>
+              <button class="search-pill" onclick="openSearch()">
+                🔍 搜企业、靶点、成分、受理号...
+              </button>
+              <button class="icon-btn-light" onclick="showAlerts()" title="监管预警">
+                🔔<span class="dot-badge"></span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 可定制的本体快捷专题入口 -->
+          <div class="quick-grid" id="homeQuickTopics"></div>
+
+          <div class="sub-tabs" id="pulseSubTabs">
+            <button class="sub-tab active" onclick="filterPulse('all', this)">重要事件</button>
+            <button class="sub-tab" onclick="filterPulse('industry', this)">产业动态</button>
+            <button class="sub-tab" onclick="filterPulse('reg', this)">监管审评</button>
+            <button class="sub-tab" onclick="filterPulse('rd', this)">前沿科研</button>
+            <button class="sub-tab" onclick="filterPulse('pharm', this)">药学专题</button>
+          </div>
+
+          <div class="live-filter-strip">
+            <div class="live-clock"><span class="pulse-dot"></span> 动态</div>
+            <button class="chip-filter active" onclick="filterTopic('all', this)">全部赛道</button>
+            <button class="chip-filter" onclick="filterTopic('GLP-1', this)">GLP-1</button>
+            <button class="chip-filter" onclick="filterTopic('ADC', this)">ADC/双抗</button>
+            <button class="chip-filter" onclick="filterTopic('风险预警', this)">风险预警</button>
+          </div>
+
+          <div class="card digest-card">
+            <div class="digest-head">
+              <div class="digest-title">📡 今日重要事件 <span style="font-weight:400;font-size:11px;color:#94A3B8" id="digestScopeTag">江苏动态 · 集团口径</span></div>
+              <span class="digest-sub">原件可查</span>
+            </div>
+            <div id="pulseSignalList"></div>
+          </div>
+        </div>
+
+        <!-- ================= TAB 2: 专题工作台 (LLM + MCP 低代码可编排) ================= -->
+        <div id="tab-topics" class="tab-view">
+          <div class="page-top-white">
+            <div>
+              <span style="font-size:16px;font-weight:800;color:var(--navy)">专题工作台</span>
+              <span class="pill pill-teal" style="margin-left:5px">本体驱动</span>
+            </div>
+            <button class="mcp-cta-btn" onclick="openMcpBuilder()">✦ 定制专题</button>
+          </div>
+
+          <div class="card workbench-strip-card">
+            <div class="wb-strip-head">
+              <span>我的活专题（支持自然语言 · MCP 编排）</span>
+              <span style="color:var(--navy);font-weight:700;cursor:pointer" onclick="openMcpBuilder()">+ 新增专题</span>
+            </div>
+            <div class="quick-grid" style="border:none;padding:4px 0 2px" id="workbenchTopics"></div>
+          </div>
+
+          <div class="report-list" id="reportList"></div>
+        </div>
+
+        <!-- ================= TAB 3: 问雷达 ================= -->
+        <div id="tab-ask" class="tab-view" style="padding-bottom:0; height:100%;">
+          <div class="ai-view-wrap">
+            <div class="ai-top">
+              <span aria-hidden="true" style="width:28px"></span>
+              <div class="ai-title-wrap">
+                <div class="ai-title">问雷达</div>
+                <span class="ai-sub-pill">事实、线索及原件</span>
+              </div>
+              <button class="text-button" aria-label="新对话" onclick="resetChat()">↻</button>
+            </div>
+            <div class="segment-wrap">
+              <div class="segment-control">
+                <button class="seg-btn active" id="modeQuery" onclick="setAiMode('query')">查数问图</button>
+                <button class="seg-btn" id="modeDeep" onclick="setAiMode('deep')">深度研判</button>
+              </div>
+            </div>
+            <div class="chat-feed" id="chatFeed">
+              <div class="ai-greeting">
+                <h2>有什么我能帮您的吗？</h2>
+                <p id="aiModeHint">输入问题，或选一个示例查看带引文的回答</p>
+              </div>
+            </div>
+            <div class="recommend-box" id="recommendBox">
+              <div class="rec-label">省/校领导与专家常问推荐</div>
+              <div class="rec-chips">
+                <button class="rec-chip" onclick="runDemoAsk('js_rank')"><span>江苏在 ADC 与小核酸赛道和上海、北京相比位次如何？</span><span>↗</span></button>
+                <button class="rec-chip" onclick="runDemoAsk('mech_glp1')"><span>评估 GLP-1 靶点在代谢性肝病中的机制证据硬度</span><span>↗</span></button>
+                <button class="rec-chip" onclick="runDemoAsk('l3_nimo')"><span>查一下尼莫地平片持有人（MAH）与生产企业分立情况</span><span>↗</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ================= TAB 4: 态势总览 (高位区域对标 + 赛道变点) ================= -->
+        <div id="tab-radar" class="tab-view">
+          <div class="page-top-white">
+            <div style="font-size:16px;font-weight:800;color:var(--navy)">态势总览</div>
+            <div class="segment-control" style="width:162px;padding:2px;">
+              <button class="seg-btn active" id="radarJsBtn" style="padding:4px 0;font-size:11.5px" onclick="setRadarScope('js')">江苏动态</button>
+              <button class="seg-btn" id="radarCnBtn" style="padding:4px 0;font-size:11.5px" onclick="setRadarScope('cn')">全国对标</button>
+            </div>
+          </div>
+
+          <div class="kpi-row" id="radarKpis"></div><div id="radarDetails"></div></div>
+
+
+        <!-- ================= TAB 5: 日历 ================= -->
+        <div id="tab-calendar" class="tab-view">
+          <div class="page-top-white">
+            <div style="font-size:16px;font-weight:800;color:var(--navy)">关键日历</div>
+            <div class="form-row"><button class="text-button" onclick="moveMonth(-1)" aria-label="上个月">‹</button><span id="calendarMonth"></span><button class="text-button" onclick="moveMonth(1)" aria-label="下个月">›</button></div>
+          </div>
+          <div class="live-filter-strip" style="background:#fff;border-bottom:1px solid var(--border)">
+            <button class="chip-filter active" onclick="filterCal('all', this)">全部</button>
+            <button class="chip-filter" onclick="filterCal('js', this)">江苏动态</button>
+            <button class="chip-filter" onclick="filterCal('patent', this)">美专利到期</button>
+            <button class="chip-filter" onclick="filterCal('trial', this)">临床主完成</button>
+            <button class="chip-filter" onclick="filterCal('reg', this)">监管/中药</button>
+          </div>
+          <div class="week-strip" id="weekStrip"></div>
+          <div class="cal-list" id="calList"></div>
+        </div>
+      </div>
+
+      <!-- Pinned Objective Telemetry Strip (Tab 1 only) -->
+      <div id="pulseTickerBar" class="ticker-bar"></div>
+
+      <!-- Pinned AI Input Bar (Tab 3 only) -->
+      <div id="aiInputDock" class="ai-input-dock" style="display:none;">
+        <div class="ai-input-box">
+          <input id="aiInput" type="text" aria-label="输入问题" placeholder="输入问题，如：对比苏沪 ADC" onkeydown="if(event.key==='Enter'&&!event.isComposing) sendCustomAsk()" />
+        </div>
+        <button class="ai-send-btn" aria-label="发送" onclick="sendCustomAsk()">↑</button>
+      </div>
+
+      <!-- BOTTOM 5-TAB NAV -->
+      <div class="bottom-nav">
+        <button class="nav-item active" id="nav-pulse" onclick="switchTab('pulse')"><span style="font-size:18px">📡</span><span>快讯</span></button>
+        <button class="nav-item" id="nav-topics" onclick="switchTab('topics')"><span style="font-size:18px">📑</span><span>专题</span></button>
+        <button class="nav-item" id="nav-ask" onclick="switchTab('ask')"><div class="nav-ai-orb">✦</div><span style="margin-top:1px">问雷达</span></button>
+        <button class="nav-item" id="nav-radar" onclick="switchTab('radar')"><span style="font-size:18px">📊</span><span>态势</span></button>
+        <button class="nav-item" id="nav-calendar" onclick="switchTab('calendar')"><span style="font-size:18px">📅</span><span>日历</span></button>
+      </div>
+
+      <!-- ================= 01B: 战略视域展开面板 ================= -->
+      <div id="scopeBackdrop" class="scope-backdrop" onclick="if(event.target===this) closeScopePanel()">
+        <div class="scope-panel">
+          <div class="scope-sec-title">空间视域（省 / 区域战略对标）</div>
+          <div class="scope-grid-3" id="spacePills"></div>
+
+          <div class="scope-sec-title">江苏地市与生物医药园区下钻</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap" id="parkPills"></div>
+
+          <div class="scope-sec-title">监测对象池</div>
+          <div class="scope-grid-2" id="poolPills"></div>
+
+          <div class="scope-sec-title">本体统计口径（企业归并开关）</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;background:#F8FAFC;padding:6px 10px;border-radius:10px;border:1px solid var(--border)">
+            <span style="font-size:12px;font-weight:600;color:var(--text-1)">集团归并口径</span>
+            <div class="segment-control" style="width:170px;padding:2px;">
+              <button class="seg-btn active" id="groupOnBtn" style="padding:4px 0;font-size:11px" onclick="setGroupMode('集团口径')">含集团子公司</button>
+              <button class="seg-btn" id="groupOffBtn" style="padding:4px 0;font-size:11px" onclick="setGroupMode('单法人口径')">仅单法人</button>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:8px;margin-top:12px;">
+            <button onclick="resetScope()" style="flex:1;padding:10px;border-radius:10px;border:1px solid var(--border);background:#fff;font-weight:700;color:var(--text-2);cursor:pointer">重置默认</button>
+            <button onclick="applyScope()" style="flex:2;padding:10px;border-radius:10px;border:none;background:var(--navy);font-weight:700;color:#fff;cursor:pointer">应用视域</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= 02B: LLM + MCP 低代码定制专题页 ================= -->
+      <div id="mcpBuilderOverlay" class="overlay-page">
+        <div class="page-top-white">
+          <button onclick="closeMcpBuilder()" style="border:none;background:none;font-size:16px;font-weight:700;color:var(--navy);cursor:pointer">← 返回</button>
+          <span style="font-size:15px;font-weight:800;color:var(--text-1)">✦ 自然语言定制专题</span>
+          <span class="pill pill-teal">专题定制</span>
+        </div>
+        <div style="flex:1;overflow-y:auto;padding:12px;">
+          <div class="card" style="padding:13px;margin-bottom:11px;">
+            <div style="font-size:12px;font-weight:700;color:var(--navy);margin-bottom:6px;">1. 用大白话说出你想长期盯的专题业务</div>
+            <textarea id="mcpPromptInput" aria-label="专题需求" maxlength="2000" rows="3" style="width:100%;border:1px solid var(--border);border-radius:10px;padding:9px;font-size:12.5px;font-family:var(--font-sans);line-height:1.5;background:#F8FAFC;color:var(--text-1);resize:none;">帮我拉一个专题：盯住江苏和上海在做小核酸/siRNA的企业，每周汇总 CDE 受理、III 期进展、FDA 警告信，并附管线原图。</textarea>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;">
+              <button class="chip-filter active" onclick="loadMcpPreset('sirna', this)">小核酸苏沪对标</button>
+              <button class="chip-filter" onclick="loadMcpPreset('tcm', this)">江苏中药保护与经典名方</button>
+              <button class="chip-filter" onclick="loadMcpPreset('crl', this)">出海 FDA 拒批卡点追踪</button>
+            </div>
+          </div>
+
+          <div class="card" style="padding:13px;margin-bottom:11px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <span style="font-size:12px;font-weight:700;color:var(--navy)">2. 确认这篇专题要回答的问题</span>
+              <span class="pill pill-fact">研究提纲</span>
+            </div>
+            <button class="primary-btn" id="compileButton" onclick="compileTopic()">生成研究提纲</button><div id="mcpRecipeBox"></div>
+          </div>
+
+          <div class="card" style="padding:12px;background:var(--teal-soft);border-color:#99F6E4;margin-bottom:10px;">
+            <div style="font-size:12px;font-weight:700;color:#0F766E;margin-bottom:4px;">资料准备情况</div>
+            <div id="mcpPreviewText" style="font-size:11.5px;color:#115E59;line-height:1.5;">请先生成研究提纲。</div>
+          </div>
+
+          
+          <label class="form-label" for="topicName">专题名称</label>
+          <input id="topicName" class="form-field" maxlength="64" />
+          <label class="form-label"><input type="checkbox" id="pinTopic" checked /> 置顶到首页</label>
+          <button class="primary-btn" id="createTopicButton" onclick="commitNewTopic()" disabled>保存活专题</button>
+          <div class="inline-status" role="status" id="topicCreateStatus"></div>
+        </div>
+      </div>
+
+      <!-- ================= OVERLAY: 对象三层档案页 (06) ================= -->
+      <div id="objectOverlay" class="overlay-page">
+        <div class="page-top-white">
+          <button onclick="closeObjectPage()" style="border:none;background:none;font-size:16px;font-weight:700;color:var(--navy);cursor:pointer">← 返回</button>
+          <span style="font-size:15px;font-weight:800;color:var(--text-1)" id="objPageTitle">对象档案</span>
+          
+        </div>
+        <div style="flex:1;overflow-y:auto;padding:12px;" id="objPageBody"></div>
+      </div>
+
+
+      <div id="contentOverlay" class="overlay-page">
+        <div class="page-top-white"><button class="text-button" onclick="closeContentPanel()">← 返回</button><strong id="contentTitle">快讯正文</strong><span></span></div>
+        <div class="detail-content" id="contentBody"></div>
+      </div>
+      <div id="searchOverlay" class="overlay-page">
+        <div class="page-top-white"><button class="text-button" onclick="closeSearch()">← 返回</button><strong>对象搜索</strong><span></span></div>
+        <div class="detail-content">
+          <form class="form-row" onsubmit="submitSearch(event)">
+            <input id="searchInput" class="form-field" aria-label="搜索对象" placeholder="药名、公司名、试验登记号" />
+            <button class="primary-btn">搜索</button>
+          </form>
+          <div id="searchResults" style="margin-top:12px"></div>
+        </div>
+      </div>
+      <div id="settingsOverlay" class="overlay-page">
+        <div class="page-top-white"><button class="text-button" onclick="closeSettings()">← 返回</button><strong>连接设置</strong><span></span></div>
+        <div class="detail-content">
+          <div class="notice">内置演示可离线使用。联调时填写移动端网关地址并登录。</div>
+          <form onsubmit="connectApi(event)">
+            <label class="form-label" for="apiAddress">移动端网关地址</label>
+            <input id="apiAddress" class="form-field" type="url" placeholder="https://bioradar.example.edu" required />
+            <label class="form-label" for="username">账号</label>
+            <input id="username" class="form-field" autocomplete="username" required />
+            <label class="form-label" for="password">密码</label>
+            <input id="password" class="form-field" type="password" autocomplete="current-password" required />
+            <button class="primary-btn" id="connectButton">登录并连接</button>
+          </form>
+          <button class="text-button" onclick="setDemoMode()">切回内置演示</button>
+          <div class="inline-status" role="status" id="connectStatus"></div>
+        </div>
+      </div>
+      <div class="toast" id="toast" role="status" hidden></div>
+      <!-- ================= BOTTOM SHEET: 原件溯源抽屉 ================= -->
+      <div id="provBackdrop" class="sheet-backdrop" onclick="if(event.target===this) closeProvenance()">
+        <div class="bottom-sheet" id="provSheetContent"></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

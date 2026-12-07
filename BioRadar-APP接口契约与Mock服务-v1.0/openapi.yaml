@@ -1,0 +1,438 @@
+openapi: 3.0.3
+info:
+  title: BioRadar 药研雷达 Mobile APP BFF API
+  version: 1.0.0
+  description: |
+    BioRadar 移动 APP 前端冻结版接口契约（v1.0）。
+    严格对齐后端《09-本体函数》6固定入参/5固定输出与四态防假零规范，支持直接导入 Apifox / Postman / Swagger。
+    开发期请指向本地 Mock Server (http://127.0.0.1:8787)，后端阶段 2 就绪后仅需切换 Base URL。
+servers:
+  - url: http://127.0.0.1:8787
+    description: 本地零依赖 Mock Server（运行 mock_server.py）
+  - url: http://10.202.2.177:8000
+    description: 校内网 BioRadar 网关（阶段 2 联调占位）
+
+tags:
+  - name: Auth
+    description: 登录与会话（🟢 对应现有 POST /api/session）
+  - name: Pulse
+    description: Tab 1 快讯首页与 01B 战略视域展开
+  - name: Topics
+    description: Tab 2 专题工作台与 02B LLM+MCP 低代码定制专题
+  - name: Ask
+    description: Tab 3 问雷达（豆包极简 AI + OpenEvidence 溯源）
+  - name: Radar
+    description: Tab 4 态势总览（区域位次对标 + M5 赛道变点）
+  - name: Calendar
+    description: Tab 5 关键日历（🟢 临床/CDE/美专利悬崖/中药保护）
+  - name: Objects
+    description: 06 对象三层档案、1跳图谱、原件溯源、MinIO原图与机制证据（🟢 现货底层已就绪）
+
+components:
+  parameters:
+    SpaceCode:
+      name: space_code
+      in: query
+      description: 空间视域：GLOBAL / CN / 320000(江苏动态) / YRD / GBA / BTH
+      schema:
+        type: string
+        default: "320000"
+    ParkName:
+      name: park_name
+      in: query
+      description: 江苏园区下钻：全省 / 南京 / 苏州 BioBAY / 泰州医药城 / 连云港
+      schema:
+        type: string
+        default: "全省"
+    PoolId:
+      name: pool_id
+      in: query
+      description: 监测对象池：js_focus_43 / listed_600 / univ_coop
+      schema:
+        type: string
+        default: "js_focus_43"
+    GroupMode:
+      name: group_mode
+      in: query
+      description: 企业归并口径：group(含集团子公司) / legal_entity(仅单法人)
+      schema:
+        type: string
+        enum: [group, legal_entity]
+        default: group
+    BusinessDate:
+      name: business_date
+      in: query
+      description: 业务日 YYYY-MM-DD（阶段1默认今日）
+      schema:
+        type: string
+    AsOfDate:
+      name: as_of_date
+      in: query
+      description: 所知日 YYYY-MM-DD（防穿越回放口径）
+      schema:
+        type: string
+
+  schemas:
+    EnvelopeBase:
+      type: object
+      required: [code, status, message, contract_version, coverage_statement, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        status:
+          type: string
+          enum: [normal, partial_coverage, unresolved, ambiguous]
+          description: 四态防假零，仅 normal 下的空列表允许展示 0
+        message:
+          type: string
+          example: ok
+        contract_version:
+          type: string
+          example: v1.0
+        coverage_statement:
+          type: string
+          example: 按已核江苏省重点标杆企集团口径及官方结构化源统计；未核属地单列。
+        total:
+          type: integer
+          example: 5
+        data:
+          type: object
+
+    SignalItem:
+      type: object
+      required: [rank, event_id, title, result_nature, source_tier, biocheck_status]
+      properties:
+        rank: { type: integer, example: 1 }
+        event_id: { type: string }
+        object_id: { type: string, nullable: true }
+        object_layer: { type: string, enum: [L1, L2, L3, org, regulatory_doc] }
+        company_group: { type: string }
+        title: { type: string }
+        source: { type: string, example: cde_ctr }
+        source_tier:
+          type: string
+          enum: [human_verified, licensed_db, official_structured, public_kg, model_or_media_clue]
+        result_nature:
+          type: string
+          enum: [fact, clue]
+        biocheck_status:
+          type: string
+          enum: [passed, pending, flagged]
+        version_id: { type: string }
+        disclosed_date_cst: { type: string }
+        late_arrival_note: { type: string, nullable: true }
+        evidence_kind: { type: string, enum: [text, table, image] }
+        related_media:
+          type: array
+          items:
+            type: object
+            properties:
+              media_sha256: { type: string }
+              page_no: { type: integer }
+              caption: { type: string }
+              preview_url: { type: string }
+        guardrail_note: { type: string, nullable: true }
+        cross_domain_clues:
+          type: array
+          items:
+            type: object
+            properties:
+              result_nature: { type: string, example: clue }
+              algorithm_trigger: { type: string, example: M8_graph_ripple }
+              summary: { type: string }
+
+paths:
+  /api/v1/mobile/auth/login:
+    post:
+      tags: [Auth]
+      summary: 登录获取会话 Token（🟢 映射 POST /api/session）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, example: leader_demo }
+                password: { type: string, example: "123456" }
+      responses:
+        "200":
+          description: 登录成功
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/scope/options:
+    get:
+      tags: [Pulse]
+      summary: 获取「江苏动态 ▾」战略视域展开面板配置（01B 🟡）
+      responses:
+        "200":
+          description: 四层视域配置
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/pulse:
+    get:
+      tags: [Pulse]
+      summary: 获取快讯首页脉冲、置顶活专题与今日重要事件（01 🟡）
+      parameters:
+        - $ref: "#/components/parameters/SpaceCode"
+        - $ref: "#/components/parameters/ParkName"
+        - $ref: "#/components/parameters/PoolId"
+        - $ref: "#/components/parameters/GroupMode"
+        - $ref: "#/components/parameters/BusinessDate"
+        - $ref: "#/components/parameters/AsOfDate"
+        - name: category
+          in: query
+          schema: { type: string, default: all, enum: [all, industry, reg, rd, pharm] }
+        - name: track
+          in: query
+          schema: { type: string, default: all }
+      responses:
+        "200":
+          description: 重要事件与客观计数条
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/cards/{card_id}/feedback:
+    post:
+      tags: [Pulse]
+      summary: 提交卡片三态反馈（有用/没用/早就知道 🟢 映射 POST /api/cards/{id}/mark）
+      parameters:
+        - name: card_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mark]
+              properties:
+                mark: { type: string, enum: [useful, not_useful, already_known] }
+                note: { type: string }
+      responses:
+        "200":
+          description: 反馈已记入机构研判层
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/topics:
+    get:
+      tags: [Topics]
+      summary: 获取专题工作台活专题列表与专家内参（02 🟡）
+      parameters:
+        - $ref: "#/components/parameters/SpaceCode"
+        - name: topic_id
+          in: query
+          schema: { type: string, default: all }
+      responses:
+        "200":
+          description: 活专题栏与报告列表
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/topics/mcp-compile:
+    post:
+      tags: [Topics]
+      summary: LLM 自然语言编译透明 MCP 本体工具配方并试跑预览（02B 🟡）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [prompt]
+              properties:
+                prompt:
+                  type: string
+                  example: 帮我拉一个专题：盯住江苏和上海在做小核酸的企业，每周汇总 CDE 受理、III 期进展、FDA 警告信，并附管线原图。
+      responses:
+        "200":
+          description: 透明只读 MCP 配方与实时试跑命中预览
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/topics/mcp-create:
+    post:
+      tags: [Topics]
+      summary: 保存 MCP 活专题并置顶到工作台与首页（02B 🟡）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [recipe_id, topic_name]
+              properties:
+                recipe_id: { type: string, example: rcp_sirna_jssh }
+                topic_name: { type: string, example: 小核酸苏沪 }
+                pin_to_home: { type: boolean, default: true }
+      responses:
+        "200":
+          description: 活专题创建成功
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/ask:
+    post:
+      tags: [Ask]
+      summary: 问雷达 AI 对话与追问（03 豆包极简风 + 逐句溯源 🟡）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query: { type: string, example: 江苏在 ADC 与小核酸赛道和上海、北京相比位次如何？ }
+                mode:
+                  type: string
+                  enum: [structured_ontology, deep_synthesis]
+                  default: structured_ontology
+                conversation_id: { type: string, nullable: true }
+                space_code: { type: string, default: "320000" }
+      responses:
+        "200":
+          description: 事实/线索分栏的结构化带出处回答
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/radar/overview:
+    get:
+      tags: [Radar]
+      summary: 获取态势总览（KPI + 区域位次客观对标 + M5 赛道变点 + 企业榜 04 🟡）
+      parameters:
+        - $ref: "#/components/parameters/SpaceCode"
+        - $ref: "#/components/parameters/GroupMode"
+      responses:
+        "200":
+          description: 高位态势总览数据
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/calendar:
+    get:
+      tags: [Calendar]
+      summary: 获取生物医药关键节点与美国橙皮书专利悬崖日历（05 🟢）
+      parameters:
+        - $ref: "#/components/parameters/SpaceCode"
+        - name: month
+          in: query
+          schema: { type: string, default: "2026-12" }
+        - name: type
+          in: query
+          schema: { type: string, default: all, enum: [all, js, patent, trial, reg, tcm] }
+      responses:
+        "200":
+          description: 日历打点与节点清单
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/objects/search:
+    get:
+      tags: [Objects]
+      summary: 全局对象秒查（🟢 映射 GET /api/object-page/search）
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, example: 阿得贝利单抗 }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 10 }
+      responses:
+        "200":
+          description: 匹配到的本体对象清单
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/objects/{object_id}:
+    get:
+      tags: [Objects]
+      summary: 获取对象三层档案（L1/L2/L3）与 1 跳图谱（06 🟢）
+      parameters:
+        - name: object_id
+          in: path
+          required: true
+          schema: { type: string, example: drug:L1:adebrelimab }
+        - $ref: "#/components/parameters/BusinessDate"
+        - $ref: "#/components/parameters/AsOfDate"
+      responses:
+        "200":
+          description: 三层结构与实虚线 1 跳关系图
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/provenance/{version_id}:
+    get:
+      tags: [Objects]
+      summary: 获取原件溯源快照与 BioCheck 逐句核验结果（06 🟢）
+      parameters:
+        - name: version_id
+          in: path
+          required: true
+          schema: { type: string, example: vid_ctr20254313 }
+      responses:
+        "200":
+          description: 不可变原件摘录、SHA-256 哈希与核验状态
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }
+
+  /api/v1/mobile/media/{sha256}:
+    get:
+      tags: [Objects]
+      summary: 获取 MinIO 管线图/新闻原图受控预览流（🟢 映射 /api/object-page/media/{sha256}）
+      parameters:
+        - name: sha256
+          in: path
+          required: true
+          schema: { type: string, example: innovent_2026_p19 }
+      responses:
+        "200":
+          description: 图片二进制流
+          content:
+            image/svg+xml:
+              schema: { type: string, format: binary }
+            image/png:
+              schema: { type: string, format: binary }
+
+  /api/v1/mobile/mech/evaluate:
+    post:
+      tags: [Objects]
+      summary: 调用冻结只读 MechEvidence 评估靶点机制证据硬度（🟢 映射 POST /v2/evaluate）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target, disease]
+              properties:
+                target: { type: string, example: GLP1R }
+                disease: { type: string, example: MASH }
+                species: { type: string, default: human }
+      responses:
+        "200":
+          description: 证据等级、引文与 material_notes 告警
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvelopeBase" }

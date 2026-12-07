@@ -1,0 +1,33 @@
+# BioRadar 药研雷达 Android
+
+1.0.6 将快讯与专题改为连续文章阅读，来源按真实文献或登记页面展示，隐藏原始 JSON、工具名和版本信息；专题创建显示研究提纲。保留个人历史、任务记录、专题编译和手动运行。启动与账号说明见 [backend/README.md](backend/README.md)。后端一期覆盖快讯和专题，其他板块保留离线演示。
+
+安卓客户端遵循 v2.0 移动原型。打开应用即可用内置演示数据操作快讯、专题、问雷达、态势和日历。演示模式也支持搜索、三层对象档案、证据抽屉、原图样例、专题保存与置顶，以及本机关注日历节点。
+
+## 安装与构建
+
+内测 APK 适用于 Android 11（API 30）及以上。使用 Android Studio 打开本目录，选择 JDK 17，安装 SDK 35 后运行 `app`。
+
+也可在 Windows 命令行构建。
+
+```powershell
+$env:ANDROID_HOME = 'E:\SDKs'
+.\gradlew.bat :app:assembleDebug
+```
+
+## 连接交付包中的 Mock
+
+1. 运行「BioRadar-APP接口契约与Mock服务-v1.0」内的 `启动Mock服务.bat`。
+2. 在 USB 调试设备或 Android Studio 模拟器上执行 `adb reverse tcp:8787 tcp:8787`。连接多台设备时用 `adb -s <序列号> reverse tcp:8787 tcp:8787`。
+3. 在 App 首页打开「连接设置」，填入 `http://127.0.0.1:8787`，使用演示账号登录。Mock 可使用任意非空用户名和密码。
+4. 正式联调时填写实现 `/api/v1/mobile/*` 的 HTTPS 网关根地址并重新登录。
+
+离线专题和日历关注保存在本机。网关模式的专题、问答和原件以移动端接口返回为准。服务端监测名单管理、Word/Excel 导出和通知提醒在当前交付包中没有写入接口。
+
+## 验收
+
+- `python scripts/generate-demo.py` 从交付包 Mock 更新离线样例。
+- `python scripts/test-client.py` 使用 Playwright 和本机 Edge 走完离线与 Mock 两条交互链路。
+- `python scripts/test-emulator.py --device emulator-5556` 在已安装 Debug APK 的测试模拟器中执行同一组流程，并验证安卓返回键。可追加 `--screenshots <目录>` 保存设备截图。
+
+界面 assets 随 APK 打包，通过安卓 WebView 本地加载。Java 宿主管理网络连接、系统返回和来源外链。正式网关使用 HTTPS，明文开发联调仅开放本机和模拟器回环地址。

@@ -1,0 +1,949 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bioradar.local/schemas/upstream_card_schema_v1.json",
+  "title": "BioRadar Upstream Self-Contained Card Schema v1",
+  "description": "Canonical JSON Schema (stage: v1-preview, additive-only compatible) for the three BioRadar upstream card types (fact_card, judgment_card, update_notice_card). Downstream APP backends can compose accurate drafts, provenance drawers, and correction notices strictly from this card payload without calling back to upstream tools.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "card_id",
+    "card_type",
+    "seq",
+    "event_key",
+    "revision",
+    "algorithm_kind",
+    "detector_id",
+    "rule_version",
+    "subject_ids",
+    "subject_names",
+    "headline_template",
+    "metrics",
+    "event_time",
+    "detected_at",
+    "as_of",
+    "result_nature",
+    "alert_level",
+    "verify",
+    "confidence_parts",
+    "guardrail_notice",
+    "citations",
+    "corrections"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "bioradar.upstream_card.v1"
+    },
+    "schema_stage": {
+      "type": "string",
+      "enum": [
+        "v1-preview",
+        "v1-ga"
+      ],
+      "description": "Additive schema lifecycle stage tag (v1-preview for sandbox preview, v1-ga for verified live stream)."
+    },
+    "is_preview": {
+      "type": "boolean",
+      "description": "True when served from dry-run read-only live preview sandbox (never auto-published)."
+    },
+    "card_id": {
+      "type": "string",
+      "minLength": 4,
+      "maxLength": 64,
+      "description": "Globally unique immutable card identifier (e.g. crd_...)."
+    },
+    "card_type": {
+      "type": "string",
+      "enum": [
+        "fact_card",
+        "judgment_card",
+        "update_notice_card"
+      ],
+      "description": "Three upstream card classes: fact_card (deterministic fact), judgment_card (hypothesis/hint), update_notice_card (correction/retraction/terminal_closure)."
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Global monotonic sequence number in radar_cards used for cursor-based updates_pull."
+    },
+    "event_key": {
+      "type": "string",
+      "minLength": 4,
+      "maxLength": 128,
+      "description": "Per-detector semantic event identity key."
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Revision counter for this event_key (starts at 1; increments on correction/retraction/terminal_closure)."
+    },
+    "algorithm_kind": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "description": "Detector family (M1, M2, M3, M5, M7, M8, M9, PIZZA_H1, LIFECYCLE)."
+    },
+    "detector_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "rule_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "subject_ids": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Canonical subject identifiers (e.g. NCT IDs, drugbank IDs, disease/target IDs)."
+    },
+    "subject_names": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Human-readable subject display names aligned with subject_ids."
+    },
+    "subject_context": {
+      "$ref": "#/$defs/subjectContext",
+      "description": "Additive self-contained subject summary (brief_title, interventions, conditions, phase, sponsor with resolved object_id or explicit 'unresolved') so downstream writers never need extra lookup calls."
+    },
+    "headline_template": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Upstream deterministic template summary sentence; numbers MUST NOT be altered by downstream writers. Unreplayed cards MUST NOT contain qualitative/alarmist labels (高危/预警/风险)."
+    },
+    "metrics": {
+      "type": "object",
+      "required": [
+        "items",
+        "raw"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/metricItem"
+          },
+          "description": "Human-readable structured numeric metrics with unit-consistent old_value/new_value/value (zero Python repr or internal structures)."
+        },
+        "raw": {
+          "type": "object",
+          "description": "Full lossless detector metrics payload (internal structures, step histories, holdout RR)."
+        }
+      }
+    },
+    "event_time": {
+      "type": "string",
+      "minLength": 7,
+      "description": "ISO date/month/timestamp when the underlying business event occurred."
+    },
+    "detected_at": {
+      "type": "string",
+      "minLength": 10,
+      "description": "ISO-8601 UTC timestamp when BioRadar detected and persisted this card."
+    },
+    "as_of": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "Knowledge cutoff date (YYYY-MM-DD) under which this card was computed."
+    },
+    "result_nature": {
+      "type": "string",
+      "enum": [
+        "fact",
+        "lead",
+        "judgment"
+      ],
+      "description": "Upstream epistemic nature (APP contract maps lead -> clue)."
+    },
+    "alert_level": {
+      "type": "string",
+      "enum": [
+        "alert",
+        "worth_watching_hint"
+      ],
+      "description": "Unreplayed detectors and Pizza Index MUST only emit worth_watching_hint, never alert."
+    },
+    "verify": {
+      "type": "object",
+      "required": [
+        "biocheck_status",
+        "allow_auto_publish",
+        "mode",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "biocheck_status": {
+          "type": "string",
+          "enum": [
+            "verified",
+            "verified_biocheck",
+            "verified_template",
+            "contradicted",
+            "unverifiable",
+            "rejected_missing_citations",
+            "pending_verify",
+            "pending_review_blocked",
+            "blocked",
+            "pending_quota_exhausted",
+            "dry_run_unverified"
+          ]
+        },
+        "allow_auto_publish": {
+          "type": "boolean",
+          "description": "True ONLY when verified_biocheck / verified_template / verified; always False for dry_run_unverified, pending_*, or blocked."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "biocheck_live",
+            "self_template",
+            "biocheck_mock",
+            "dry_run",
+            "lifecycle_verified"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "confidence_parts": {
+      "type": "object",
+      "required": [
+        "fact_verification",
+        "algorithm_replay",
+        "coverage_and_freshness",
+        "graph_hop_coverage",
+        "corroboration_or_isolation"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "fact_verification": {
+          "$ref": "#/$defs/confidenceSlot"
+        },
+        "algorithm_replay": {
+          "$ref": "#/$defs/confidenceSlot"
+        },
+        "coverage_and_freshness": {
+          "$ref": "#/$defs/confidenceSlot"
+        },
+        "graph_hop_coverage": {
+          "$ref": "#/$defs/confidenceSlot"
+        },
+        "corroboration_or_isolation": {
+          "$ref": "#/$defs/confidenceSlot"
+        }
+      }
+    },
+    "guardrail_notice": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "STRICTLY prohibitions ('what MUST NOT be concluded or published'). Method/noise-filtering explanations live in methodology_note."
+    },
+    "methodology_note": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Additive algorithm methodology & noise-exclusion note, strictly separated from guardrail_notice prohibitions."
+    },
+    "citations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/citation"
+      }
+    },
+    "corrections": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/correctionEntry"
+      }
+    },
+    "claim": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Judgment card proposition statement."
+    },
+    "why_flagged": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Judgment card rationale explaining why this signal was surfaced (raw counts preferred over multipliers for small samples)."
+    },
+    "priority": {
+      "type": "string",
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ],
+      "description": "提醒轻重（high | medium | low，供下游列表排序；与 evidence_strength 严格分离）。"
+    },
+    "evidence_strength": {
+      "type": "string",
+      "enum": [
+        "strong",
+        "moderate",
+        "weak",
+        "preliminary"
+      ],
+      "description": "Epistemic strength of supporting evidence (strictly separated from priority)."
+    },
+    "alternatives": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "At least 1 non-empty alternative explanation."
+    },
+    "falsifiers": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "At least 1 non-empty falsification condition."
+    },
+    "review_due_date": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "description": "Scheduled review date (YYYY-MM-DD)."
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "open",
+        "corroborated",
+        "confirmed",
+        "falsified",
+        "refuted",
+        "decayed",
+        "corrected",
+        "retracted",
+        "closed"
+      ]
+    },
+    "state_history": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/stateHistoryEntry"
+      }
+    },
+    "replay_status": {
+      "type": "string",
+      "enum": [
+        "unreplayed",
+        "passed",
+        "failed"
+      ]
+    },
+    "notice_kind": {
+      "type": "string",
+      "enum": [
+        "correction",
+        "retraction",
+        "terminal_closure"
+      ]
+    },
+    "original_delivery_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "original_card_id": {
+      "type": "string",
+      "minLength": 4
+    },
+    "prior_summary": {
+      "type": "string",
+      "minLength": 1
+    },
+    "field_diffs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/fieldDiff"
+      }
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1
+    },
+    "new_evidence_refs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/citation"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "card_type": {
+            "const": "fact_card"
+          }
+        },
+        "required": [
+          "card_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "result_nature": {
+            "const": "fact"
+          }
+        },
+        "required": [
+          "priority"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "card_type": {
+            "const": "judgment_card"
+          }
+        },
+        "required": [
+          "card_type"
+        ]
+      },
+      "then": {
+        "required": [
+          "claim",
+          "why_flagged",
+          "priority",
+          "evidence_strength",
+          "alternatives",
+          "falsifiers",
+          "review_due_date",
+          "state",
+          "state_history",
+          "replay_status"
+        ],
+        "properties": {
+          "result_nature": {
+            "enum": [
+              "lead",
+              "judgment"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "card_type": {
+            "const": "judgment_card"
+          },
+          "replay_status": {
+            "enum": [
+              "unreplayed",
+              "failed"
+            ]
+          }
+        },
+        "required": [
+          "card_type",
+          "replay_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "alert_level": {
+            "const": "worth_watching_hint"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "confidence_parts": {
+            "properties": {
+              "algorithm_replay": {
+                "properties": {
+                  "status": {
+                    "not": {
+                      "const": "present"
+                    }
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "algorithm_replay"
+            ]
+          }
+        },
+        "required": [
+          "confidence_parts"
+        ]
+      },
+      "then": {
+        "properties": {
+          "headline_template": {
+            "not": {
+              "pattern": "高危|预警|风险"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "algorithm_kind": {
+            "const": "PIZZA_H1"
+          }
+        },
+        "required": [
+          "algorithm_kind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "card_type": {
+            "const": "judgment_card"
+          },
+          "alert_level": {
+            "const": "worth_watching_hint"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "card_type": {
+            "const": "update_notice_card"
+          }
+        },
+        "required": [
+          "card_type"
+        ]
+      },
+      "then": {
+        "required": [
+          "notice_kind",
+          "original_delivery_id",
+          "original_card_id",
+          "prior_summary",
+          "field_diffs",
+          "reason",
+          "new_evidence_refs"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verify": {
+            "properties": {
+              "biocheck_status": {
+                "not": {
+                  "enum": [
+                    "verified",
+                    "verified_biocheck",
+                    "verified_template"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "biocheck_status"
+            ]
+          }
+        },
+        "required": [
+          "verify"
+        ]
+      },
+      "then": {
+        "properties": {
+          "verify": {
+            "properties": {
+              "allow_auto_publish": {
+                "const": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "namedEntityRef": {
+      "type": "object",
+      "required": [
+        "name",
+        "object_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "object_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Canonical Atlas/DrugBank object_id or explicit 'unresolved'."
+        }
+      }
+    },
+    "subjectContext": {
+      "type": "object",
+      "required": [
+        "subject_kind",
+        "brief_title",
+        "interventions",
+        "conditions",
+        "phase",
+        "sponsor"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "subject_kind": {
+          "type": "string",
+          "minLength": 1
+        },
+        "brief_title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "interventions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/namedEntityRef"
+          }
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/namedEntityRef"
+          }
+        },
+        "phase": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sponsor": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/namedEntityRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "abstract_text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "文献类事实卡的摘要原文（仅新文献类填充），供下游直接撰写导读。"
+        }
+      }
+    },
+    "metricItem": {
+      "type": "object",
+      "required": [
+        "key",
+        "label",
+        "value",
+        "old_value",
+        "new_value",
+        "unit"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "type": [
+            "number",
+            "string",
+            "boolean",
+            "null"
+          ]
+        },
+        "old_value": {
+          "type": [
+            "number",
+            "string",
+            "boolean",
+            "null"
+          ]
+        },
+        "new_value": {
+          "type": [
+            "number",
+            "string",
+            "boolean",
+            "null"
+          ]
+        },
+        "unit": {
+          "type": "string"
+        },
+        "baseline_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "confidenceSlot": {
+      "type": "object",
+      "required": [
+        "slot",
+        "status",
+        "detail",
+        "missing_reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "slot": {
+          "type": "string",
+          "enum": [
+            "fact_verification",
+            "algorithm_replay",
+            "coverage_and_freshness",
+            "graph_hop_coverage",
+            "corroboration_or_isolation"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "present",
+            "missing",
+            "unreplayed",
+            "not_applicable"
+          ]
+        },
+        "detail": {
+          "type": "string"
+        },
+        "missing_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "citation": {
+      "type": "object",
+      "required": [
+        "version_id",
+        "source_id",
+        "record_id",
+        "source_tier",
+        "proposer",
+        "support_level",
+        "media_sha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Single provenance handle accepted directly by evidence_inspect."
+        },
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "record_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "snapshot_id": {
+          "type": [
+            "integer",
+            "string",
+            "null"
+          ]
+        },
+        "source_tier": {
+          "type": "string",
+          "minLength": 1
+        },
+        "proposer": {
+          "type": "string",
+          "minLength": 1
+        },
+        "support_level": {
+          "type": "string",
+          "enum": [
+            "direct_quote",
+            "structured_field",
+            "derived_aggregate",
+            "title_only",
+            "graph_relation"
+          ]
+        },
+        "support_note": {
+          "type": "string"
+        },
+        "observed_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "media_sha256": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "MinIO media SHA256 handles linked to this original version, if any."
+        }
+      }
+    },
+    "fieldDiff": {
+      "type": "object",
+      "required": [
+        "field",
+        "before",
+        "after"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string"
+        },
+        "before": {},
+        "after": {},
+        "unit": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      }
+    },
+    "correctionEntry": {
+      "type": "object",
+      "required": [
+        "revision",
+        "notice_kind",
+        "notice_card_id",
+        "reason",
+        "changed_at",
+        "field_diffs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "notice_kind": {
+          "type": "string",
+          "enum": [
+            "correction",
+            "retraction",
+            "terminal_closure"
+          ]
+        },
+        "notice_card_id": {
+          "type": "string",
+          "minLength": 4
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "changed_at": {
+          "type": "string",
+          "minLength": 10
+        },
+        "field_diffs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fieldDiff"
+          }
+        }
+      }
+    },
+    "stateHistoryEntry": {
+      "type": "object",
+      "required": [
+        "state",
+        "action",
+        "revision",
+        "at",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "minLength": 1
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "type": "string",
+          "minLength": 10
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

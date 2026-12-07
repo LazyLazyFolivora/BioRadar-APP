@@ -1,0 +1,4879 @@
+{
+  "schema_version": "bioradar.upstream_card_samples.v1",
+  "schema_stage": "v1-preview",
+  "is_preview": true,
+  "preview_notice": "演练预览样本（源自真实只读活库，含江苏重点43家 M9 新注册进展真实事实卡，dry_run 未做实付 BioCheck 核查），12-09 后切真核查活流；禁自动发布。",
+  "card_schema_ref": "/data/docs/设计/APP对接/v1.1/upstream_card_schema_v1.json",
+  "generated_at": "2026-12-06T15:00:12.176588Z",
+  "known_as_of": "2026-12-06T12:00:00Z",
+  "verify_mode": "dry_run",
+  "formal_db_writes": 0,
+  "schema_validated_count": 22,
+  "trial_subject_context_enriched": "12/12",
+  "counts_by_card_type": {
+    "fact_card": 13,
+    "update_notice_card": 2,
+    "judgment_card": 7
+  },
+  "counts_by_algorithm": {
+    "M1": 4,
+    "M2": 5,
+    "PIZZA_H1": 3,
+    "M5": 3,
+    "M7": 2,
+    "M8": 1,
+    "M9": 4
+  },
+  "live_detector_stats": {
+    "M1": {
+      "total_emitted_from_150_pairs": 149,
+      "severity_breakdown": {
+        "high_risk": 13,
+        "moderate": 54,
+        "routine_low": 82
+      },
+      "non_routine_high_plus_moderate": 67,
+      "backfill_suppressed_note": "M1 已将空值补录(''->非空，如空白补成 PHASE4)归入 ignored_noise 不再出卡"
+    },
+    "M2_NCT05357040_live_snapshots": 5,
+    "M2_live_batch": {
+      "emitted": 100
+    },
+    "PIZZA_H1": {
+      "emitted_from_150_candidates": 14
+    },
+    "M3": {
+      "emitted": 0,
+      "meta": {
+        "db_report": {
+          "known_as_of": "2026-12-06",
+          "covered_entities": 0,
+          "total_configured_entities": 0,
+          "evaluated_trial_events": 0,
+          "triggered_count": 0,
+          "suppressed_counts": {},
+          "coverage_summary": []
+        }
+      }
+    },
+    "M5": {
+      "emitted_after_dedup_clustering": 14,
+      "deduplicated_clusters_count": 1,
+      "deduplicated_clusters_preview": [
+        {
+          "primary_term": "obesity",
+          "merged_term": "overweight",
+          "shared_trials": 92,
+          "overlap_ratio": 0.9787
+        }
+      ],
+      "last_complete_quarter_end": "2026-09-30"
+    },
+    "M7_explicit_fabric": {
+      "emitted": 30,
+      "meta": {
+        "db_summary": {
+          "total_triggered_count": 63,
+          "q22_evaluated": 0,
+          "q38_evaluated": 0
+        }
+      }
+    },
+    "M7_km_atlas": {
+      "emitted": 0
+    },
+    "M8": {
+      "drugbank_id": "DB00002",
+      "emitted": 1
+    },
+    "M9_js_key_43": {
+      "custom_list_id": "js_key_43",
+      "custom_list_title": "江苏重点43家 v1",
+      "window_start": "2026-09-07",
+      "window_end": "2026-12-06",
+      "matched_events": 147,
+      "cross_source_dedup_merged": 0,
+      "by_subtype": {
+        "ind_to_nda_progression": 3,
+        "accelerated_btd": 6,
+        "accelerated_priority": 2,
+        "new_nda": 11,
+        "new_ind": 119,
+        "new_literature": 6
+      }
+    }
+  },
+  "sample_pull_envelope": {
+    "consumer_id": "app_backend_preview",
+    "since_seq": 0,
+    "next_since_seq": 22,
+    "count": 22
+  },
+  "cards": [
+    {
+      "seq": 1,
+      "as_of": "2026-12-06",
+      "verify": {
+        "mode": "dry_run",
+        "reason": "dry_run_no_biocheck_spend",
+        "biocheck_status": "dry_run_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_4fb6789e778e4fef",
+      "metrics": {
+        "raw": {
+          "priority": "high",
+          "field_changes": [
+            {
+              "new": "2027-05-07",
+              "old": "2026-10-31",
+              "field": "primary_completion_date",
+              "delta_days": 188
+            }
+          ],
+          "ignored_noise": [],
+          "severity_tier": "high_risk",
+          "clause_changes": [],
+          "severity_reasons": [
+            "high_date_shift:primary_completion_date:188d"
+          ]
+        },
+        "items": [
+          {
+            "key": "field.primary_completion_date",
+            "unit": "date",
+            "label": "日期变更:primary_completion_date",
+            "value": "2027-05-07",
+            "new_value": "2027-05-07",
+            "old_value": "2026-10-31",
+            "baseline_label": null
+          },
+          {
+            "key": "field.primary_completion_date.delta_days",
+            "unit": "days",
+            "label": "primary_completion_date 偏移天数",
+            "value": 188,
+            "new_value": 188,
+            "old_value": 0,
+            "baseline_label": null
+          }
+        ]
+      },
+      "priority": "high",
+      "revision": 1,
+      "card_type": "fact_card",
+      "citations": [
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT07431294",
+          "source_id": "fabric_registry_history",
+          "source_url": null,
+          "version_id": "NCT07431294@2026-03#3999",
+          "observed_at": "2026-03-01T00:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "previous_version",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT07431294",
+          "source_id": "fabric_registry_history",
+          "source_url": null,
+          "version_id": "NCT07431294@2026-06#4183",
+          "observed_at": "2026-06-01T00:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "current_version",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "evt_055697f0fd98a7e9",
+      "event_time": "2026-06-01T00:00:00Z",
+      "alert_level": "worth_watching_hint",
+      "corrections": [],
+      "detected_at": "2026-12-06T12:00:00Z",
+      "detector_id": "m1_version_diff",
+      "subject_ids": [
+        "NCT07431294"
+      ],
+      "rule_version": "m1.version_diff_clause.v2",
+      "schema_stage": "v1-preview",
+      "result_nature": "fact",
+      "subject_names": [
+        "Bayer"
+      ],
+      "algorithm_kind": "M1",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [
+          "PHASE1"
+        ],
+        "sponsor": {
+          "name": "Bayer",
+          "object_id": "org:registry_name:bayer"
+        },
+        "conditions": [
+          {
+            "name": "Stable Coronary Artery Disease",
+            "object_id": "unresolved"
+          }
+        ],
+        "brief_title": "A Randomized, Placebo-controlled, Single Blind Drug-drug Interaction Study to Investigate the Influence of 0.4 mg Nitroglycerin Spray on the Safety, Tolerability and Pharmacodynamic Effects of Nurandociguat in Participants With Stable Coronary Artery Disease.",
+        "subject_kind": "trial",
+        "interventions": [
+          {
+            "name": "Nitroglycerin spray",
+            "object_id": "drug:name:nitroglycerin spray"
+          },
+          {
+            "name": "Nurandociguat",
+            "object_id": "drug:name:nurandociguat"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "",
+          "status": "unreplayed",
+          "missing_reason": "未回放或未过门（status=unreplayed）：仅允许产出‘值得跟的提示’，严禁发预警"
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "未核验放行（dry_run_unverified: dry_run_no_biocheck_spend）"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "非图跳类算法，本项不适用",
+          "status": "not_applicable",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "coverage_status=ok, known_as_of=2026-12-06T12:00:00Z",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "当前仅单一信源（fabric_registry_history），尚无独立第二源佐证"
+        }
+      },
+      "guardrail_notice": "本卡尚未完成历史回放验证，严禁作为预警或单凭字段变更直接推断试验成败。",
+      "methodology_note": "仅比对同主体近期相邻正式版本，已排除历史补录、空白填值补录、phase 格式差与同月日期边界噪声。",
+      "headline_template": "【字段变更】NCT07431294 版本变更（NCT07431294@2026-03#3999 -> NCT07431294@2026-06#4183）：字段变更 1 处（primary_completion_date），条款变更 0 处。"
+    },
+    {
+      "seq": 2,
+      "as_of": "2026-12-06",
+      "verify": {
+        "mode": "dry_run",
+        "reason": "dry_run_no_biocheck_spend",
+        "biocheck_status": "dry_run_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_0022c4825e4d4e15",
+      "metrics": {
+        "raw": {
+          "priority": "high",
+          "field_changes": [
+            {
+              "new": "2027-06-30",
+              "old": "2026-06-30",
+              "field": "primary_completion_date",
+              "delta_days": 365
+            }
+          ],
+          "ignored_noise": [],
+          "severity_tier": "high_risk",
+          "clause_changes": [],
+          "severity_reasons": [
+            "high_date_shift:primary_completion_date:365d"
+          ]
+        },
+        "items": [
+          {
+            "key": "field.primary_completion_date",
+            "unit": "date",
+            "label": "日期变更:primary_completion_date",
+            "value": "2027-06-30",
+            "new_value": "2027-06-30",
+            "old_value": "2026-06-30",
+            "baseline_label": null
+          },
+          {
+            "key": "field.primary_completion_date.delta_days",
+            "unit": "days",
+            "label": "primary_completion_date 偏移天数",
+            "value": 365,
+            "new_value": 365,
+            "old_value": 0,
+            "baseline_label": null
+          }
+        ]
+      },
+      "priority": "high",
+      "revision": 1,
+      "card_type": "fact_card",
+      "citations": [
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT07431541",
+          "source_id": "fabric_registry_history",
+          "source_url": null,
+          "version_id": "NCT07431541@2026-03#3999",
+          "observed_at": "2026-03-01T00:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "previous_version",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT07431541",
+          "source_id": "fabric_registry_history",
+          "source_url": null,
+          "version_id": "NCT07431541@2026-06#4183",
+          "observed_at": "2026-06-01T00:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "current_version",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "evt_8bd7f3b709409360",
+      "event_time": "2026-06-01T00:00:00Z",
+      "alert_level": "worth_watching_hint",
+      "corrections": [],
+      "detected_at": "2026-12-06T12:00:00Z",
+      "detector_id": "m1_version_diff",
+      "subject_ids": [
+        "NCT07431541"
+      ],
+      "rule_version": "m1.version_diff_clause.v2",
+      "schema_stage": "v1-preview",
+      "result_nature": "fact",
+      "subject_names": [
+        "Vanderbilt University Medical Center"
+      ],
+      "algorithm_kind": "M1",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [
+          "PHASE1",
+          "PHASE2"
+        ],
+        "sponsor": {
+          "name": "Vanderbilt University Medical Center",
+          "object_id": "org:registry_name:vanderbilt university medical center"
+        },
+        "conditions": [
+          {
+            "name": "Skin",
+            "object_id": "unresolved"
+          }
+        ],
+        "brief_title": "Effect of Topical Carboxytherapy Paste Following Microneedling",
+        "subject_kind": "trial",
+        "interventions": [
+          {
+            "name": "CO2 gel mask",
+            "object_id": "drug:name:co2 gel mask"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "",
+          "status": "unreplayed",
+          "missing_reason": "未回放或未过门（status=unreplayed）：仅允许产出‘值得跟的提示’，严禁发预警"
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "未核验放行（dry_run_unverified: dry_run_no_biocheck_spend）"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "非图跳类算法，本项不适用",
+          "status": "not_applicable",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "coverage_status=ok, known_as_of=2026-12-06T12:00:00Z",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "当前仅单一信源（fabric_registry_history），尚无独立第二源佐证"
+        }
+      },
+      "guardrail_notice": "本卡尚未完成历史回放验证，严禁作为预警或单凭字段变更直接推断试验成败。",
+      "methodology_note": "仅比对同主体近期相邻正式版本，已排除历史补录、空白填值补录、phase 格式差与同月日期边界噪声。",
+      "headline_template": "【字段变更】NCT07431541 版本变更（NCT07431541@2026-03#3999 -> NCT07431541@2026-06#4183）：字段变更 1 处（primary_completion_date），条款变更 0 处。"
+    },
+    {
+      "seq": 3,
+      "as_of": "2026-12-06",
+      "verify": {
+        "mode": "dry_run",
+        "reason": "dry_run_no_biocheck_spend",
+        "biocheck_status": "dry_run_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_16a34c5752624308",
+      "metrics": {
+        "raw": {
+          "priority": "medium",
+          "field_changes": [
+            {
+              "new": "2028-06-06",
+              "old": "2028-07-15",
+              "field": "primary_completion_date",
+              "delta_days": -39
+            },
+            {
+              "new": "RECRUITING",
+              "old": "NOT_YET_RECRUITING",
+              "field": "status"
+            }
+          ],
+          "ignored_noise": [],
+          "severity_tier": "moderate",
+          "clause_changes": [],
+          "severity_reasons": [
+            "moderate_date_shift:primary_completion_date:39d"
+          ]
+        },
+        "items": [
+          {
+            "key": "field.primary_completion_date",
+            "unit": "date",
+            "label": "日期变更:primary_completion_date",
+            "value": "2028-06-06",
+            "new_value": "2028-06-06",
+            "old_value": "2028-07-15",
+            "baseline_label": null
+          },
+          {
+            "key": "field.primary_completion_date.delta_days",
+            "unit": "days",
+            "label": "primary_completion_date 偏移天数",
+            "value": -39,
+            "new_value": -39,
+            "old_value": 0,
+            "baseline_label": null
+          },
+          {
+            "key": "field.status",
+            "unit": "",
+            "label": "字段变更:status",
+            "value": "RECRUITING",
+            "new_value": "RECRUITING",
+            "old_value": "NOT_YET_RECRUITING",
+            "baseline_label": null
+          }
+        ]
+      },
+      "priority": "medium",
+      "revision": 1,
+      "card_type": "fact_card",
+      "citations": [
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT07431177",
+          "source_id": "fabric_registry_history",
+          "source_url": null,
+          "version_id": "NCT07431177@2026-03#3999",
+          "observed_at": "2026-03-01T00:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "previous_version",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT07431177",
+          "source_id": "fabric_registry_history",
+          "source_url": null,
+          "version_id": "NCT07431177@2026-06#4183",
+          "observed_at": "2026-06-01T00:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "current_version",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "evt_4625d487ae904508",
+      "event_time": "2026-06-01T00:00:00Z",
+      "alert_level": "worth_watching_hint",
+      "corrections": [],
+      "detected_at": "2026-12-06T12:00:00Z",
+      "detector_id": "m1_version_diff",
+      "subject_ids": [
+        "NCT07431177"
+      ],
+      "rule_version": "m1.version_diff_clause.v2",
+      "schema_stage": "v1-preview",
+      "result_nature": "fact",
+      "subject_names": [
+        "Novartis Pharmaceuticals"
+      ],
+      "algorithm_kind": "M1",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [
+          "PHASE2"
+        ],
+        "sponsor": {
+          "name": "Novartis Pharmaceuticals",
+          "object_id": "org:registry_name:novartis pharmaceuticals"
+        },
+        "conditions": [
+          {
+            "name": "Vitiligo",
+            "object_id": "condition:mesh:D014820"
+          }
+        ],
+        "brief_title": "A Multicenter, Randomized, Double-blind, Placebo-controlled, Dose-ranging Phase IIb Study to Assess the Efficacy and Safety of GIA632 in Adult Participants With Non-segmental Vitiligo Followed by an Extension Period",
+        "subject_kind": "trial",
+        "interventions": [
+          {
+            "name": "GIA632",
+            "object_id": "drug:dev_code:GIA632"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "",
+          "status": "unreplayed",
+          "missing_reason": "未回放或未过门（status=unreplayed）：仅允许产出‘值得跟的提示’，严禁发预警"
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "未核验放行（dry_run_unverified: dry_run_no_biocheck_spend）"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "非图跳类算法，本项不适用",
+          "status": "not_applicable",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "coverage_status=ok, known_as_of=2026-12-06T12:00:00Z",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "当前仅单一信源（fabric_registry_history），尚无独立第二源佐证"
+        }
+      },
+      "guardrail_notice": "本卡尚未完成历史回放验证，严禁作为预警或单凭字段变更直接推断试验成败。",
+      "methodology_note": "仅比对同主体近期相邻正式版本，已排除历史补录、空白填值补录、phase 格式差与同月日期边界噪声。",
+      "headline_template": "【字段变更】NCT07431177 版本变更（NCT07431177@2026-03#3999 -> NCT07431177@2026-06#4183）：字段变更 2 处（primary_completion_date, status），条款变更 0 处。"
+    },
+    {
+      "seq": 4,
+      "as_of": "2026-12-06",
+      "verify": {
+        "mode": "dry_run",
+        "reason": "dry_run_no_biocheck_spend",
+        "biocheck_status": "dry_run_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_81f31b12bbff46fa",
+      "metrics": {
+        "raw": {
+          "priority": "low",
+          "field_changes": [
+            {
+              "new": "RECRUITING",
+              "old": "NOT_YET_RECRUITING",
+              "field": "status"
+            }
+          ],
+          "ignored_noise": [],
+          "severity_tier": "routine_low",
+          "clause_changes": [],
+          "severity_reasons": [
+            "routine_startup:NOT_YET_RECRUITING->RECRUITING"
+          ]
+        },
+        "items": [
+          {
+            "key": "field.status",
+            "unit": "",
+            "label": "字段变更:status",
+            "value": "RECRUITING",
+            "new_value": "RECRUITING",
+            "old_value": "NOT_YET_RECRUITING",
+            "baseline_label": null
+          }
+        ]
+      },
+      "priority": "low",
+      "revision": 1,
+      "card_type": "fact_card",
+      "citations": [
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT07430956",
+          "source_id": "fabric_registry_history",
+          "source_url": null,
+          "version_id": "NCT07430956@2026-03#3999",
+          "observed_at": "2026-03-01T00:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "previous_version",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT07430956",
+          "source_id": "fabric_registry_history",
+          "source_url": null,
+          "version_id": "NCT07430956@2026-06#4183",
+          "observed_at": "2026-06-01T00:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "current_version",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "evt_1f7437ee0459bd62",
+      "event_time": "2026-06-01T00:00:00Z",
+      "alert_level": "worth_watching_hint",
+      "corrections": [],
+      "detected_at": "2026-12-06T12:00:00Z",
+      "detector_id": "m1_version_diff",
+      "subject_ids": [
+        "NCT07430956"
+      ],
+      "rule_version": "m1.version_diff_clause.v2",
+      "schema_stage": "v1-preview",
+      "result_nature": "fact",
+      "subject_names": [
+        "Regeneron Pharmaceuticals"
+      ],
+      "algorithm_kind": "M1",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [
+          "PHASE3"
+        ],
+        "sponsor": {
+          "name": "Regeneron Pharmaceuticals",
+          "object_id": "org:registry_name:regeneron pharmaceuticals"
+        },
+        "conditions": [
+          {
+            "name": "Atrial Fibrillation",
+            "object_id": "condition:mesh:D001281"
+          },
+          {
+            "name": "Thrombosis",
+            "object_id": "condition:mesh:D013927"
+          },
+          {
+            "name": "Ischemic Stroke",
+            "object_id": "condition:mesh:D000083242"
+          },
+          {
+            "name": "Pulmonary Embolism",
+            "object_id": "condition:mesh:D011655"
+          },
+          {
+            "name": "Venous Thromboembolism",
+            "object_id": "condition:mesh:D054556"
+          }
+        ],
+        "brief_title": "A Master Protocol for a Phase 3, Randomized, Multicenter, Double-blind Study to Assess Stroke and Systemic Embolism Prevention With REGN7508 and REGN9933, Monoclonal Antibodies Against Factor XI, Versus Placebo in Participants With Atrial Fibrillation for Whom Oral Anticoagulation is Unsuitable (ROXI-INCLINE)",
+        "subject_kind": "trial",
+        "interventions": [
+          {
+            "name": "REGN7508",
+            "object_id": "drug:dev_code:REGN7508"
+          },
+          {
+            "name": "REGN9933",
+            "object_id": "drug:dev_code:REGN9933"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "",
+          "status": "unreplayed",
+          "missing_reason": "未回放或未过门（status=unreplayed）：仅允许产出‘值得跟的提示’，严禁发预警"
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "未核验放行（dry_run_unverified: dry_run_no_biocheck_spend）"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "非图跳类算法，本项不适用",
+          "status": "not_applicable",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "coverage_status=ok, known_as_of=2026-12-06T12:00:00Z",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "当前仅单一信源（fabric_registry_history），尚无独立第二源佐证"
+        }
+      },
+      "guardrail_notice": "本卡尚未完成历史回放验证，严禁作为预警或单凭字段变更直接推断试验成败。",
+      "methodology_note": "仅比对同主体近期相邻正式版本，已排除历史补录、空白填值补录、phase 格式差与同月日期边界噪声。",
+      "headline_template": "【字段变更】NCT07430956 版本变更（NCT07430956@2026-03#3999 -> NCT07430956@2026-06#4183）：字段变更 1 处（status），条款变更 0 处。"
+    },
+    {
+      "seq": 5,
+      "as_of": "2025-06-30",
+      "verify": {
+        "mode": "dry_run",
+        "reason": "dry_run_no_biocheck_spend",
+        "biocheck_status": "dry_run_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_0b07023b80574251",
+      "metrics": {
+        "raw": {
+          "steps": [
+            {
+              "new_date": "2025-06-01",
+              "old_date": "2024-02-01",
+              "to_month": "2024-06",
+              "from_month": "2024-03",
+              "is_precision_refinement": false,
+              "min_guaranteed_delay_days": 486
+            },
+            {
+              "new_date": "2025-10-01",
+              "old_date": "2025-06-01",
+              "to_month": "2025-03",
+              "from_month": "2024-06",
+              "is_precision_refinement": false,
+              "min_guaranteed_delay_days": 122
+            }
+          ],
+          "step_count": 2,
+          "cum_delay_days": 608,
+          "delay_triggered": true,
+          "exact_delay_days": 608,
+          "enrollment_triggered": false,
+          "caught_only_by_cumulative": false,
+          "cum_enrollment_drop_ratio": 0.0,
+          "max_single_step_delay_days": 486
+        },
+        "items": [
+          {
+            "key": "primary_completion_date",
+            "unit": "date",
+            "label": "预计主完成日",
+            "value": "2025-10-01",
+            "new_value": "2025-10-01",
+            "old_value": "2024-02-01",
+            "baseline_label": null
+          },
+          {
+            "key": "cum_delay_days",
+            "unit": "days",
+            "label": "累计主完成日推迟天数",
+            "value": 608,
+            "new_value": 608,
+            "old_value": 0,
+            "baseline_label": null
+          }
+        ]
+      },
+      "priority": "high",
+      "revision": 1,
+      "card_type": "fact_card",
+      "citations": [
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT05357040",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT05357040",
+          "version_id": "NCT05357040@snap#2604",
+          "observed_at": "2024-03-01 06:53:48+00:00",
+          "snapshot_id": 2604,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2024-03; status=RECRUITING; primary_completion_date=2024-02-01; enrollment=172",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT05357040",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT05357040",
+          "version_id": "NCT05357040@snap#2788",
+          "observed_at": "2024-06-01 06:12:56+00:00",
+          "snapshot_id": 2788,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2024-06; status=RECRUITING; primary_completion_date=2025-06-01; enrollment=172",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT05357040",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT05357040",
+          "version_id": "NCT05357040@snap#3295",
+          "observed_at": "2025-03-01 06:08:33+00:00",
+          "snapshot_id": 3295,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2025-03; status=RECRUITING; primary_completion_date=2025-10-01; enrollment=172",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "evt_95f73092e939f8ec",
+      "event_time": "2025-03",
+      "alert_level": "worth_watching_hint",
+      "corrections": [],
+      "detected_at": "2025-06-30T00:00:00Z",
+      "detector_id": "m2_cumulative_drift",
+      "subject_ids": [
+        "NCT05357040"
+      ],
+      "rule_version": "m1_m2.cumulative_deviation.v1",
+      "schema_stage": "v1-preview",
+      "result_nature": "fact",
+      "subject_names": [
+        "NCT05357040 | University of Chicago"
+      ],
+      "algorithm_kind": "M2",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [
+          "PHASE2"
+        ],
+        "sponsor": {
+          "name": "University of Chicago",
+          "object_id": "org:registry_name:university of chicago"
+        },
+        "conditions": [
+          {
+            "name": "Depressive Disorder, Major",
+            "object_id": "condition:mesh:D003865"
+          },
+          {
+            "name": "Depressive Disorder, Treatment-Resistant",
+            "object_id": "condition:mesh:D061218"
+          },
+          {
+            "name": "Depression",
+            "object_id": "condition:mesh:D003863"
+          }
+        ],
+        "brief_title": "Evaluation of the Antidepressant Effects of Nitrous Oxide in People With Major Depressive Disorder",
+        "subject_kind": "trial",
+        "interventions": [
+          {
+            "name": "Nitrous oxide gas for inhalation",
+            "object_id": "drug:name:nitrous oxide gas for inhalation"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "",
+          "status": "unreplayed",
+          "missing_reason": "未回放或未过门（status=unreplayed）：仅允许产出‘值得跟的提示’，严禁发预警"
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "未核验放行（dry_run_unverified: dry_run_no_biocheck_spend）"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "非图跳类算法，本项不适用",
+          "status": "not_applicable",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "coverage_status=ok, known_as_of=2025-06-30",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "当前仅单一信源（fabric_registry_history），尚无独立第二源佐证"
+        }
+      },
+      "guardrail_notice": "登记库预计完成日推迟不等于药物研发失败或临床终止，严禁据此直接断言试验失败。",
+      "methodology_note": "基于多期注册库历史快照按区间安全算法累计计算主完成日偏移或入组变化，终态自动切换结案路径。",
+      "headline_template": "NCT05357040（University of Chicago）：预计主完成日自 2024-02-01 累计推迟 608 天至 2025-10-01"
+    },
+    {
+      "seq": 6,
+      "as_of": "2026-01-15",
+      "reason": "检测到同事件实质字段/数值修订，自动追推原收件人",
+      "verify": {
+        "mode": "dry_run",
+        "reason": "lifecycle_correction",
+        "biocheck_status": "dry_run_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_bf97c98fd15c4027",
+      "metrics": {
+        "raw": {
+          "diff_count": 2,
+          "notice_kind": "correction"
+        },
+        "items": [
+          {
+            "key": "primary_completion_date",
+            "unit": "date",
+            "label": "预计主完成日",
+            "value": "2026-10-01",
+            "new_value": "2026-10-01",
+            "old_value": "2025-10-01",
+            "baseline_label": null
+          },
+          {
+            "key": "cum_delay_days",
+            "unit": "days",
+            "label": "累计推迟天数",
+            "value": 973,
+            "new_value": 973,
+            "old_value": 608,
+            "baseline_label": null
+          }
+        ]
+      },
+      "priority": "high",
+      "revision": 2,
+      "card_type": "update_notice_card",
+      "citations": [
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT05357040",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT05357040",
+          "version_id": "NCT05357040@snap#2604",
+          "observed_at": "2024-03-01 06:53:48+00:00",
+          "snapshot_id": 2604,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2024-03; status=RECRUITING; primary_completion_date=2024-02-01; enrollment=172",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT05357040",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT05357040",
+          "version_id": "NCT05357040@snap#2788",
+          "observed_at": "2024-06-01 06:12:56+00:00",
+          "snapshot_id": 2788,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2024-06; status=RECRUITING; primary_completion_date=2025-06-01; enrollment=172",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT05357040",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT05357040",
+          "version_id": "NCT05357040@snap#3295",
+          "observed_at": "2025-03-01 06:08:33+00:00",
+          "snapshot_id": 3295,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2025-03; status=RECRUITING; primary_completion_date=2025-10-01; enrollment=172",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT05357040",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT05357040",
+          "version_id": "NCT05357040@snap#3819",
+          "observed_at": "2025-12-01 06:06:17+00:00",
+          "snapshot_id": 3819,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2025-12; status=RECRUITING; primary_completion_date=2026-10-01; enrollment=172",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "evt_95f73092e939f8ec",
+      "event_time": "2026-01-15",
+      "alert_level": "worth_watching_hint",
+      "corrections": [
+        {
+          "reason": "检测到同事件实质字段/数值修订，自动追推原收件人",
+          "revision": 2,
+          "changed_at": "2026-01-15T00:00:00Z",
+          "field_diffs": [
+            {
+              "unit": "date",
+              "after": "2026-10-01",
+              "field": "primary_completion_date",
+              "label": "预计主完成日",
+              "before": "2025-10-01",
+              "summary": "预计主完成日 2025-10-01 → 2026-10-01"
+            },
+            {
+              "unit": "days",
+              "after": 973,
+              "field": "cum_delay_days",
+              "label": "累计推迟天数",
+              "before": 608,
+              "summary": "累计推迟天数 608 天 → 973 天"
+            }
+          ],
+          "notice_kind": "correction",
+          "notice_card_id": "crd_bf97c98fd15c4027"
+        }
+      ],
+      "detected_at": "2026-01-15T00:00:00Z",
+      "detector_id": "m2_cumulative_drift",
+      "field_diffs": [
+        {
+          "unit": "date",
+          "after": "2026-10-01",
+          "field": "primary_completion_date",
+          "label": "预计主完成日",
+          "before": "2025-10-01",
+          "summary": "预计主完成日 2025-10-01 → 2026-10-01"
+        },
+        {
+          "unit": "days",
+          "after": 973,
+          "field": "cum_delay_days",
+          "label": "累计推迟天数",
+          "before": 608,
+          "summary": "累计推迟天数 608 天 → 973 天"
+        }
+      ],
+      "notice_kind": "correction",
+      "subject_ids": [
+        "NCT05357040"
+      ],
+      "rule_version": "m1_m2.cumulative_deviation.v1",
+      "schema_stage": "v1-preview",
+      "prior_summary": "NCT05357040（University of Chicago）：预计主完成日自 2024-02-01 累计推迟 608 天至 2025-10-01",
+      "result_nature": "fact",
+      "subject_names": [
+        "NCT05357040 | University of Chicago"
+      ],
+      "algorithm_kind": "M2",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [
+          "PHASE2"
+        ],
+        "sponsor": {
+          "name": "University of Chicago",
+          "object_id": "org:registry_name:university of chicago"
+        },
+        "conditions": [
+          {
+            "name": "Depressive Disorder, Major",
+            "object_id": "condition:mesh:D003865"
+          },
+          {
+            "name": "Depressive Disorder, Treatment-Resistant",
+            "object_id": "condition:mesh:D061218"
+          },
+          {
+            "name": "Depression",
+            "object_id": "condition:mesh:D003863"
+          }
+        ],
+        "brief_title": "Evaluation of the Antidepressant Effects of Nitrous Oxide in People With Major Depressive Disorder",
+        "subject_kind": "trial",
+        "interventions": [
+          {
+            "name": "Nitrous oxide gas for inhalation",
+            "object_id": "drug:name:nitrous oxide gas for inhalation"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "",
+          "status": "unreplayed",
+          "missing_reason": "未回放或未过门（status=unreplayed）：仅允许产出‘值得跟的提示’，严禁发预警"
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "未核验放行（dry_run_unverified: dry_run_no_biocheck_spend）"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "非图跳类算法，本项不适用",
+          "status": "not_applicable",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "coverage_status=ok, known_as_of=2025-06-30",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "当前仅单一信源（fabric_registry_history），尚无独立第二源佐证"
+        }
+      },
+      "guardrail_notice": "下游收到本 correction 通知后必须按 original_card_id=crd_0b07023b80574251 追更或撤回所有引用稿件并通知已读用户，严禁继续展示已作废旧数字。",
+      "methodology_note": "由事件状态机自动比对新旧版本实质指标并派发修订/结案通知。",
+      "original_card_id": "crd_0b07023b80574251",
+      "headline_template": "【更正通知】NCT05357040（University of Chicago）：预计主完成日自 2024-02-01 累计推迟 973 天至 2026-10-01",
+      "new_evidence_refs": [
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT05357040",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT05357040",
+          "version_id": "NCT05357040@snap#2604",
+          "observed_at": "2024-03-01 06:53:48+00:00",
+          "snapshot_id": 2604,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2024-03; status=RECRUITING; primary_completion_date=2024-02-01; enrollment=172",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT05357040",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT05357040",
+          "version_id": "NCT05357040@snap#2788",
+          "observed_at": "2024-06-01 06:12:56+00:00",
+          "snapshot_id": 2788,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2024-06; status=RECRUITING; primary_completion_date=2025-06-01; enrollment=172",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT05357040",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT05357040",
+          "version_id": "NCT05357040@snap#3295",
+          "observed_at": "2025-03-01 06:08:33+00:00",
+          "snapshot_id": 3295,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2025-03; status=RECRUITING; primary_completion_date=2025-10-01; enrollment=172",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT05357040",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT05357040",
+          "version_id": "NCT05357040@snap#3819",
+          "observed_at": "2025-12-01 06:06:17+00:00",
+          "snapshot_id": 3819,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2025-12; status=RECRUITING; primary_completion_date=2026-10-01; enrollment=172",
+          "support_level": "structured_field"
+        }
+      ],
+      "original_delivery_id": "del_0e5bf2b47c28413f"
+    },
+    {
+      "seq": 7,
+      "as_of": "2026-06-30",
+      "reason": "试验进入终态 WITHDRAWN，自动向原收件人发终态结案通知（停止推迟修订）",
+      "verify": {
+        "mode": "dry_run",
+        "reason": "lifecycle_terminal_closure",
+        "biocheck_status": "dry_run_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_01d7fd2218b24847",
+      "metrics": {
+        "raw": {
+          "diff_count": 3,
+          "notice_kind": "terminal_closure"
+        },
+        "items": [
+          {
+            "key": "primary_completion_date",
+            "unit": "date",
+            "label": "预计主完成日",
+            "value": "2026-02-27",
+            "new_value": "2026-02-27",
+            "old_value": "2026-10-01",
+            "baseline_label": null
+          },
+          {
+            "key": "status",
+            "unit": "status",
+            "label": "试验状态",
+            "value": "WITHDRAWN",
+            "new_value": "WITHDRAWN",
+            "old_value": "RECRUITING",
+            "baseline_label": null
+          },
+          {
+            "key": "enrollment",
+            "unit": "participants",
+            "label": "终态记录入组人数",
+            "value": 0,
+            "new_value": 0,
+            "old_value": null,
+            "baseline_label": null
+          }
+        ]
+      },
+      "priority": "high",
+      "revision": 3,
+      "card_type": "update_notice_card",
+      "citations": [
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT05357040",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT05357040",
+          "version_id": "NCT05357040@snap#2604",
+          "observed_at": "2024-03-01 06:53:48+00:00",
+          "snapshot_id": 2604,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2024-03; status=RECRUITING; primary_completion_date=2024-02-01; enrollment=172",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT05357040",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT05357040",
+          "version_id": "NCT05357040@snap#3819",
+          "observed_at": "2025-12-01 06:06:17+00:00",
+          "snapshot_id": 3819,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2025-12; status=RECRUITING; primary_completion_date=2026-10-01; enrollment=172",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT05357040",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT05357040",
+          "version_id": "NCT05357040@snap#4183",
+          "observed_at": "2026-06-01 05:12:51+00:00",
+          "snapshot_id": 4183,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2026-06; status=WITHDRAWN; primary_completion_date=2026-02-27; enrollment=0",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "evt_95f73092e939f8ec",
+      "event_time": "2026-06-30",
+      "alert_level": "worth_watching_hint",
+      "corrections": [
+        {
+          "reason": "试验进入终态 WITHDRAWN，自动向原收件人发终态结案通知（停止推迟修订）",
+          "revision": 3,
+          "changed_at": "2026-06-30T00:00:00Z",
+          "field_diffs": [
+            {
+              "unit": "date",
+              "after": "2026-02-27",
+              "field": "primary_completion_date",
+              "label": "预计主完成日",
+              "before": "2026-10-01",
+              "summary": "预计主完成日 2026-10-01 → 2026-02-27"
+            },
+            {
+              "unit": "status",
+              "after": "WITHDRAWN",
+              "field": "status",
+              "label": "试验状态",
+              "before": "RECRUITING",
+              "summary": "试验状态 RECRUITING → WITHDRAWN"
+            },
+            {
+              "unit": "participants",
+              "after": 0,
+              "field": "enrollment",
+              "label": "终态记录入组人数",
+              "before": null,
+              "summary": "终态记录入组人数 未记录 → 0 人"
+            }
+          ],
+          "notice_kind": "terminal_closure",
+          "notice_card_id": "crd_01d7fd2218b24847"
+        }
+      ],
+      "detected_at": "2026-06-30T00:00:00Z",
+      "detector_id": "m2_cumulative_drift",
+      "field_diffs": [
+        {
+          "unit": "date",
+          "after": "2026-02-27",
+          "field": "primary_completion_date",
+          "label": "预计主完成日",
+          "before": "2026-10-01",
+          "summary": "预计主完成日 2026-10-01 → 2026-02-27"
+        },
+        {
+          "unit": "status",
+          "after": "WITHDRAWN",
+          "field": "status",
+          "label": "试验状态",
+          "before": "RECRUITING",
+          "summary": "试验状态 RECRUITING → WITHDRAWN"
+        },
+        {
+          "unit": "participants",
+          "after": 0,
+          "field": "enrollment",
+          "label": "终态记录入组人数",
+          "before": null,
+          "summary": "终态记录入组人数 未记录 → 0 人"
+        }
+      ],
+      "notice_kind": "terminal_closure",
+      "subject_ids": [
+        "NCT05357040"
+      ],
+      "rule_version": "m1_m2.cumulative_deviation.v1",
+      "schema_stage": "v1-preview",
+      "prior_summary": "NCT05357040（University of Chicago）：预计主完成日自 2024-02-01 累计推迟 973 天至 2026-10-01",
+      "result_nature": "fact",
+      "subject_names": [
+        "NCT05357040 | University of Chicago"
+      ],
+      "algorithm_kind": "M2",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [
+          "PHASE2"
+        ],
+        "sponsor": {
+          "name": "University of Chicago",
+          "object_id": "org:registry_name:university of chicago"
+        },
+        "conditions": [
+          {
+            "name": "Depressive Disorder, Major",
+            "object_id": "condition:mesh:D003865"
+          },
+          {
+            "name": "Depressive Disorder, Treatment-Resistant",
+            "object_id": "condition:mesh:D061218"
+          },
+          {
+            "name": "Depression",
+            "object_id": "condition:mesh:D003863"
+          }
+        ],
+        "brief_title": "Evaluation of the Antidepressant Effects of Nitrous Oxide in People With Major Depressive Disorder",
+        "subject_kind": "trial",
+        "interventions": [
+          {
+            "name": "Nitrous oxide gas for inhalation",
+            "object_id": "drug:name:nitrous oxide gas for inhalation"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "",
+          "status": "unreplayed",
+          "missing_reason": "未回放或未过门（status=unreplayed）：仅允许产出‘值得跟的提示’，严禁发预警"
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "未核验放行（dry_run_unverified: dry_run_no_biocheck_spend）"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "非图跳类算法，本项不适用",
+          "status": "not_applicable",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "coverage_status=ok, known_as_of=2025-06-30",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "当前仅单一信源（fabric_registry_history），尚无独立第二源佐证"
+        }
+      },
+      "guardrail_notice": "下游收到本 terminal_closure 通知后必须按 original_card_id=crd_0b07023b80574251 追更或撤回所有引用稿件并通知已读用户，严禁继续展示已作废旧数字。",
+      "methodology_note": "由事件状态机自动比对新旧版本实质指标并派发修订/结案通知。",
+      "original_card_id": "crd_0b07023b80574251",
+      "headline_template": "【终态结案通知】NCT05357040（University of Chicago）已于 2026-06 快照进入终态 WITHDRAWN（基线 2024-03 状态 RECRUITING，终态记录完成日 2026-02-27），不再按预计完成日推迟天数修订，转为终态结案通知。",
+      "new_evidence_refs": [
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT05357040",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT05357040",
+          "version_id": "NCT05357040@snap#2604",
+          "observed_at": "2024-03-01 06:53:48+00:00",
+          "snapshot_id": 2604,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2024-03; status=RECRUITING; primary_completion_date=2024-02-01; enrollment=172",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT05357040",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT05357040",
+          "version_id": "NCT05357040@snap#3819",
+          "observed_at": "2025-12-01 06:06:17+00:00",
+          "snapshot_id": 3819,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2025-12; status=RECRUITING; primary_completion_date=2026-10-01; enrollment=172",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT05357040",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT05357040",
+          "version_id": "NCT05357040@snap#4183",
+          "observed_at": "2026-06-01 05:12:51+00:00",
+          "snapshot_id": 4183,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2026-06; status=WITHDRAWN; primary_completion_date=2026-02-27; enrollment=0",
+          "support_level": "structured_field"
+        }
+      ],
+      "original_delivery_id": "del_0e5bf2b47c28413f"
+    },
+    {
+      "seq": 8,
+      "as_of": "2026-12-06",
+      "verify": {
+        "mode": "dry_run",
+        "reason": "dry_run_no_biocheck_spend",
+        "biocheck_status": "dry_run_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_417903c07c6a41b1",
+      "metrics": {
+        "raw": {
+          "steps": [
+            {
+              "new_date": "2025-03-31",
+              "old_date": "2024-12-31",
+              "to_month": "2025-03",
+              "from_month": "2024-03",
+              "is_precision_refinement": false,
+              "min_guaranteed_delay_days": 90
+            },
+            {
+              "new_date": "2025-06-30",
+              "old_date": "2025-03-31",
+              "to_month": "2025-06",
+              "from_month": "2025-03",
+              "is_precision_refinement": false,
+              "min_guaranteed_delay_days": 91
+            },
+            {
+              "new_date": "2025-09-30",
+              "old_date": "2025-06-30",
+              "to_month": "2025-09",
+              "from_month": "2025-06",
+              "is_precision_refinement": false,
+              "min_guaranteed_delay_days": 92
+            },
+            {
+              "new_date": "2025-12-31",
+              "old_date": "2025-09-30",
+              "to_month": "2025-12",
+              "from_month": "2025-09",
+              "is_precision_refinement": false,
+              "min_guaranteed_delay_days": 92
+            },
+            {
+              "new_date": "2026-03-31",
+              "old_date": "2025-12-31",
+              "to_month": "2026-03",
+              "from_month": "2025-12",
+              "is_precision_refinement": false,
+              "min_guaranteed_delay_days": 90
+            },
+            {
+              "new_date": "2026-03-31",
+              "old_date": "2026-03-31",
+              "to_month": "2026-06",
+              "from_month": "2026-03",
+              "is_precision_refinement": false,
+              "min_guaranteed_delay_days": 0
+            }
+          ],
+          "step_count": 6,
+          "cum_delay_days": 455,
+          "delay_triggered": true,
+          "exact_delay_days": 455,
+          "enrollment_triggered": false,
+          "caught_only_by_cumulative": true,
+          "cum_enrollment_drop_ratio": 0.1143,
+          "max_single_step_delay_days": 92
+        },
+        "items": [
+          {
+            "key": "primary_completion_date",
+            "unit": "date",
+            "label": "预计主完成日",
+            "value": "2026-03-31",
+            "new_value": "2026-03-31",
+            "old_value": "2024-12-31",
+            "baseline_label": null
+          },
+          {
+            "key": "cum_delay_days",
+            "unit": "days",
+            "label": "累计主完成日推迟天数",
+            "value": 455,
+            "new_value": 455,
+            "old_value": 0,
+            "baseline_label": null
+          },
+          {
+            "key": "enrollment",
+            "unit": "participants",
+            "label": "入组人数变化",
+            "value": 31,
+            "new_value": 31,
+            "old_value": 35,
+            "baseline_label": null
+          },
+          {
+            "key": "cum_enrollment_drop_pct",
+            "unit": "%",
+            "label": "累计入组降幅",
+            "value": 11.4,
+            "new_value": 11.4,
+            "old_value": null,
+            "baseline_label": null
+          }
+        ]
+      },
+      "priority": "high",
+      "revision": 1,
+      "card_type": "fact_card",
+      "citations": [
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT04195399",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT04195399",
+          "version_id": "NCT04195399@snap#2604",
+          "observed_at": "2024-03-01 06:53:48+00",
+          "snapshot_id": 2604,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2024-03; status=ACTIVE_NOT_RECRUITING; primary_completion_date=2024-12-31; enrollment=35",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT04195399",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT04195399",
+          "version_id": "NCT04195399@snap#3295",
+          "observed_at": "2025-03-01 06:08:33+00",
+          "snapshot_id": 3295,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2025-03; status=ACTIVE_NOT_RECRUITING; primary_completion_date=2025-03-31; enrollment=35",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT04195399",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT04195399",
+          "version_id": "NCT04195399@snap#3473",
+          "observed_at": "2025-06-03 15:29:37+00",
+          "snapshot_id": 3473,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2025-06; status=ACTIVE_NOT_RECRUITING; primary_completion_date=2025-06-30; enrollment=35",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT04195399",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT04195399",
+          "version_id": "NCT04195399@snap#3641",
+          "observed_at": "2025-09-01 05:14:07+00",
+          "snapshot_id": 3641,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2025-09; status=ACTIVE_NOT_RECRUITING; primary_completion_date=2025-09-30; enrollment=35",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT04195399",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT04195399",
+          "version_id": "NCT04195399@snap#3819",
+          "observed_at": "2025-12-01 06:06:17+00",
+          "snapshot_id": 3819,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2025-12; status=ACTIVE_NOT_RECRUITING; primary_completion_date=2025-12-31; enrollment=35",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT04195399",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT04195399",
+          "version_id": "NCT04195399@snap#3999",
+          "observed_at": "2026-03-01 06:15:31+00",
+          "snapshot_id": 3999,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2026-03; status=ACTIVE_NOT_RECRUITING; primary_completion_date=2026-03-31; enrollment=35",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT04195399",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT04195399",
+          "version_id": "NCT04195399@snap#4183",
+          "observed_at": "2026-06-01 05:12:51+00",
+          "snapshot_id": 4183,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2026-06; status=ACTIVE_NOT_RECRUITING; primary_completion_date=2026-03-31; enrollment=31",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "evt_4b2b1b57fc43af8a",
+      "event_time": "2026-06",
+      "alert_level": "worth_watching_hint",
+      "corrections": [],
+      "detected_at": "2026-12-06T12:00:00Z",
+      "detector_id": "m2_cumulative_drift",
+      "subject_ids": [
+        "NCT04195399"
+      ],
+      "rule_version": "m1_m2.cumulative_deviation.v1",
+      "schema_stage": "v1-preview",
+      "result_nature": "fact",
+      "subject_names": [
+        "NCT04195399 | Children's Oncology Group"
+      ],
+      "algorithm_kind": "M2",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [
+          "PHASE2"
+        ],
+        "sponsor": {
+          "name": "Children's Oncology Group",
+          "object_id": "org:registry_name:children s oncology group"
+        },
+        "conditions": [
+          {
+            "name": "Desmoid Tumors",
+            "object_id": "condition:mesh:D018222"
+          }
+        ],
+        "brief_title": "A Safety, Pharmacokinetic and Efficacy Study of a y-Secretase Inhibitor, Nirogacestat (PF-03084014), in Children and Adolescents With Progressive, Surgically Unresectable Desmoid Tumors",
+        "subject_kind": "trial",
+        "interventions": [
+          {
+            "name": "Nirogacestat Hydrobromide",
+            "object_id": "drug:name:nirogacestat hydrobromide"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "",
+          "status": "unreplayed",
+          "missing_reason": "未回放或未过门（status=unreplayed）：仅允许产出‘值得跟的提示’，严禁发预警"
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "未核验放行（dry_run_unverified: dry_run_no_biocheck_spend）"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "非图跳类算法，本项不适用",
+          "status": "not_applicable",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "coverage_status=ok, known_as_of=2026-12-06",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "当前仅单一信源（fabric_registry_history），尚无独立第二源佐证"
+        }
+      },
+      "guardrail_notice": "登记库预计完成日推迟不等于药物研发失败或临床终止，严禁据此直接断言试验失败。",
+      "methodology_note": "基于多期注册库历史快照按区间安全算法累计计算主完成日偏移或入组变化，终态自动切换结案路径。",
+      "headline_template": "NCT04195399（Children's Oncology Group）：预计主完成日自 2024-12-31 累计推迟 455 天至 2026-03-31；多步累加触发（单步最大推迟 92 天 < 180 天阈值）"
+    },
+    {
+      "seq": 9,
+      "as_of": "2026-12-06",
+      "verify": {
+        "mode": "dry_run",
+        "reason": "dry_run_no_biocheck_spend",
+        "biocheck_status": "dry_run_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_5f5cfd217b7a4f04",
+      "metrics": {
+        "raw": {
+          "steps": [
+            {
+              "new_date": "2024-06-28",
+              "old_date": "2024-02-28",
+              "to_month": "2024-06",
+              "from_month": "2024-03",
+              "is_precision_refinement": false,
+              "min_guaranteed_delay_days": 121
+            },
+            {
+              "new_date": "2024-10-31",
+              "old_date": "2024-06-28",
+              "to_month": "2024-09",
+              "from_month": "2024-06",
+              "is_precision_refinement": false,
+              "min_guaranteed_delay_days": 125
+            },
+            {
+              "new_date": "2024-12-31",
+              "old_date": "2024-10-31",
+              "to_month": "2024-12",
+              "from_month": "2024-09",
+              "is_precision_refinement": false,
+              "min_guaranteed_delay_days": 61
+            },
+            {
+              "new_date": "2025-03-31",
+              "old_date": "2024-12-31",
+              "to_month": "2025-03",
+              "from_month": "2024-12",
+              "is_precision_refinement": false,
+              "min_guaranteed_delay_days": 90
+            },
+            {
+              "new_date": "2025-05-21",
+              "old_date": "2025-03-31",
+              "to_month": "2025-06",
+              "from_month": "2025-03",
+              "is_precision_refinement": false,
+              "min_guaranteed_delay_days": 51
+            },
+            {
+              "new_date": "2025-05-26",
+              "old_date": "2025-05-21",
+              "to_month": "2025-09",
+              "from_month": "2025-06",
+              "is_precision_refinement": false,
+              "min_guaranteed_delay_days": 5
+            }
+          ],
+          "step_count": 6,
+          "cum_delay_days": 453,
+          "delay_triggered": true,
+          "exact_delay_days": 453,
+          "enrollment_triggered": true,
+          "caught_only_by_cumulative": true,
+          "cum_enrollment_drop_ratio": 0.6829,
+          "max_single_step_delay_days": 125
+        },
+        "items": [
+          {
+            "key": "primary_completion_date",
+            "unit": "date",
+            "label": "预计主完成日",
+            "value": "2025-05-26",
+            "new_value": "2025-05-26",
+            "old_value": "2024-02-28",
+            "baseline_label": null
+          },
+          {
+            "key": "cum_delay_days",
+            "unit": "days",
+            "label": "累计主完成日推迟天数",
+            "value": 453,
+            "new_value": 453,
+            "old_value": 0,
+            "baseline_label": null
+          },
+          {
+            "key": "enrollment",
+            "unit": "participants",
+            "label": "入组人数变化",
+            "value": 13,
+            "new_value": 13,
+            "old_value": 41,
+            "baseline_label": null
+          },
+          {
+            "key": "cum_enrollment_drop_pct",
+            "unit": "%",
+            "label": "累计入组降幅",
+            "value": 68.3,
+            "new_value": 68.3,
+            "old_value": null,
+            "baseline_label": null
+          }
+        ]
+      },
+      "priority": "high",
+      "revision": 1,
+      "card_type": "fact_card",
+      "citations": [
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT04798339",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT04798339",
+          "version_id": "NCT04798339@snap#2604",
+          "observed_at": "2024-03-01 06:53:48+00",
+          "snapshot_id": 2604,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2024-03; status=RECRUITING; primary_completion_date=2024-02-28; enrollment=41",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT04798339",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT04798339",
+          "version_id": "NCT04798339@snap#2788",
+          "observed_at": "2024-06-01 06:12:56+00",
+          "snapshot_id": 2788,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2024-06; status=RECRUITING; primary_completion_date=2024-06-28; enrollment=41",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT04798339",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT04798339",
+          "version_id": "NCT04798339@snap#2966",
+          "observed_at": "2024-09-01 04:55:36+00",
+          "snapshot_id": 2966,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2024-09; status=RECRUITING; primary_completion_date=2024-10-31; enrollment=41",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT04798339",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT04798339",
+          "version_id": "NCT04798339@snap#3127",
+          "observed_at": "2024-12-03 00:54:55+00",
+          "snapshot_id": 3127,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2024-12; status=RECRUITING; primary_completion_date=2024-12-31; enrollment=41",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT04798339",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT04798339",
+          "version_id": "NCT04798339@snap#3295",
+          "observed_at": "2025-03-01 06:08:33+00",
+          "snapshot_id": 3295,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2025-03; status=RECRUITING; primary_completion_date=2025-03-31; enrollment=41",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT04798339",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT04798339",
+          "version_id": "NCT04798339@snap#3473",
+          "observed_at": "2025-06-03 15:29:37+00",
+          "snapshot_id": 3473,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2025-06; status=ACTIVE_NOT_RECRUITING; primary_completion_date=2025-05-21; enrollment=13",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT04798339",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT04798339",
+          "version_id": "NCT04798339@snap#3641",
+          "observed_at": "2025-09-01 05:14:07+00",
+          "snapshot_id": 3641,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2025-09; status=ACTIVE_NOT_RECRUITING; primary_completion_date=2025-05-26; enrollment=13",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "evt_5a01d0b3677569ef",
+      "event_time": "2025-09",
+      "alert_level": "worth_watching_hint",
+      "corrections": [],
+      "detected_at": "2026-12-06T12:00:00Z",
+      "detector_id": "m2_cumulative_drift",
+      "subject_ids": [
+        "NCT04798339"
+      ],
+      "rule_version": "m1_m2.cumulative_deviation.v1",
+      "schema_stage": "v1-preview",
+      "result_nature": "fact",
+      "subject_names": [
+        "NCT04798339 | H. Lee Moffitt Cancer Center and Research Institute"
+      ],
+      "algorithm_kind": "M2",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [
+          "PHASE1",
+          "PHASE2"
+        ],
+        "sponsor": {
+          "name": "H. Lee Moffitt Cancer Center and Research Institute",
+          "object_id": "org:registry_name:h lee moffitt cancer center and research institute"
+        },
+        "conditions": [
+          {
+            "name": "Myelodysplastic Syndromes",
+            "object_id": "condition:mesh:D009190"
+          }
+        ],
+        "brief_title": "A Phase 1b/2 Study Evaluating the Safety and Efficacy of Canakinumab With Darbepoetin Alfa in Patients With Lower-Risk Myelodysplastic Syndromes (MDS) Who Have Failed Erythropoietin Stimulating Agents (ESA)",
+        "subject_kind": "trial",
+        "interventions": [
+          {
+            "name": "Canakinumab Injection",
+            "object_id": "drug:name:canakinumab"
+          },
+          {
+            "name": "Darbepoetin Alfa",
+            "object_id": "drug:name:darbepoetin alfa"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "",
+          "status": "unreplayed",
+          "missing_reason": "未回放或未过门（status=unreplayed）：仅允许产出‘值得跟的提示’，严禁发预警"
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "未核验放行（dry_run_unverified: dry_run_no_biocheck_spend）"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "非图跳类算法，本项不适用",
+          "status": "not_applicable",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "coverage_status=ok, known_as_of=2026-12-06",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "当前仅单一信源（fabric_registry_history），尚无独立第二源佐证"
+        }
+      },
+      "guardrail_notice": "登记库预计完成日推迟不等于药物研发失败或临床终止，严禁据此直接断言试验失败。",
+      "methodology_note": "基于多期注册库历史快照按区间安全算法累计计算主完成日偏移或入组变化，终态自动切换结案路径。",
+      "headline_template": "NCT04798339（H. Lee Moffitt Cancer Center and Research Institute）：预计主完成日自 2024-02-28 累计推迟 453 天至 2025-05-26；多步累加触发（单步最大推迟 125 天 < 180 天阈值）；目标入组累计缩招 68.3%（41→13）"
+    },
+    {
+      "seq": 10,
+      "as_of": "2026-12-06",
+      "claim": "【入组收口欠招线索】NCT03417388（Cedars-Sinai Medical Center）入组收口人数较计划少 44.0%（2024-03 RECRUITING 4422 人 -> 2026-06 ACTIVE_NOT_RECRUITING 2476 人）。",
+      "state": "open",
+      "verify": {
+        "mode": "dry_run",
+        "reason": "dry_run_no_biocheck_spend",
+        "biocheck_status": "dry_run_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_dbf2ee88ec5b48b3",
+      "metrics": {
+        "raw": {
+          "phase": "PHASE4",
+          "drop_pct": 44.0,
+          "priority": "medium",
+          "drop_ratio": 0.4401,
+          "falsifiers": [
+            "未来 180 天内试验转为 COMPLETED 并披露主要终点读出，或申办方公告正向中期分析结论，则本研判证伪。",
+            "后续注册库新版本快照将实际入组数修正回原计划的 70% 以上，或未在 180 天内出现 TERMINATED/WITHDRAWN，则本研判证伪。"
+          ],
+          "holdout_rr": 5.25,
+          "is_phase23": false,
+          "why_flagged": "试验由 RECRUITING（计划入组 4422 人）转入 ACTIVE_NOT_RECRUITING（收口入组 2476 人），实际入组较计划少 44.0%（>=30%）。历史上这类试验后续半年终止的有 7/63，其余为 8/378；样本小，未做回放。",
+          "alternatives": [
+            "试验可能因中期疗效已提前达标、样本量重估或适应性设计优化而主动收口入组，并非研发受阻。",
+            "ClinicalTrials.gov 中部分 ACTIVE_NOT_RECRUITING 快照的 enrollment_type 仍可能为 ESTIMATED（全库口径约 44.3%），需回查原件确认是否确为实际入组数。"
+          ],
+          "baseline_month": "2024-03",
+          "closeout_month": "2026-06",
+          "baseline_status": "RECRUITING",
+          "closeout_status": "ACTIVE_NOT_RECRUITING",
+          "review_due_date": "2027-06-04",
+          "evidence_strength": "moderate",
+          "alert_level_locked": "worth_watching_hint",
+          "baseline_enrollment": 4422,
+          "closeout_enrollment": 2476,
+          "holdout_cohort_label": "留出集 V3 全期别 (7/63 vs 8/378)"
+        },
+        "items": [
+          {
+            "key": "enrollment",
+            "unit": "participants",
+            "label": "入组人数（计划→收口）",
+            "value": 2476,
+            "new_value": 2476,
+            "old_value": 4422,
+            "baseline_label": "RECRUITING->ACTIVE_NOT_RECRUITING"
+          },
+          {
+            "key": "enrollment_under_accrual_pct",
+            "unit": "%",
+            "label": "实际较计划欠招比例",
+            "value": 44.0,
+            "new_value": 44.0,
+            "old_value": null,
+            "baseline_label": null
+          }
+        ]
+      },
+      "priority": "medium",
+      "revision": 1,
+      "card_type": "judgment_card",
+      "citations": [
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT03417388",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT03417388",
+          "version_id": "NCT03417388@2024-03#2604",
+          "observed_at": "2024-03-01 06:53:48+00:00",
+          "snapshot_id": 2604,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2024-03; status=RECRUITING; enr=4422; phase=PHASE4",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT03417388",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT03417388",
+          "version_id": "NCT03417388@2026-06#4183",
+          "observed_at": "2026-06-01 05:12:51+00:00",
+          "snapshot_id": 4183,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2026-06; status=ACTIVE_NOT_RECRUITING; enr=2476; phase=PHASE4",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "evt_6e7deab3eb31e154",
+      "event_time": "2026-06",
+      "falsifiers": [
+        "未来 180 天内试验转为 COMPLETED 并披露主要终点读出，或申办方公告正向中期分析结论，则本研判证伪。",
+        "后续注册库新版本快照将实际入组数修正回原计划的 70% 以上，或未在 180 天内出现 TERMINATED/WITHDRAWN，则本研判证伪。"
+      ],
+      "alert_level": "worth_watching_hint",
+      "corrections": [],
+      "detected_at": "2026-12-06T12:00:00Z",
+      "detector_id": "pizza_under_accrual",
+      "subject_ids": [
+        "NCT03417388"
+      ],
+      "why_flagged": "试验由 RECRUITING（计划入组 4422 人）转入 ACTIVE_NOT_RECRUITING（收口入组 2476 人），实际入组较计划少 44.0%（>=30%）。历史上这类试验后续半年终止的有 7/63，其余为 8/378；样本小，未做回放。",
+      "alternatives": [
+        "试验可能因中期疗效已提前达标、样本量重估或适应性设计优化而主动收口入组，并非研发受阻。",
+        "ClinicalTrials.gov 中部分 ACTIVE_NOT_RECRUITING 快照的 enrollment_type 仍可能为 ESTIMATED（全库口径约 44.3%），需回查原件确认是否确为实际入组数。"
+      ],
+      "rule_version": "pizza.under_accrued_closeout.v3",
+      "schema_stage": "v1-preview",
+      "replay_status": "unreplayed",
+      "result_nature": "lead",
+      "state_history": [
+        {
+          "at": "2026-12-06T12:00:00Z",
+          "state": "open",
+          "action": "opened",
+          "reason": "试验由 RECRUITING（计划入组 4422 人）转入 ACTIVE_NOT_RECRUITING（收口入组 2476 人），实际入组较计划少 44.0%（>=30%）。历史上这类试验后续半年终止的有 7/63，其余为 8/378；样本小，未做回放。",
+          "revision": 1
+        }
+      ],
+      "subject_names": [
+        "NCT03417388 | Cedars-Sinai Medical Center"
+      ],
+      "algorithm_kind": "PIZZA_H1",
+      "schema_version": "bioradar.upstream_card.v1",
+      "review_due_date": "2027-06-04",
+      "subject_context": {
+        "phase": [
+          "PHASE4"
+        ],
+        "sponsor": {
+          "name": "Cedars-Sinai Medical Center",
+          "object_id": "org:registry_name:cedars sinai medical center"
+        },
+        "conditions": [
+          {
+            "name": "Coronary Artery Disease",
+            "object_id": "condition:mesh:D003324"
+          },
+          {
+            "name": "Ischemia",
+            "object_id": "condition:mesh:D007511"
+          }
+        ],
+        "brief_title": "Women's IschemiA TRial to Reduce Events In Non-ObstRuctive CAD",
+        "subject_kind": "trial",
+        "interventions": [
+          {
+            "name": "ACE-I or ARB",
+            "object_id": "drug:name:ace i or arb"
+          },
+          {
+            "name": "Aspirin 81 enteric coated tablet daily",
+            "object_id": "drug:name:aspirin 81 enteric coated tablet daily"
+          },
+          {
+            "name": "High dose potent statin",
+            "object_id": "drug:name:high dose potent statin"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "",
+          "status": "unreplayed",
+          "missing_reason": "未回放或未过门（status=unreplayed）：仅允许产出‘值得跟的提示’，严禁发预警"
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "未核验放行（dry_run_unverified: dry_run_no_biocheck_spend）"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "非图跳类算法，本项不适用",
+          "status": "not_applicable",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "coverage_status=ok, known_as_of=2026-12-06T12:00:00Z",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "当前仅单一信源（fabric_registry_history），尚无独立第二源佐证"
+        }
+      },
+      "guardrail_notice": "本卡仅为入组收口欠招跟进线索（worth_watching_hint），严禁作为预警推送，亦严禁据此直接推断试验必然终止或失败。",
+      "methodology_note": "采用 V3 固定首尾口径（基线 RECRUITING/NYR 且计划入组>=20 转入 ACTIVE_NOT_RECRUITING 且欠招>=30%）；不混入计划数对计划数变动。",
+      "evidence_strength": "moderate",
+      "headline_template": "【入组收口欠招线索】NCT03417388（Cedars-Sinai Medical Center）入组收口人数较计划少 44.0%（2024-03 RECRUITING 4422 人 -> 2026-06 ACTIVE_NOT_RECRUITING 2476 人）。"
+    },
+    {
+      "seq": 11,
+      "as_of": "2026-12-06",
+      "claim": "【入组收口欠招线索】NCT03428802（Rutgers, The State University of New Jersey）入组收口人数较计划少 47.5%（2024-03 RECRUITING 40 人 -> 2026-06 ACTIVE_NOT_RECRUITING 21 人）。",
+      "state": "open",
+      "verify": {
+        "mode": "dry_run",
+        "reason": "dry_run_no_biocheck_spend",
+        "biocheck_status": "dry_run_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_1334e35c9eb14f30",
+      "metrics": {
+        "raw": {
+          "phase": "PHASE2",
+          "drop_pct": 47.5,
+          "priority": "high",
+          "drop_ratio": 0.475,
+          "falsifiers": [
+            "未来 180 天内试验转为 COMPLETED 并披露主要终点读出，或申办方公告正向中期分析结论，则本研判证伪。",
+            "后续注册库新版本快照将实际入组数修正回原计划的 70% 以上，或未在 180 天内出现 TERMINATED/WITHDRAWN，则本研判证伪。"
+          ],
+          "holdout_rr": 7.06,
+          "is_phase23": true,
+          "why_flagged": "试验由 RECRUITING（计划入组 40 人）转入 ACTIVE_NOT_RECRUITING（收口入组 21 人），实际入组较计划少 47.5%（>=30%）。历史上 Phase 2/3 这类试验后续半年终止的有 4/18，其余为 4/127（全期别为 7/63 对 8/378）；样本小，未做回放。",
+          "alternatives": [
+            "试验可能因中期疗效已提前达标、样本量重估或适应性设计优化而主动收口入组，并非研发受阻。",
+            "ClinicalTrials.gov 中部分 ACTIVE_NOT_RECRUITING 快照的 enrollment_type 仍可能为 ESTIMATED（全库口径约 44.3%），需回查原件确认是否确为实际入组数。"
+          ],
+          "baseline_month": "2024-03",
+          "closeout_month": "2026-06",
+          "baseline_status": "RECRUITING",
+          "closeout_status": "ACTIVE_NOT_RECRUITING",
+          "review_due_date": "2027-06-04",
+          "evidence_strength": "moderate",
+          "alert_level_locked": "worth_watching_hint",
+          "baseline_enrollment": 40,
+          "closeout_enrollment": 21,
+          "holdout_cohort_label": "留出集 V3 Phase2/3 (4/18 vs 4/127)"
+        },
+        "items": [
+          {
+            "key": "enrollment",
+            "unit": "participants",
+            "label": "入组人数（计划→收口）",
+            "value": 21,
+            "new_value": 21,
+            "old_value": 40,
+            "baseline_label": "RECRUITING->ACTIVE_NOT_RECRUITING"
+          },
+          {
+            "key": "enrollment_under_accrual_pct",
+            "unit": "%",
+            "label": "实际较计划欠招比例",
+            "value": 47.5,
+            "new_value": 47.5,
+            "old_value": null,
+            "baseline_label": null
+          }
+        ]
+      },
+      "priority": "high",
+      "revision": 1,
+      "card_type": "judgment_card",
+      "citations": [
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT03428802",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT03428802",
+          "version_id": "NCT03428802@2024-03#2604",
+          "observed_at": "2024-03-01 06:53:48+00:00",
+          "snapshot_id": 2604,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2024-03; status=RECRUITING; enr=40; phase=PHASE2",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT03428802",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT03428802",
+          "version_id": "NCT03428802@2026-06#4183",
+          "observed_at": "2026-06-01 05:12:51+00:00",
+          "snapshot_id": 4183,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2026-06; status=ACTIVE_NOT_RECRUITING; enr=21; phase=PHASE2",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "evt_5ca22ffab71b2f09",
+      "event_time": "2026-06",
+      "falsifiers": [
+        "未来 180 天内试验转为 COMPLETED 并披露主要终点读出，或申办方公告正向中期分析结论，则本研判证伪。",
+        "后续注册库新版本快照将实际入组数修正回原计划的 70% 以上，或未在 180 天内出现 TERMINATED/WITHDRAWN，则本研判证伪。"
+      ],
+      "alert_level": "worth_watching_hint",
+      "corrections": [],
+      "detected_at": "2026-12-06T12:00:00Z",
+      "detector_id": "pizza_under_accrual",
+      "subject_ids": [
+        "NCT03428802"
+      ],
+      "why_flagged": "试验由 RECRUITING（计划入组 40 人）转入 ACTIVE_NOT_RECRUITING（收口入组 21 人），实际入组较计划少 47.5%（>=30%）。历史上 Phase 2/3 这类试验后续半年终止的有 4/18，其余为 4/127（全期别为 7/63 对 8/378）；样本小，未做回放。",
+      "alternatives": [
+        "试验可能因中期疗效已提前达标、样本量重估或适应性设计优化而主动收口入组，并非研发受阻。",
+        "ClinicalTrials.gov 中部分 ACTIVE_NOT_RECRUITING 快照的 enrollment_type 仍可能为 ESTIMATED（全库口径约 44.3%），需回查原件确认是否确为实际入组数。"
+      ],
+      "rule_version": "pizza.under_accrued_closeout.v3",
+      "schema_stage": "v1-preview",
+      "replay_status": "unreplayed",
+      "result_nature": "lead",
+      "state_history": [
+        {
+          "at": "2026-12-06T12:00:00Z",
+          "state": "open",
+          "action": "opened",
+          "reason": "试验由 RECRUITING（计划入组 40 人）转入 ACTIVE_NOT_RECRUITING（收口入组 21 人），实际入组较计划少 47.5%（>=30%）。历史上 Phase 2/3 这类试验后续半年终止的有 4/18，其余为 4/127（全期别为 7/63 对 8/378）；样本小，未做回放。",
+          "revision": 1
+        }
+      ],
+      "subject_names": [
+        "NCT03428802 | Rutgers, The State University of New Jersey"
+      ],
+      "algorithm_kind": "PIZZA_H1",
+      "schema_version": "bioradar.upstream_card.v1",
+      "review_due_date": "2027-06-04",
+      "subject_context": {
+        "phase": [
+          "PHASE2"
+        ],
+        "sponsor": {
+          "name": "Rutgers, The State University of New Jersey",
+          "object_id": "org:registry_name:rutgers the state university of new jersey"
+        },
+        "conditions": [
+          {
+            "name": "Neoplasm Metastasis",
+            "object_id": "condition:mesh:D009362"
+          },
+          {
+            "name": "Ovarian Neoplasms",
+            "object_id": "condition:mesh:D010051"
+          },
+          {
+            "name": "Breast Neoplasms",
+            "object_id": "condition:mesh:D001943"
+          }
+        ],
+        "brief_title": "A Basket Trial of Pembrolizumab in Patients With Advanced Solid Tumors and Genomic Instability",
+        "subject_kind": "trial",
+        "interventions": [
+          {
+            "name": "Pembrolizumab",
+            "object_id": "drug:name:pembrolizumab"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "",
+          "status": "unreplayed",
+          "missing_reason": "未回放或未过门（status=unreplayed）：仅允许产出‘值得跟的提示’，严禁发预警"
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "未核验放行（dry_run_unverified: dry_run_no_biocheck_spend）"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "非图跳类算法，本项不适用",
+          "status": "not_applicable",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "coverage_status=ok, known_as_of=2026-12-06T12:00:00Z",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "当前仅单一信源（fabric_registry_history），尚无独立第二源佐证"
+        }
+      },
+      "guardrail_notice": "本卡仅为入组收口欠招跟进线索（worth_watching_hint），严禁作为预警推送，亦严禁据此直接推断试验必然终止或失败。",
+      "methodology_note": "采用 V3 固定首尾口径（基线 RECRUITING/NYR 且计划入组>=20 转入 ACTIVE_NOT_RECRUITING 且欠招>=30%）；不混入计划数对计划数变动。",
+      "evidence_strength": "moderate",
+      "headline_template": "【入组收口欠招线索】NCT03428802（Rutgers, The State University of New Jersey）入组收口人数较计划少 47.5%（2024-03 RECRUITING 40 人 -> 2026-06 ACTIVE_NOT_RECRUITING 21 人）。"
+    },
+    {
+      "seq": 12,
+      "as_of": "2026-12-06",
+      "claim": "【入组收口欠招线索】NCT04062526（University of Pennsylvania）入组收口人数较计划少 63.3%（2024-03 RECRUITING 30 人 -> 2026-06 ACTIVE_NOT_RECRUITING 11 人）。",
+      "state": "open",
+      "verify": {
+        "mode": "dry_run",
+        "reason": "dry_run_no_biocheck_spend",
+        "biocheck_status": "dry_run_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_35a2b7d2b060483c",
+      "metrics": {
+        "raw": {
+          "phase": "EARLY_PHASE1",
+          "drop_pct": 63.3,
+          "priority": "medium",
+          "drop_ratio": 0.6333,
+          "falsifiers": [
+            "未来 180 天内试验转为 COMPLETED 并披露主要终点读出，或申办方公告正向中期分析结论，则本研判证伪。",
+            "后续注册库新版本快照将实际入组数修正回原计划的 70% 以上，或未在 180 天内出现 TERMINATED/WITHDRAWN，则本研判证伪。"
+          ],
+          "holdout_rr": 5.25,
+          "is_phase23": false,
+          "why_flagged": "试验由 RECRUITING（计划入组 30 人）转入 ACTIVE_NOT_RECRUITING（收口入组 11 人），实际入组较计划少 63.3%（>=30%）。历史上这类试验后续半年终止的有 7/63，其余为 8/378；样本小，未做回放。",
+          "alternatives": [
+            "试验可能因中期疗效已提前达标、样本量重估或适应性设计优化而主动收口入组，并非研发受阻。",
+            "ClinicalTrials.gov 中部分 ACTIVE_NOT_RECRUITING 快照的 enrollment_type 仍可能为 ESTIMATED（全库口径约 44.3%），需回查原件确认是否确为实际入组数。"
+          ],
+          "baseline_month": "2024-03",
+          "closeout_month": "2026-06",
+          "baseline_status": "RECRUITING",
+          "closeout_status": "ACTIVE_NOT_RECRUITING",
+          "review_due_date": "2027-06-04",
+          "evidence_strength": "moderate",
+          "alert_level_locked": "worth_watching_hint",
+          "baseline_enrollment": 30,
+          "closeout_enrollment": 11,
+          "holdout_cohort_label": "留出集 V3 全期别 (7/63 vs 8/378)"
+        },
+        "items": [
+          {
+            "key": "enrollment",
+            "unit": "participants",
+            "label": "入组人数（计划→收口）",
+            "value": 11,
+            "new_value": 11,
+            "old_value": 30,
+            "baseline_label": "RECRUITING->ACTIVE_NOT_RECRUITING"
+          },
+          {
+            "key": "enrollment_under_accrual_pct",
+            "unit": "%",
+            "label": "实际较计划欠招比例",
+            "value": 63.3,
+            "new_value": 63.3,
+            "old_value": null,
+            "baseline_label": null
+          }
+        ]
+      },
+      "priority": "medium",
+      "revision": 1,
+      "card_type": "judgment_card",
+      "citations": [
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT04062526",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT04062526",
+          "version_id": "NCT04062526@2024-03#2604",
+          "observed_at": "2024-03-01 06:53:48+00:00",
+          "snapshot_id": 2604,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2024-03; status=RECRUITING; enr=30; phase=EARLY_PHASE1",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "ClinicalTrials.gov 历史归档快照",
+          "record_id": "NCT04062526",
+          "source_id": "fabric_registry_history",
+          "source_url": "https://clinicaltrials.gov/study/NCT04062526",
+          "version_id": "NCT04062526@2026-06#4183",
+          "observed_at": "2026-06-01 05:12:51+00:00",
+          "snapshot_id": 4183,
+          "source_tier": "官方登记",
+          "media_sha256": [],
+          "support_note": "archive=2026-06; status=ACTIVE_NOT_RECRUITING; enr=11; phase=EARLY_PHASE1",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "evt_b043e256b1bc1321",
+      "event_time": "2026-06",
+      "falsifiers": [
+        "未来 180 天内试验转为 COMPLETED 并披露主要终点读出，或申办方公告正向中期分析结论，则本研判证伪。",
+        "后续注册库新版本快照将实际入组数修正回原计划的 70% 以上，或未在 180 天内出现 TERMINATED/WITHDRAWN，则本研判证伪。"
+      ],
+      "alert_level": "worth_watching_hint",
+      "corrections": [],
+      "detected_at": "2026-12-06T12:00:00Z",
+      "detector_id": "pizza_under_accrual",
+      "subject_ids": [
+        "NCT04062526"
+      ],
+      "why_flagged": "试验由 RECRUITING（计划入组 30 人）转入 ACTIVE_NOT_RECRUITING（收口入组 11 人），实际入组较计划少 63.3%（>=30%）。历史上这类试验后续半年终止的有 7/63，其余为 8/378；样本小，未做回放。",
+      "alternatives": [
+        "试验可能因中期疗效已提前达标、样本量重估或适应性设计优化而主动收口入组，并非研发受阻。",
+        "ClinicalTrials.gov 中部分 ACTIVE_NOT_RECRUITING 快照的 enrollment_type 仍可能为 ESTIMATED（全库口径约 44.3%），需回查原件确认是否确为实际入组数。"
+      ],
+      "rule_version": "pizza.under_accrued_closeout.v3",
+      "schema_stage": "v1-preview",
+      "replay_status": "unreplayed",
+      "result_nature": "lead",
+      "state_history": [
+        {
+          "at": "2026-12-06T12:00:00Z",
+          "state": "open",
+          "action": "opened",
+          "reason": "试验由 RECRUITING（计划入组 30 人）转入 ACTIVE_NOT_RECRUITING（收口入组 11 人），实际入组较计划少 63.3%（>=30%）。历史上这类试验后续半年终止的有 7/63，其余为 8/378；样本小，未做回放。",
+          "revision": 1
+        }
+      ],
+      "subject_names": [
+        "NCT04062526 | University of Pennsylvania"
+      ],
+      "algorithm_kind": "PIZZA_H1",
+      "schema_version": "bioradar.upstream_card.v1",
+      "review_due_date": "2027-06-04",
+      "subject_context": {
+        "phase": [
+          "EARLY_PHASE1"
+        ],
+        "sponsor": {
+          "name": "University of Pennsylvania",
+          "object_id": "org:registry_name:university of pennsylvania"
+        },
+        "conditions": [
+          {
+            "name": "Parkinson Disease",
+            "object_id": "condition:mesh:D010300"
+          }
+        ],
+        "brief_title": "Evaluation of in Vivo Neuroinflammation in Parkinson's Disease Using 18F-NOS Positron Emission Tomography (PET/CT)",
+        "subject_kind": "trial",
+        "interventions": [
+          {
+            "name": "[18F]NOS",
+            "object_id": "drug:name:18f nos"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "",
+          "status": "unreplayed",
+          "missing_reason": "未回放或未过门（status=unreplayed）：仅允许产出‘值得跟的提示’，严禁发预警"
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "未核验放行（dry_run_unverified: dry_run_no_biocheck_spend）"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "非图跳类算法，本项不适用",
+          "status": "not_applicable",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "coverage_status=ok, known_as_of=2026-12-06T12:00:00Z",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "当前仅单一信源（fabric_registry_history），尚无独立第二源佐证"
+        }
+      },
+      "guardrail_notice": "本卡仅为入组收口欠招跟进线索（worth_watching_hint），严禁作为预警推送，亦严禁据此直接推断试验必然终止或失败。",
+      "methodology_note": "采用 V3 固定首尾口径（基线 RECRUITING/NYR 且计划入组>=20 转入 ACTIVE_NOT_RECRUITING 且欠招>=30%）；不混入计划数对计划数变动。",
+      "evidence_strength": "moderate",
+      "headline_template": "【入组收口欠招线索】NCT04062526（University of Pennsylvania）入组收口人数较计划少 63.3%（2024-03 RECRUITING 30 人 -> 2026-06 ACTIVE_NOT_RECRUITING 11 人）。"
+    },
+    {
+      "seq": 13,
+      "as_of": "2026-12-06",
+      "claim": "单维完整季度升温线索（disease=obesity，2026-Q3）：当季实数 136（较上一季 2026-Q2 的 82 为 1.66x；较 2020-Q1..2026-Q2 长期完整季 EB 均值 36.60 为 3.41x，CUSUM=10.75）。 已去重聚簇共现病名：overweight(94，重合97%)。",
+      "state": "open",
+      "verify": {
+        "mode": "dry_run",
+        "reason": "dry_run_no_biocheck_spend",
+        "biocheck_status": "dry_run_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_dfaffda39a5b4e29",
+      "metrics": {
+        "raw": {
+          "eb_rate": 124.9603,
+          "eb_ratio": 3.4139,
+          "cusum_neg": 0.0,
+          "cusum_pos": 10.7522,
+          "direction": "surge",
+          "qoq_ratio": 1.6585,
+          "qoq_eb_ratio": 1.647,
+          "observed_count": 136,
+          "long_term_mean_raw": 38.8077,
+          "prev_quarter_count": 82,
+          "prev_quarter_label": "2026-Q2",
+          "long_term_baseline_label": "2020-Q1..2026-Q2",
+          "excluded_partial_quarters": [],
+          "latest_quarter_trial_count": 136,
+          "clustered_overlapping_terms": [
+            {
+              "term": "overweight",
+              "subject_id": "disease:overweight",
+              "overlap_ratio": 0.9787,
+              "shared_trials": 92,
+              "observed_count": 94
+            }
+          ]
+        },
+        "items": [
+          {
+            "key": "observed_count",
+            "unit": "trials",
+            "label": "当季完整试验计数",
+            "value": 136,
+            "new_value": 136,
+            "old_value": 82,
+            "baseline_label": "2026-Q2"
+          },
+          {
+            "key": "qoq_ratio",
+            "unit": "x",
+            "label": "相对上一季环比倍数",
+            "value": 1.6585,
+            "new_value": 1.6585,
+            "old_value": 1.0,
+            "baseline_label": "2026-Q2"
+          },
+          {
+            "key": "long_term_eb_ratio",
+            "unit": "x",
+            "label": "相对长期完整季均值EB比值",
+            "value": 3.4139,
+            "new_value": 3.4139,
+            "old_value": 1.0,
+            "baseline_label": "2020-Q1..2026-Q2"
+          }
+        ]
+      },
+      "priority": "medium",
+      "revision": 1,
+      "card_type": "judgment_card",
+      "citations": [
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07678151",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07678151",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07682337",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07682337",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07684144",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07684144",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07684235",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07684235",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07685808",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07685808",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07687667",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07687667",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07690826",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07690826",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07693231",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07693231",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07693608",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07693608",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07693868",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07693868",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        }
+      ],
+      "event_key": "evt_a222495898376f32",
+      "event_time": "2026-Q3",
+      "falsifiers": [
+        "若下两个完整季度试验登记数回落至长期均值 ±1 倍标准差内，则本趋势研判证伪。"
+      ],
+      "alert_level": "worth_watching_hint",
+      "corrections": [],
+      "detected_at": "2026-12-06T12:00:00Z",
+      "detector_id": "m5_quarterly_trend",
+      "subject_ids": [
+        "disease:obesity"
+      ],
+      "why_flagged": "触发检测器 m5_quarterly_trend（M5）阈值条件，建议持续跟踪并按证伪条件复核。",
+      "alternatives": [
+        "可能由同期大型跨国药企集中登记多中心试验、或单一热门赛道批量补录驱动，并非广泛趋势。"
+      ],
+      "rule_version": "m5.single_dim_quarterly_eb_cusum.v2",
+      "schema_stage": "v1-preview",
+      "replay_status": "unreplayed",
+      "result_nature": "lead",
+      "state_history": [
+        {
+          "at": "2026-12-06T12:00:00Z",
+          "state": "open",
+          "action": "opened",
+          "reason": "触发检测器 m5_quarterly_trend（M5）阈值条件，建议持续跟踪并按证伪条件复核。",
+          "revision": 1
+        }
+      ],
+      "subject_names": [
+        "obesity"
+      ],
+      "algorithm_kind": "M5",
+      "schema_version": "bioradar.upstream_card.v1",
+      "review_due_date": "2027-03-06",
+      "subject_context": {
+        "phase": [],
+        "sponsor": null,
+        "conditions": [
+          {
+            "name": "obesity",
+            "object_id": "disease:obesity"
+          }
+        ],
+        "brief_title": "obesity",
+        "subject_kind": "disease",
+        "interventions": []
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "",
+          "status": "unreplayed",
+          "missing_reason": "未回放或未过门（status=unreplayed）：仅允许产出‘值得跟的提示’，严禁发预警"
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "未核验放行（dry_run_unverified: dry_run_no_biocheck_spend）"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "非图跳类算法，本项不适用",
+          "status": "not_applicable",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "coverage_status=ok, known_as_of=2026-12-06T12:00:00Z",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "当前仅单一信源（atlas），尚无独立第二源佐证"
+        }
+      },
+      "guardrail_notice": "单维季度计数升温/回落属趋势线索，严禁据此对适应症或靶点优劣排位，亦不得将共现病名重复计为独立信号。",
+      "methodology_note": "严格限定单一维度完整季度比对（剔除未完结残缺季度与非病种占位词），经 EB 收缩、>=3 小计数门及共享试验重叠度聚簇去重。",
+      "evidence_strength": "preliminary",
+      "headline_template": "单维完整季度升温线索（disease=obesity，2026-Q3）：当季实数 136（较上一季 2026-Q2 的 82 为 1.66x；较 2020-Q1..2026-Q2 长期完整季 EB 均值 36.60 为 3.41x，CUSUM=10.75）。 已去重聚簇共现病名：overweight(94，重合97%)。"
+    },
+    {
+      "seq": 14,
+      "as_of": "2026-12-06",
+      "claim": "单维完整季度升温线索（disease=pain, postoperative，2026-Q3）：当季实数 76（较上一季 2026-Q2 的 77 为 0.99x；较 2020-Q1..2026-Q2 长期完整季 EB 均值 39.86 为 1.77x，CUSUM=6.58）。",
+      "state": "open",
+      "verify": {
+        "mode": "dry_run",
+        "reason": "dry_run_no_biocheck_spend",
+        "biocheck_status": "dry_run_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_ef55b379e4f44d42",
+      "metrics": {
+        "raw": {
+          "eb_rate": 70.4148,
+          "eb_ratio": 1.7668,
+          "cusum_neg": 0.0,
+          "cusum_pos": 6.5785,
+          "direction": "surge",
+          "qoq_ratio": 0.987,
+          "qoq_eb_ratio": 0.9873,
+          "observed_count": 76,
+          "long_term_mean_raw": 42.3846,
+          "prev_quarter_count": 77,
+          "prev_quarter_label": "2026-Q2",
+          "long_term_baseline_label": "2020-Q1..2026-Q2",
+          "excluded_partial_quarters": [],
+          "latest_quarter_trial_count": 76,
+          "clustered_overlapping_terms": []
+        },
+        "items": [
+          {
+            "key": "observed_count",
+            "unit": "trials",
+            "label": "当季完整试验计数",
+            "value": 76,
+            "new_value": 76,
+            "old_value": 77,
+            "baseline_label": "2026-Q2"
+          },
+          {
+            "key": "qoq_ratio",
+            "unit": "x",
+            "label": "相对上一季环比倍数",
+            "value": 0.987,
+            "new_value": 0.987,
+            "old_value": 1.0,
+            "baseline_label": "2026-Q2"
+          },
+          {
+            "key": "long_term_eb_ratio",
+            "unit": "x",
+            "label": "相对长期完整季均值EB比值",
+            "value": 1.7668,
+            "new_value": 1.7668,
+            "old_value": 1.0,
+            "baseline_label": "2020-Q1..2026-Q2"
+          }
+        ]
+      },
+      "priority": "medium",
+      "revision": 1,
+      "card_type": "judgment_card",
+      "citations": [
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07678385",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07678385",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07683520",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07683520",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07688031",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07688031",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07689162",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07689162",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07694661",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07694661",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07695935",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07695935",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07699601",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07699601",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07699744",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07699744",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07704970",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07704970",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07706348",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07706348",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        }
+      ],
+      "event_key": "evt_6f985cfcb7adbfbf",
+      "event_time": "2026-Q3",
+      "falsifiers": [
+        "若下两个完整季度试验登记数回落至长期均值 ±1 倍标准差内，则本趋势研判证伪。"
+      ],
+      "alert_level": "worth_watching_hint",
+      "corrections": [],
+      "detected_at": "2026-12-06T12:00:00Z",
+      "detector_id": "m5_quarterly_trend",
+      "subject_ids": [
+        "disease:pain, postoperative"
+      ],
+      "why_flagged": "触发检测器 m5_quarterly_trend（M5）阈值条件，建议持续跟踪并按证伪条件复核。",
+      "alternatives": [
+        "可能由同期大型跨国药企集中登记多中心试验、或单一热门赛道批量补录驱动，并非广泛趋势。"
+      ],
+      "rule_version": "m5.single_dim_quarterly_eb_cusum.v2",
+      "schema_stage": "v1-preview",
+      "replay_status": "unreplayed",
+      "result_nature": "lead",
+      "state_history": [
+        {
+          "at": "2026-12-06T12:00:00Z",
+          "state": "open",
+          "action": "opened",
+          "reason": "触发检测器 m5_quarterly_trend（M5）阈值条件，建议持续跟踪并按证伪条件复核。",
+          "revision": 1
+        }
+      ],
+      "subject_names": [
+        "pain, postoperative"
+      ],
+      "algorithm_kind": "M5",
+      "schema_version": "bioradar.upstream_card.v1",
+      "review_due_date": "2027-03-06",
+      "subject_context": {
+        "phase": [],
+        "sponsor": null,
+        "conditions": [
+          {
+            "name": "pain, postoperative",
+            "object_id": "disease:pain, postoperative"
+          }
+        ],
+        "brief_title": "pain, postoperative",
+        "subject_kind": "disease",
+        "interventions": []
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "",
+          "status": "unreplayed",
+          "missing_reason": "未回放或未过门（status=unreplayed）：仅允许产出‘值得跟的提示’，严禁发预警"
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "未核验放行（dry_run_unverified: dry_run_no_biocheck_spend）"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "非图跳类算法，本项不适用",
+          "status": "not_applicable",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "coverage_status=ok, known_as_of=2026-12-06T12:00:00Z",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "当前仅单一信源（atlas），尚无独立第二源佐证"
+        }
+      },
+      "guardrail_notice": "单维季度计数升温/回落属趋势线索，严禁据此对适应症或靶点优劣排位，亦不得将共现病名重复计为独立信号。",
+      "methodology_note": "严格限定单一维度完整季度比对（剔除未完结残缺季度与非病种占位词），经 EB 收缩、>=3 小计数门及共享试验重叠度聚簇去重。",
+      "evidence_strength": "preliminary",
+      "headline_template": "单维完整季度升温线索（disease=pain, postoperative，2026-Q3）：当季实数 76（较上一季 2026-Q2 的 77 为 0.99x；较 2020-Q1..2026-Q2 长期完整季 EB 均值 39.86 为 1.77x，CUSUM=6.58）。"
+    },
+    {
+      "seq": 15,
+      "as_of": "2026-12-06",
+      "claim": "单维完整季度升温线索（disease=renal insufficiency, chronic，2026-Q3）：当季实数 27（较上一季 2026-Q2 的 22 为 1.23x；较 2020-Q1..2026-Q2 长期完整季 EB 均值 14.79 为 1.75x，CUSUM=3.76）。",
+      "state": "open",
+      "verify": {
+        "mode": "dry_run",
+        "reason": "dry_run_no_biocheck_spend",
+        "biocheck_status": "dry_run_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_c30b2c2af2374b01",
+      "metrics": {
+        "raw": {
+          "eb_rate": 25.8694,
+          "eb_ratio": 1.7497,
+          "cusum_neg": 0.0,
+          "cusum_pos": 3.7559,
+          "direction": "surge",
+          "qoq_ratio": 1.2273,
+          "qoq_eb_ratio": 1.2132,
+          "observed_count": 27,
+          "long_term_mean_raw": 14.8077,
+          "prev_quarter_count": 22,
+          "prev_quarter_label": "2026-Q2",
+          "long_term_baseline_label": "2020-Q1..2026-Q2",
+          "excluded_partial_quarters": [],
+          "latest_quarter_trial_count": 27,
+          "clustered_overlapping_terms": []
+        },
+        "items": [
+          {
+            "key": "observed_count",
+            "unit": "trials",
+            "label": "当季完整试验计数",
+            "value": 27,
+            "new_value": 27,
+            "old_value": 22,
+            "baseline_label": "2026-Q2"
+          },
+          {
+            "key": "qoq_ratio",
+            "unit": "x",
+            "label": "相对上一季环比倍数",
+            "value": 1.2273,
+            "new_value": 1.2273,
+            "old_value": 1.0,
+            "baseline_label": "2026-Q2"
+          },
+          {
+            "key": "long_term_eb_ratio",
+            "unit": "x",
+            "label": "相对长期完整季均值EB比值",
+            "value": 1.7497,
+            "new_value": 1.7497,
+            "old_value": 1.0,
+            "baseline_label": "2020-Q1..2026-Q2"
+          }
+        ]
+      },
+      "priority": "medium",
+      "revision": 1,
+      "card_type": "judgment_card",
+      "citations": [
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07678203",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07678203",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07694544",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07694544",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07704190",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07704190",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07706582",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07706582",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07708038",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07708038",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07715318",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07715318",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07716618",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07716618",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07722585",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07722585",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07725497",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07725497",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        },
+        {
+          "proposer": "BioRadar Atlas 登记册",
+          "record_id": "trial:nct:NCT07741136",
+          "source_id": "atlas",
+          "source_url": null,
+          "version_id": "atlas:trial:nct:NCT07741136",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "结构化登记汇总",
+          "media_sha256": [],
+          "support_note": "m5_disease_member",
+          "support_level": "derived_aggregate"
+        }
+      ],
+      "event_key": "evt_9a490a19ebb13852",
+      "event_time": "2026-Q3",
+      "falsifiers": [
+        "若下两个完整季度试验登记数回落至长期均值 ±1 倍标准差内，则本趋势研判证伪。"
+      ],
+      "alert_level": "worth_watching_hint",
+      "corrections": [],
+      "detected_at": "2026-12-06T12:00:00Z",
+      "detector_id": "m5_quarterly_trend",
+      "subject_ids": [
+        "disease:renal insufficiency, chronic"
+      ],
+      "why_flagged": "触发检测器 m5_quarterly_trend（M5）阈值条件，建议持续跟踪并按证伪条件复核。",
+      "alternatives": [
+        "可能由同期大型跨国药企集中登记多中心试验、或单一热门赛道批量补录驱动，并非广泛趋势。"
+      ],
+      "rule_version": "m5.single_dim_quarterly_eb_cusum.v2",
+      "schema_stage": "v1-preview",
+      "replay_status": "unreplayed",
+      "result_nature": "lead",
+      "state_history": [
+        {
+          "at": "2026-12-06T12:00:00Z",
+          "state": "open",
+          "action": "opened",
+          "reason": "触发检测器 m5_quarterly_trend（M5）阈值条件，建议持续跟踪并按证伪条件复核。",
+          "revision": 1
+        }
+      ],
+      "subject_names": [
+        "renal insufficiency, chronic"
+      ],
+      "algorithm_kind": "M5",
+      "schema_version": "bioradar.upstream_card.v1",
+      "review_due_date": "2027-03-06",
+      "subject_context": {
+        "phase": [],
+        "sponsor": null,
+        "conditions": [
+          {
+            "name": "renal insufficiency, chronic",
+            "object_id": "disease:renal insufficiency, chronic"
+          }
+        ],
+        "brief_title": "renal insufficiency, chronic",
+        "subject_kind": "disease",
+        "interventions": []
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "",
+          "status": "unreplayed",
+          "missing_reason": "未回放或未过门（status=unreplayed）：仅允许产出‘值得跟的提示’，严禁发预警"
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "未核验放行（dry_run_unverified: dry_run_no_biocheck_spend）"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "非图跳类算法，本项不适用",
+          "status": "not_applicable",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "coverage_status=ok, known_as_of=2026-12-06T12:00:00Z",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "当前仅单一信源（atlas），尚无独立第二源佐证"
+        }
+      },
+      "guardrail_notice": "单维季度计数升温/回落属趋势线索，严禁据此对适应症或靶点优劣排位，亦不得将共现病名重复计为独立信号。",
+      "methodology_note": "严格限定单一维度完整季度比对（剔除未完结残缺季度与非病种占位词），经 EB 收缩、>=3 小计数门及共享试验重叠度聚簇去重。",
+      "evidence_strength": "preliminary",
+      "headline_template": "单维完整季度升温线索（disease=renal insufficiency, chronic，2026-Q3）：当季实数 27（较上一季 2026-Q2 的 22 为 1.23x；较 2020-Q1..2026-Q2 长期完整季 EB 均值 14.79 为 1.75x，CUSUM=3.76）。"
+    },
+    {
+      "seq": 16,
+      "as_of": "2026-12-06",
+      "verify": {
+        "mode": "dry_run",
+        "reason": "dry_run_no_biocheck_spend",
+        "biocheck_status": "dry_run_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_e102bf43f89d46e4",
+      "metrics": {
+        "raw": {
+          "due_date": "2025-08-18",
+          "question_id": "Q38",
+          "overdue_days": 475,
+          "obligation_kind": "tcm_protection_expiry"
+        },
+        "items": [
+          {
+            "key": "overdue_days",
+            "unit": "days",
+            "label": "明确期限已过天数",
+            "value": 475,
+            "new_value": null,
+            "old_value": null,
+            "baseline_label": null
+          }
+        ]
+      },
+      "priority": "high",
+      "revision": 1,
+      "card_type": "fact_card",
+      "citations": [
+        {
+          "proposer": "nmpa",
+          "record_id": "https://www.nmpa.gov.cn/xxgk/ggtg/ypggtg/zhybhpzh/zhybhpzhgg/20170118173001614.html",
+          "source_id": "nmpa",
+          "source_url": "https://www.nmpa.gov.cn/xxgk/ggtg/ypggtg/zhybhpzh/zhybhpzhgg/20170118173001614.html",
+          "version_id": "377f4a12e35e843efbbdf343a1cc46be1e8100d50a990b12ebc14589b3fda6f6",
+          "observed_at": "2026-12-01 19:18:46.335558+00",
+          "snapshot_id": null,
+          "source_tier": "结构化数据源",
+          "media_sha256": [],
+          "support_note": "品种=云南白药；生产企业=云南白药集团股份有限公司；保护品种号=ZYB11020160170；保护期限=2016年11月7日— 2025年8月18日；推算/载明到期日=2025-08-18",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "evt_e208a3ca8900fdd7",
+      "event_time": "2026-12-06",
+      "alert_level": "worth_watching_hint",
+      "corrections": [],
+      "detected_at": "2026-12-06T12:00:00Z",
+      "detector_id": "m7_expectation_km",
+      "subject_ids": [
+        "nmpa:zybh:ZYB11020160170"
+      ],
+      "rule_version": "m7.expectation_ledger.v1",
+      "schema_stage": "v1-preview",
+      "result_nature": "fact",
+      "subject_names": [
+        "云南白药 | 云南白药集团股份有限公司"
+      ],
+      "algorithm_kind": "M7",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [],
+        "sponsor": null,
+        "conditions": [],
+        "brief_title": "云南白药 | 云南白药集团股份有限公司",
+        "subject_kind": "drug_obligation",
+        "interventions": []
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "",
+          "status": "unreplayed",
+          "missing_reason": "未回放或未过门（status=unreplayed）：仅允许产出‘值得跟的提示’，严禁发预警"
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "未核验放行（dry_run_unverified: dry_run_no_biocheck_spend）"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "非图跳类算法，本项不适用",
+          "status": "not_applicable",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "coverage_status=ok, known_as_of=2026-12-06",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "当前仅单一信源（nmpa），尚无独立第二源佐证"
+        }
+      },
+      "guardrail_notice": "日历到期日已过仅系客观时间事实，严禁单凭到期日期直接断言‘违规’、‘已失效’或‘已注销’，须核验当前审评状态。",
+      "methodology_note": "按官方登记明确法定/附条件期限做确定性到期核对。",
+      "headline_template": "云南白药（云南白药集团股份有限公司，Q38）：法定明确期限到期日 2025-08-18（依据 statutory_expiry_date / 中药1级保护（2016年11月7日— 2025年8月18日，品种号 ZYB11020160170）），截至所知日 2026-12-06 已超期 475 天且当前状态仍为「原法定保护期满、已覆盖公告未见续保延长」，到期未见「中药保护品种延长保护期公告」进展"
+    },
+    {
+      "seq": 17,
+      "as_of": "2026-12-06",
+      "verify": {
+        "mode": "dry_run",
+        "reason": "dry_run_no_biocheck_spend",
+        "biocheck_status": "dry_run_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_633335c896f544b8",
+      "metrics": {
+        "raw": {
+          "due_date": "2025-08-18",
+          "question_id": "Q38",
+          "overdue_days": 475,
+          "obligation_kind": "tcm_protection_expiry"
+        },
+        "items": [
+          {
+            "key": "overdue_days",
+            "unit": "days",
+            "label": "明确期限已过天数",
+            "value": 475,
+            "new_value": null,
+            "old_value": null,
+            "baseline_label": null
+          }
+        ]
+      },
+      "priority": "high",
+      "revision": 1,
+      "card_type": "fact_card",
+      "citations": [
+        {
+          "proposer": "nmpa",
+          "record_id": "https://www.nmpa.gov.cn/xxgk/ggtg/ypggtg/zhybhpzh/zhybhpzhgg/20170118173001614.html",
+          "source_id": "nmpa",
+          "source_url": "https://www.nmpa.gov.cn/xxgk/ggtg/ypggtg/zhybhpzh/zhybhpzhgg/20170118173001614.html",
+          "version_id": "377f4a12e35e843efbbdf343a1cc46be1e8100d50a990b12ebc14589b3fda6f6",
+          "observed_at": "2026-12-01 19:18:46.335558+00",
+          "snapshot_id": null,
+          "source_tier": "结构化数据源",
+          "media_sha256": [],
+          "support_note": "品种=云南白药胶囊；生产企业=云南白药集团股份有限公司；保护品种号=ZYB11020160160；保护期限=2016年11月7日— 2025年8月18日；推算/载明到期日=2025-08-18",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "evt_1618c70378794c03",
+      "event_time": "2026-12-06",
+      "alert_level": "worth_watching_hint",
+      "corrections": [],
+      "detected_at": "2026-12-06T12:00:00Z",
+      "detector_id": "m7_expectation_km",
+      "subject_ids": [
+        "nmpa:zybh:ZYB11020160160"
+      ],
+      "rule_version": "m7.expectation_ledger.v1",
+      "schema_stage": "v1-preview",
+      "result_nature": "fact",
+      "subject_names": [
+        "云南白药胶囊 | 云南白药集团股份有限公司"
+      ],
+      "algorithm_kind": "M7",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [],
+        "sponsor": null,
+        "conditions": [],
+        "brief_title": "云南白药胶囊 | 云南白药集团股份有限公司",
+        "subject_kind": "drug_obligation",
+        "interventions": []
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "",
+          "status": "unreplayed",
+          "missing_reason": "未回放或未过门（status=unreplayed）：仅允许产出‘值得跟的提示’，严禁发预警"
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "未核验放行（dry_run_unverified: dry_run_no_biocheck_spend）"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "非图跳类算法，本项不适用",
+          "status": "not_applicable",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "coverage_status=ok, known_as_of=2026-12-06",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "当前仅单一信源（nmpa），尚无独立第二源佐证"
+        }
+      },
+      "guardrail_notice": "日历到期日已过仅系客观时间事实，严禁单凭到期日期直接断言‘违规’、‘已失效’或‘已注销’，须核验当前审评状态。",
+      "methodology_note": "按官方登记明确法定/附条件期限做确定性到期核对。",
+      "headline_template": "云南白药胶囊（云南白药集团股份有限公司，Q38）：法定明确期限到期日 2025-08-18（依据 statutory_expiry_date / 中药1级保护（2016年11月7日— 2025年8月18日，品种号 ZYB11020160160）），截至所知日 2026-12-06 已超期 475 天且当前状态仍为「原法定保护期满、已覆盖公告未见续保延长」，到期未见「中药保护品种延长保护期公告」进展"
+    },
+    {
+      "seq": 18,
+      "as_of": "2026-12-06",
+      "claim": "抑噪一跳波及线索（起因：Cetuximab — 同靶点一跳波及查询）：沿白名单元路径命中 30 个已核关联对象（展示前 20，一跳覆盖率 100.0%；已拦截未人核候选边 0 条、超大枢纽 0 条）。",
+      "state": "open",
+      "verify": {
+        "mode": "dry_run",
+        "reason": "dry_run_no_biocheck_spend",
+        "biocheck_status": "dry_run_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_5eeed341eaf14bac",
+      "metrics": {
+        "raw": {
+          "top_targets": [
+            {
+              "weight": 0.1982,
+              "edge_id": "drugbank:DB00002->DB00072@EGFR",
+              "bridge_id": "gene:EGFR",
+              "meta_path": "same_target",
+              "source_db": "atlas_drugbank_proteins",
+              "target_id": "drugbank:DB00072",
+              "target_label": "Trastuzumab",
+              "bridge_degree": 31,
+              "verified_tier": "licensed"
+            },
+            {
+              "weight": 0.1982,
+              "edge_id": "drugbank:DB00002->DB00281@EGFR",
+              "bridge_id": "gene:EGFR",
+              "meta_path": "same_target",
+              "source_db": "atlas_drugbank_proteins",
+              "target_id": "drugbank:DB00281",
+              "target_label": "Lidocaine",
+              "bridge_degree": 31,
+              "verified_tier": "licensed"
+            },
+            {
+              "weight": 0.1982,
+              "edge_id": "drugbank:DB00002->DB00317@EGFR",
+              "bridge_id": "gene:EGFR",
+              "meta_path": "same_target",
+              "source_db": "atlas_drugbank_proteins",
+              "target_id": "drugbank:DB00317",
+              "target_label": "Gefitinib",
+              "bridge_degree": 31,
+              "verified_tier": "licensed"
+            },
+            {
+              "weight": 0.1982,
+              "edge_id": "drugbank:DB00002->DB00530@EGFR",
+              "bridge_id": "gene:EGFR",
+              "meta_path": "same_target",
+              "source_db": "atlas_drugbank_proteins",
+              "target_id": "drugbank:DB00530",
+              "target_label": "Erlotinib",
+              "bridge_degree": 31,
+              "verified_tier": "licensed"
+            },
+            {
+              "weight": 0.1982,
+              "edge_id": "drugbank:DB00002->DB01259@EGFR",
+              "bridge_id": "gene:EGFR",
+              "meta_path": "same_target",
+              "source_db": "atlas_drugbank_proteins",
+              "target_id": "drugbank:DB01259",
+              "target_label": "Lapatinib",
+              "bridge_degree": 31,
+              "verified_tier": "licensed"
+            },
+            {
+              "weight": 0.1982,
+              "edge_id": "drugbank:DB00002->DB01269@EGFR",
+              "bridge_id": "gene:EGFR",
+              "meta_path": "same_target",
+              "source_db": "atlas_drugbank_proteins",
+              "target_id": "drugbank:DB01269",
+              "target_label": "Panitumumab",
+              "bridge_degree": 31,
+              "verified_tier": "licensed"
+            },
+            {
+              "weight": 0.1982,
+              "edge_id": "drugbank:DB00002->DB03496@EGFR",
+              "bridge_id": "gene:EGFR",
+              "meta_path": "same_target",
+              "source_db": "atlas_drugbank_proteins",
+              "target_id": "drugbank:DB03496",
+              "target_label": "Alvocidib",
+              "bridge_degree": 31,
+              "verified_tier": "licensed"
+            },
+            {
+              "weight": 0.1982,
+              "edge_id": "drugbank:DB00002->DB04988@EGFR",
+              "bridge_id": "gene:EGFR",
+              "meta_path": "same_target",
+              "source_db": "atlas_drugbank_proteins",
+              "target_id": "drugbank:DB04988",
+              "target_label": "IGN311",
+              "bridge_degree": 31,
+              "verified_tier": "licensed"
+            },
+            {
+              "weight": 0.1982,
+              "edge_id": "drugbank:DB00002->DB05101@EGFR",
+              "bridge_id": "gene:EGFR",
+              "meta_path": "same_target",
+              "source_db": "atlas_drugbank_proteins",
+              "target_id": "drugbank:DB05101",
+              "target_label": "Matuzumab",
+              "bridge_degree": 31,
+              "verified_tier": "licensed"
+            },
+            {
+              "weight": 0.1982,
+              "edge_id": "drugbank:DB00002->DB05294@EGFR",
+              "bridge_id": "gene:EGFR",
+              "meta_path": "same_target",
+              "source_db": "atlas_drugbank_proteins",
+              "target_id": "drugbank:DB05294",
+              "target_label": "Vandetanib",
+              "bridge_degree": 31,
+              "verified_tier": "licensed"
+            },
+            {
+              "weight": 0.1982,
+              "edge_id": "drugbank:DB00002->DB05374@EGFR",
+              "bridge_id": "gene:EGFR",
+              "meta_path": "same_target",
+              "source_db": "atlas_drugbank_proteins",
+              "target_id": "drugbank:DB05374",
+              "target_label": "Rindopepimut",
+              "bridge_degree": 31,
+              "verified_tier": "licensed"
+            },
+            {
+              "weight": 0.1982,
+              "edge_id": "drugbank:DB00002->DB05424@EGFR",
+              "bridge_id": "gene:EGFR",
+              "meta_path": "same_target",
+              "source_db": "atlas_drugbank_proteins",
+              "target_id": "drugbank:DB05424",
+              "target_label": "Canertinib",
+              "bridge_degree": 31,
+              "verified_tier": "licensed"
+            },
+            {
+              "weight": 0.1982,
+              "edge_id": "drugbank:DB00002->DB05524@EGFR",
+              "bridge_id": "gene:EGFR",
+              "meta_path": "same_target",
+              "source_db": "atlas_drugbank_proteins",
+              "target_id": "drugbank:DB05524",
+              "target_label": "Pelitinib",
+              "bridge_degree": 31,
+              "verified_tier": "licensed"
+            },
+            {
+              "weight": 0.1982,
+              "edge_id": "drugbank:DB00002->DB05944@EGFR",
+              "bridge_id": "gene:EGFR",
+              "meta_path": "same_target",
+              "source_db": "atlas_drugbank_proteins",
+              "target_id": "drugbank:DB05944",
+              "target_label": "Varlitinib",
+              "bridge_degree": 31,
+              "verified_tier": "licensed"
+            },
+            {
+              "weight": 0.1982,
+              "edge_id": "drugbank:DB00002->DB06021@EGFR",
+              "bridge_id": "gene:EGFR",
+              "meta_path": "same_target",
+              "source_db": "atlas_drugbank_proteins",
+              "target_id": "drugbank:DB06021",
+              "target_label": "AV-412",
+              "bridge_degree": 31,
+              "verified_tier": "licensed"
+            },
+            {
+              "weight": 0.1982,
+              "edge_id": "drugbank:DB00002->DB07602@EGFR",
+              "bridge_id": "gene:EGFR",
+              "meta_path": "same_target",
+              "source_db": "atlas_drugbank_proteins",
+              "target_id": "drugbank:DB07602",
+              "target_label": "S-{3-[(4-ANILINOQUINAZOLIN-6-YL)AMINO]-3-OXOPROPYL}-L-CYSTEINE",
+              "bridge_degree": 31,
+              "verified_tier": "licensed"
+            },
+            {
+              "weight": 0.1982,
+              "edge_id": "drugbank:DB00002->DB07662@EGFR",
+              "bridge_id": "gene:EGFR",
+              "meta_path": "same_target",
+              "source_db": "atlas_drugbank_proteins",
+              "target_id": "drugbank:DB07662",
+              "target_label": "N-[4-(3-BROMO-PHENYLAMINO)-QUINAZOLIN-6-YL]-ACRYLAMIDE",
+              "bridge_degree": 31,
+              "verified_tier": "licensed"
+            },
+            {
+              "weight": 0.1982,
+              "edge_id": "drugbank:DB00002->DB08916@EGFR",
+              "bridge_id": "gene:EGFR",
+              "meta_path": "same_target",
+              "source_db": "atlas_drugbank_proteins",
+              "target_id": "drugbank:DB08916",
+              "target_label": "Afatinib",
+              "bridge_degree": 31,
+              "verified_tier": "licensed"
+            },
+            {
+              "weight": 0.1982,
+              "edge_id": "drugbank:DB00002->DB09330@EGFR",
+              "bridge_id": "gene:EGFR",
+              "meta_path": "same_target",
+              "source_db": "atlas_drugbank_proteins",
+              "target_id": "drugbank:DB09330",
+              "target_label": "Osimertinib",
+              "bridge_degree": 31,
+              "verified_tier": "licensed"
+            },
+            {
+              "weight": 0.1982,
+              "edge_id": "drugbank:DB00002->DB09559@EGFR",
+              "bridge_id": "gene:EGFR",
+              "meta_path": "same_target",
+              "source_db": "atlas_drugbank_proteins",
+              "target_id": "drugbank:DB09559",
+              "target_label": "Necitumumab",
+              "bridge_degree": 31,
+              "verified_tier": "licensed"
+            }
+          ],
+          "hop_1_accepted": 30,
+          "hop_1_coverage_rate": 1.0,
+          "suppressed_mega_hub": 0,
+          "blocked_non_whitelist": 0,
+          "blocked_unapproved_edges": 0
+        },
+        "items": [
+          {
+            "key": "hop_1_coverage_pct",
+            "unit": "%",
+            "label": "一跳边覆盖率",
+            "value": 100.0,
+            "new_value": 100.0,
+            "old_value": null,
+            "baseline_label": null
+          }
+        ]
+      },
+      "priority": "medium",
+      "revision": 1,
+      "card_type": "judgment_card",
+      "citations": [
+        {
+          "proposer": "DrugBank 授权靶点库",
+          "record_id": "drugbank:DB00002",
+          "source_id": "atlas_drugbank_proteins",
+          "source_url": null,
+          "version_id": "live_query",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "授权知识图谱",
+          "media_sha256": [],
+          "support_note": "ripple_origin_event",
+          "support_level": "graph_relation"
+        },
+        {
+          "proposer": "DrugBank 授权靶点库",
+          "record_id": "drugbank:DB00072",
+          "source_id": "atlas_drugbank_proteins",
+          "source_url": null,
+          "version_id": "atlas_drugbank_proteins:drugbank:DB00072",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "授权知识图谱",
+          "media_sha256": [],
+          "support_note": "hop1_same_target",
+          "support_level": "graph_relation"
+        },
+        {
+          "proposer": "DrugBank 授权靶点库",
+          "record_id": "drugbank:DB00281",
+          "source_id": "atlas_drugbank_proteins",
+          "source_url": null,
+          "version_id": "atlas_drugbank_proteins:drugbank:DB00281",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "授权知识图谱",
+          "media_sha256": [],
+          "support_note": "hop1_same_target",
+          "support_level": "graph_relation"
+        },
+        {
+          "proposer": "DrugBank 授权靶点库",
+          "record_id": "drugbank:DB00317",
+          "source_id": "atlas_drugbank_proteins",
+          "source_url": null,
+          "version_id": "atlas_drugbank_proteins:drugbank:DB00317",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "授权知识图谱",
+          "media_sha256": [],
+          "support_note": "hop1_same_target",
+          "support_level": "graph_relation"
+        },
+        {
+          "proposer": "DrugBank 授权靶点库",
+          "record_id": "drugbank:DB00530",
+          "source_id": "atlas_drugbank_proteins",
+          "source_url": null,
+          "version_id": "atlas_drugbank_proteins:drugbank:DB00530",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "授权知识图谱",
+          "media_sha256": [],
+          "support_note": "hop1_same_target",
+          "support_level": "graph_relation"
+        },
+        {
+          "proposer": "DrugBank 授权靶点库",
+          "record_id": "drugbank:DB01259",
+          "source_id": "atlas_drugbank_proteins",
+          "source_url": null,
+          "version_id": "atlas_drugbank_proteins:drugbank:DB01259",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "授权知识图谱",
+          "media_sha256": [],
+          "support_note": "hop1_same_target",
+          "support_level": "graph_relation"
+        },
+        {
+          "proposer": "DrugBank 授权靶点库",
+          "record_id": "drugbank:DB01269",
+          "source_id": "atlas_drugbank_proteins",
+          "source_url": null,
+          "version_id": "atlas_drugbank_proteins:drugbank:DB01269",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "授权知识图谱",
+          "media_sha256": [],
+          "support_note": "hop1_same_target",
+          "support_level": "graph_relation"
+        },
+        {
+          "proposer": "DrugBank 授权靶点库",
+          "record_id": "drugbank:DB03496",
+          "source_id": "atlas_drugbank_proteins",
+          "source_url": null,
+          "version_id": "atlas_drugbank_proteins:drugbank:DB03496",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "授权知识图谱",
+          "media_sha256": [],
+          "support_note": "hop1_same_target",
+          "support_level": "graph_relation"
+        },
+        {
+          "proposer": "DrugBank 授权靶点库",
+          "record_id": "drugbank:DB04988",
+          "source_id": "atlas_drugbank_proteins",
+          "source_url": null,
+          "version_id": "atlas_drugbank_proteins:drugbank:DB04988",
+          "observed_at": "2026-12-06T12:00:00Z",
+          "snapshot_id": null,
+          "source_tier": "授权知识图谱",
+          "media_sha256": [],
+          "support_note": "hop1_same_target",
+          "support_level": "graph_relation"
+        }
+      ],
+      "event_key": "evt_f19905a11e65d44b",
+      "event_time": "2026-12-06",
+      "falsifiers": [
+        "若同靶点竞品披露独立临床读出未受同类机制安全/疗效问题影响，则本波及假设证伪。"
+      ],
+      "alert_level": "worth_watching_hint",
+      "corrections": [],
+      "detected_at": "2026-12-06T12:00:00Z",
+      "detector_id": "m8_denoised_ripple",
+      "subject_ids": [
+        "drugbank:DB00002"
+      ],
+      "why_flagged": "触发检测器 m8_denoised_ripple（M8）阈值条件，建议持续跟踪并按证伪条件复核。",
+      "alternatives": [
+        "同靶点竞品在分子结构、给药途径与入组人群上存在显著差异，单一试验事件未必波及同类。"
+      ],
+      "rule_version": "m8.denoised_1hop_ripple.v1",
+      "schema_stage": "v1-preview",
+      "replay_status": "unreplayed",
+      "result_nature": "lead",
+      "state_history": [
+        {
+          "at": "2026-12-06T12:00:00Z",
+          "state": "open",
+          "action": "opened",
+          "reason": "触发检测器 m8_denoised_ripple（M8）阈值条件，建议持续跟踪并按证伪条件复核。",
+          "revision": 1
+        }
+      ],
+      "subject_names": [
+        "Cetuximab"
+      ],
+      "algorithm_kind": "M8",
+      "schema_version": "bioradar.upstream_card.v1",
+      "review_due_date": "2027-03-06",
+      "subject_context": {
+        "phase": [],
+        "sponsor": null,
+        "conditions": [],
+        "brief_title": "Cetuximab",
+        "subject_kind": "drug",
+        "interventions": [
+          {
+            "name": "Cetuximab",
+            "object_id": "drugbank:DB00002"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "",
+          "status": "unreplayed",
+          "missing_reason": "未回放或未过门（status=unreplayed）：仅允许产出‘值得跟的提示’，严禁发预警"
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "未核验放行（dry_run_unverified: dry_run_no_biocheck_spend）"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "hop_1_coverage_rate=1.0",
+          "status": "present",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "coverage_status=ok, known_as_of=2026-12-06T12:00:00Z",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "当前仅单一信源（atlas_drugbank_proteins），尚无独立第二源佐证"
+        }
+      },
+      "guardrail_notice": "同靶点一跳波及仅为关联排查线索，严禁据此推断同靶点竞品必然出现相同结局，亦不得对竞品排优劣。",
+      "methodology_note": "仅沿已人核白名单元路径做一跳波及，已拦截未人核候选边并对大枢纽节点降权。",
+      "evidence_strength": "moderate",
+      "headline_template": "抑噪一跳波及线索（起因：Cetuximab — 同靶点一跳波及查询）：沿白名单元路径命中 30 个已核关联对象（展示前 20，一跳覆盖率 100.0%；已拦截未人核候选边 0 条、超大枢纽 0 条）。"
+    },
+    {
+      "seq": 19,
+      "as_of": "2026-12-06",
+      "verify": {
+        "mode": "dry_run",
+        "reason": "dry_run_no_biocheck_spend",
+        "biocheck_status": "dry_run_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_27d3e1a9f7cd4d16",
+      "metrics": {
+        "raw": {
+          "accept_no": "CXSS2600174",
+          "drug_name": "注射用瑞康曲妥珠单抗",
+          "drug_type": "治疗用生物制品",
+          "reg_class": "2.2",
+          "reg_stage": "IND->NDA",
+          "apply_type": "新药",
+          "event_date": "2026-10-28",
+          "event_subtype": "ind_to_nda_progression",
+          "custom_list_id": "js_key_43",
+          "matched_company": "苏州盛迪亚生物医药有限公司",
+          "subject_context": {
+            "phase": [
+              "IND->NDA"
+            ],
+            "sponsor": {
+              "name": "苏州盛迪亚生物医药有限公司",
+              "object_id": "unresolved"
+            },
+            "conditions": [],
+            "brief_title": "注射用瑞康曲妥珠单抗（CXSS2600174，IND→NDA 推进，治疗用生物制品/2.2）",
+            "subject_kind": "application",
+            "interventions": [
+              {
+                "name": "注射用瑞康曲妥珠单抗",
+                "object_id": "unresolved"
+              }
+            ]
+          },
+          "canonical_member": "江苏恒瑞医药股份有限公司",
+          "custom_list_title": "江苏重点43家 v1",
+          "canonical_event_key": "m9:accept:CXSS2600174",
+          "prior_ind_accept_no": "CXSL2600426",
+          "prior_ind_accept_date": "2026-04-17"
+        },
+        "items": [
+          {
+            "key": "accept_no",
+            "unit": "",
+            "label": "受理号",
+            "value": "CXSS2600174",
+            "new_value": null,
+            "old_value": null,
+            "baseline_label": null
+          },
+          {
+            "key": "reg_stage",
+            "unit": "",
+            "label": "事件阶段/类别",
+            "value": "IND->NDA",
+            "new_value": null,
+            "old_value": null,
+            "baseline_label": null
+          },
+          {
+            "key": "event_date",
+            "unit": "date",
+            "label": "事件/发布日期",
+            "value": "2026-10-28",
+            "new_value": null,
+            "old_value": null,
+            "baseline_label": null
+          },
+          {
+            "key": "reg_class",
+            "unit": "",
+            "label": "注册分类",
+            "value": "2.2",
+            "new_value": null,
+            "old_value": null,
+            "baseline_label": null
+          },
+          {
+            "key": "prior_ind_accept_no",
+            "unit": "",
+            "label": "早期同品种 IND 受理号",
+            "value": "CXSL2600426",
+            "new_value": "2026-10-28",
+            "old_value": "2026-04-17",
+            "baseline_label": null
+          }
+        ]
+      },
+      "priority": "high",
+      "revision": 1,
+      "card_type": "fact_card",
+      "citations": [
+        {
+          "proposer": "国家药监局药审中心受理品种信息 (CDE)",
+          "record_id": "CXSS2600174",
+          "source_id": "cde_xxgk",
+          "source_url": null,
+          "version_id": "7979c39a99e9a9c7bbcb8f8831763dfb4caf6c506c56eaf8ff68b1f9965a01f0",
+          "observed_at": "2026-10-28",
+          "snapshot_id": null,
+          "source_tier": "官方监管",
+          "media_sha256": [],
+          "support_note": "CDE 受理品种信息 CXSS2600174（注射用瑞康曲妥珠单抗，承办日期 2026-10-28）",
+          "support_level": "structured_field"
+        },
+        {
+          "proposer": "国家药监局药审中心受理品种信息 (CDE)",
+          "record_id": "CXSL2600426",
+          "source_id": "cde_xxgk",
+          "source_url": null,
+          "version_id": "atlas:application:CXSL2600426",
+          "observed_at": "2026-04-17",
+          "snapshot_id": null,
+          "source_tier": "官方监管",
+          "media_sha256": [],
+          "support_note": "同品种早期 IND 受理记录 CXSL2600426（承办日期 2026-04-17）",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "m9:accept:CXSS2600174",
+      "event_time": "2026-10-28",
+      "alert_level": "worth_watching_hint",
+      "corrections": [],
+      "detected_at": "2026-12-06T12:00:00Z",
+      "detector_id": "m9_watchlist_reg_events",
+      "subject_ids": [
+        "CXSS2600174"
+      ],
+      "rule_version": "m9.watchlist_events.v2",
+      "schema_stage": "v1-preview",
+      "result_nature": "fact",
+      "subject_names": [
+        "注射用瑞康曲妥珠单抗 | 苏州盛迪亚生物医药有限公司"
+      ],
+      "algorithm_kind": "M9",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [
+          "IND->NDA"
+        ],
+        "sponsor": {
+          "name": "苏州盛迪亚生物医药有限公司",
+          "object_id": "unresolved"
+        },
+        "conditions": [],
+        "brief_title": "注射用瑞康曲妥珠单抗（CXSS2600174，IND→NDA 推进，治疗用生物制品/2.2）",
+        "subject_kind": "application",
+        "interventions": [
+          {
+            "name": "注射用瑞康曲妥珠单抗",
+            "object_id": "unresolved"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "",
+          "status": "unreplayed",
+          "missing_reason": "未回放或未过门（status=unreplayed）：仅允许产出‘值得跟的提示’，严禁发预警"
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "未核验放行（dry_run_unverified: dry_run_no_biocheck_spend）"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "非图跳类算法，本项不适用",
+          "status": "not_applicable",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "coverage_status=ok, known_as_of=2026-12-06T12:00:00Z",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "当前仅单一信源（无），尚无独立第二源佐证"
+        }
+      },
+      "guardrail_notice": "本卡仅陈述药审中心官方受理/加快通道公示事实，严禁据此直接推断获批概率、审评结果或临床成败。",
+      "methodology_note": "按自定义关注企业名单（精确法人全称及已核实全资/控股经营主体）纯规则匹配 CDE 新受理（IND/NDA 及同药 IND→NDA 推进）与加快通道名单。",
+      "headline_template": "【名单注册进展】江苏恒瑞医药股份有限公司（苏州盛迪亚生物医药有限公司）注射用瑞康曲妥珠单抗（CXSS2600174）IND→NDA 推进，承办日期 2026-10-28，治疗用生物制品/2.2（较早期 IND CXSL2600426 / 2026-04-17 推进至上市申请）。"
+    },
+    {
+      "seq": 20,
+      "as_of": "2026-12-06",
+      "verify": {
+        "mode": "dry_run",
+        "reason": "dry_run_no_biocheck_spend",
+        "biocheck_status": "dry_run_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_55bd498347f94bc5",
+      "metrics": {
+        "raw": {
+          "accept_no": "CXSL2200455",
+          "drug_name": "注射用YL202",
+          "reg_stage": "突破性治疗品种:已纳入",
+          "event_date": "2026-11-23",
+          "pathway_code": "btd",
+          "event_subtype": "accelerated_btd",
+          "pathway_label": "突破性治疗品种",
+          "pathway_stage": "已纳入",
+          "custom_list_id": "js_key_43",
+          "matched_company": "苏州宜联生物医药有限公司",
+          "subject_context": {
+            "phase": [
+              "BTD"
+            ],
+            "sponsor": {
+              "name": "苏州宜联生物医药有限公司",
+              "object_id": "unresolved"
+            },
+            "conditions": [],
+            "brief_title": "注射用YL202（CDE 突破性治疗品种·已纳入，CXSL2200455）",
+            "subject_kind": "regulatory_event",
+            "interventions": [
+              {
+                "name": "注射用YL202",
+                "object_id": "drug:dev_code:YL202"
+              }
+            ]
+          },
+          "canonical_member": "苏州宜联生物医药有限公司",
+          "custom_list_title": "江苏重点43家 v1",
+          "canonical_event_key": "m9:accel:btd:CXSL2200455"
+        },
+        "items": [
+          {
+            "key": "accept_no",
+            "unit": "",
+            "label": "受理号",
+            "value": "CXSL2200455",
+            "new_value": null,
+            "old_value": null,
+            "baseline_label": null
+          },
+          {
+            "key": "reg_stage",
+            "unit": "",
+            "label": "事件阶段/类别",
+            "value": "突破性治疗品种:已纳入",
+            "new_value": null,
+            "old_value": null,
+            "baseline_label": null
+          },
+          {
+            "key": "event_date",
+            "unit": "date",
+            "label": "事件/发布日期",
+            "value": "2026-11-23",
+            "new_value": null,
+            "old_value": null,
+            "baseline_label": null
+          }
+        ]
+      },
+      "priority": "high",
+      "revision": 1,
+      "card_type": "fact_card",
+      "citations": [
+        {
+          "proposer": "国家药监局药审中心突破性治疗品种 (CDE)",
+          "record_id": "CXSL2200455",
+          "source_id": "cde_btd",
+          "source_url": null,
+          "version_id": "01973ad14522cdf1b3d670f730abec703c8f7890e07ddf68dd6581a3291bc007",
+          "observed_at": "2026-11-23",
+          "snapshot_id": null,
+          "source_tier": "官方监管",
+          "media_sha256": [],
+          "support_note": "CDE 突破性治疗品种（已纳入，日期 2026-11-23）",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "m9:accel:btd:CXSL2200455",
+      "event_time": "2026-11-23",
+      "alert_level": "worth_watching_hint",
+      "corrections": [],
+      "detected_at": "2026-12-06T12:00:00Z",
+      "detector_id": "m9_watchlist_reg_events",
+      "subject_ids": [
+        "regulatory:cde_list:btd:85b8f27f-9a96-5ade-ad79-75c0df23a89f"
+      ],
+      "rule_version": "m9.watchlist_events.v2",
+      "schema_stage": "v1-preview",
+      "result_nature": "fact",
+      "subject_names": [
+        "注射用YL202 | 苏州宜联生物医药有限公司"
+      ],
+      "algorithm_kind": "M9",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [
+          "BTD"
+        ],
+        "sponsor": {
+          "name": "苏州宜联生物医药有限公司",
+          "object_id": "unresolved"
+        },
+        "conditions": [],
+        "brief_title": "注射用YL202（CDE 突破性治疗品种·已纳入，CXSL2200455）",
+        "subject_kind": "regulatory_event",
+        "interventions": [
+          {
+            "name": "注射用YL202",
+            "object_id": "drug:dev_code:YL202"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "",
+          "status": "unreplayed",
+          "missing_reason": "未回放或未过门（status=unreplayed）：仅允许产出‘值得跟的提示’，严禁发预警"
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "未核验放行（dry_run_unverified: dry_run_no_biocheck_spend）"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "非图跳类算法，本项不适用",
+          "status": "not_applicable",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "coverage_status=ok, known_as_of=2026-12-06T12:00:00Z",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "当前仅单一信源（无），尚无独立第二源佐证"
+        }
+      },
+      "guardrail_notice": "本卡仅陈述药审中心官方受理/加快通道公示事实，严禁据此直接推断获批概率、审评结果或临床成败。",
+      "methodology_note": "按自定义关注企业名单（精确法人全称及已核实全资/控股经营主体）纯规则匹配 CDE 新受理（IND/NDA 及同药 IND→NDA 推进）与加快通道名单。",
+      "headline_template": "【加快通道进展】苏州宜联生物医药有限公司（苏州宜联生物医药有限公司）注射用YL202（受理号 CXSL2200455）列入 CDE 突破性治疗品种（状态：已纳入，公示/纳入日期 2026-11-23）。"
+    },
+    {
+      "seq": 21,
+      "as_of": "2026-12-06",
+      "verify": {
+        "mode": "dry_run",
+        "reason": "dry_run_no_biocheck_spend",
+        "biocheck_status": "dry_run_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_30ebbe4729524d00",
+      "metrics": {
+        "raw": {
+          "accept_no": "CXSS2600170",
+          "drug_name": "信迪利单抗注射液",
+          "reg_stage": "优先审评品种:已纳入",
+          "event_date": "2026-10-10",
+          "pathway_code": "priority",
+          "event_subtype": "accelerated_priority",
+          "pathway_label": "优先审评品种",
+          "pathway_stage": "已纳入",
+          "custom_list_id": "js_key_43",
+          "matched_company": "信达生物制药（苏州）有限公司",
+          "subject_context": {
+            "phase": [
+              "PRIORITY"
+            ],
+            "sponsor": {
+              "name": "信达生物制药（苏州）有限公司",
+              "object_id": "unresolved"
+            },
+            "conditions": [],
+            "brief_title": "信迪利单抗注射液（CDE 优先审评品种·已纳入，CXSS2600170）",
+            "subject_kind": "regulatory_event",
+            "interventions": [
+              {
+                "name": "信迪利单抗注射液",
+                "object_id": "unresolved"
+              }
+            ]
+          },
+          "canonical_member": "信达生物制药集团",
+          "custom_list_title": "江苏重点43家 v1",
+          "canonical_event_key": "m9:accel:priority:CXSS2600170"
+        },
+        "items": [
+          {
+            "key": "accept_no",
+            "unit": "",
+            "label": "受理号",
+            "value": "CXSS2600170",
+            "new_value": null,
+            "old_value": null,
+            "baseline_label": null
+          },
+          {
+            "key": "reg_stage",
+            "unit": "",
+            "label": "事件阶段/类别",
+            "value": "优先审评品种:已纳入",
+            "new_value": null,
+            "old_value": null,
+            "baseline_label": null
+          },
+          {
+            "key": "event_date",
+            "unit": "date",
+            "label": "事件/发布日期",
+            "value": "2026-10-10",
+            "new_value": null,
+            "old_value": null,
+            "baseline_label": null
+          }
+        ]
+      },
+      "priority": "medium",
+      "revision": 1,
+      "card_type": "fact_card",
+      "citations": [
+        {
+          "proposer": "国家药监局药审中心优先审评品种 (CDE)",
+          "record_id": "CXSS2600170",
+          "source_id": "cde_priority",
+          "source_url": null,
+          "version_id": "8978ccd9a47da5ea895f55ce46929b3ef1c7a88707d036a8c282fe684665b494",
+          "observed_at": "2026-10-10",
+          "snapshot_id": null,
+          "source_tier": "官方监管",
+          "media_sha256": [],
+          "support_note": "CDE 优先审评品种（已纳入，日期 2026-10-10）",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "m9:accel:priority:CXSS2600170",
+      "event_time": "2026-10-10",
+      "alert_level": "worth_watching_hint",
+      "corrections": [],
+      "detected_at": "2026-12-06T12:00:00Z",
+      "detector_id": "m9_watchlist_reg_events",
+      "subject_ids": [
+        "regulatory:cde_list:priority:db93c9ed-5667-59dc-be87-d92326ca05e6"
+      ],
+      "rule_version": "m9.watchlist_events.v2",
+      "schema_stage": "v1-preview",
+      "result_nature": "fact",
+      "subject_names": [
+        "信迪利单抗注射液 | 信达生物制药（苏州）有限公司"
+      ],
+      "algorithm_kind": "M9",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [
+          "PRIORITY"
+        ],
+        "sponsor": {
+          "name": "信达生物制药（苏州）有限公司",
+          "object_id": "unresolved"
+        },
+        "conditions": [],
+        "brief_title": "信迪利单抗注射液（CDE 优先审评品种·已纳入，CXSS2600170）",
+        "subject_kind": "regulatory_event",
+        "interventions": [
+          {
+            "name": "信迪利单抗注射液",
+            "object_id": "unresolved"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "",
+          "status": "unreplayed",
+          "missing_reason": "未回放或未过门（status=unreplayed）：仅允许产出‘值得跟的提示’，严禁发预警"
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "未核验放行（dry_run_unverified: dry_run_no_biocheck_spend）"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "非图跳类算法，本项不适用",
+          "status": "not_applicable",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "coverage_status=ok, known_as_of=2026-12-06T12:00:00Z",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "当前仅单一信源（无），尚无独立第二源佐证"
+        }
+      },
+      "guardrail_notice": "本卡仅陈述药审中心官方受理/加快通道公示事实，严禁据此直接推断获批概率、审评结果或临床成败。",
+      "methodology_note": "按自定义关注企业名单（精确法人全称及已核实全资/控股经营主体）纯规则匹配 CDE 新受理（IND/NDA 及同药 IND→NDA 推进）与加快通道名单。",
+      "headline_template": "【加快通道进展】信达生物制药集团（信达生物制药（苏州）有限公司）信迪利单抗注射液（受理号 CXSS2600170）列入 CDE 优先审评品种（状态：已纳入，公示/纳入日期 2026-10-10）。"
+    },
+    {
+      "seq": 22,
+      "as_of": "2026-12-06",
+      "verify": {
+        "mode": "dry_run",
+        "reason": "dry_run_no_biocheck_spend",
+        "biocheck_status": "dry_run_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_e979f47c3e10477a",
+      "metrics": {
+        "raw": {
+          "doi": null,
+          "pmid": "43121798",
+          "reg_stage": "同行评议文献(pubmed)",
+          "event_date": "2026-12-06",
+          "event_subtype": "new_literature",
+          "custom_list_id": "js_key_43",
+          "matched_company": "PD-1",
+          "subject_context": {
+            "phase": [
+              "LITERATURE"
+            ],
+            "sponsor": {
+              "name": "PD-1",
+              "object_id": "unresolved"
+            },
+            "conditions": [],
+            "brief_title": "The Collagen-LAIR1 axis as an emerging immune checkpoint in non-small cell lung cancer.",
+            "subject_kind": "literature",
+            "abstract_text": "Programmed cell death protein 1/programmed death-ligand 1 (PD-1/PD-L1) blockade has transformed the treatment of non-small cell lung cancer (NSCLC), yet stromal immune exclusion and adaptive suppression limit durable responses. Leukocyte-associated immunoglobulin-like receptor 1 (LAIR1; CD305) is an inhibitory collagen-binding receptor that links the extracellular matrix to immune signaling. This Mini Review examines the biological basis, cellular context, and therapeutic implications of the collagen-LAIR1 checkpoint in NSCLC. Experimental lung cancer studies show that increased collagen deposition can accompany CD8+ T-cell dysfunction and resistance to PD-1/PD-L1 blockade, while LAIR1 antagonism or ligand competition can restore antitumor activity in selected models. LAIR1 also influences myeloid cells, although its functions are context dependent: suppressive tumor-associated macrophage programs coexist with evidence that LAIR1 supports normal monocyte and lung macrophage homeostasis. Recent NSCLC studies additionally demonstrate collagen-based physical barriers and fibroblast-mediated immune exclusion that should not automatically be attributed to LAIR1 signaling. We critically evaluate anti-LAIR1 antibodies, LAIR2-based decoy molecules, extracellular-matrix interventions, and combinations with conventional checkpoint inhibitors. Finally, we propose spatially resolved, cell-type-specific biomarker strategies to distinguish receptor-dependent inhibition from collagen architecture and to guide prospective clinical validation. The collagen-LAIR1 axis is a biologically compelling, but clinically unvalidated, immunotherapy target in NSCLC.",
+            "interventions": [
+              {
+                "name": "PD-1",
+                "object_id": "unresolved"
+              }
+            ]
+          },
+          "canonical_member": "PD-1",
+          "custom_list_title": "江苏重点43家 v1",
+          "canonical_event_key": "m9:lit:pmid:43121798"
+        },
+        "items": [
+          {
+            "key": "reg_stage",
+            "unit": "",
+            "label": "事件阶段/类别",
+            "value": "同行评议文献(pubmed)",
+            "new_value": null,
+            "old_value": null,
+            "baseline_label": null
+          },
+          {
+            "key": "event_date",
+            "unit": "date",
+            "label": "事件/发布日期",
+            "value": "2026-12-06",
+            "new_value": null,
+            "old_value": null,
+            "baseline_label": null
+          },
+          {
+            "key": "pmid",
+            "unit": "",
+            "label": "PubMed PMID",
+            "value": "43121798",
+            "new_value": null,
+            "old_value": null,
+            "baseline_label": null
+          }
+        ]
+      },
+      "priority": "low",
+      "revision": 1,
+      "card_type": "fact_card",
+      "citations": [
+        {
+          "proposer": "PubMed / MEDLINE",
+          "record_id": "43121798",
+          "source_id": "pubmed",
+          "source_url": "https://pubmed.ncbi.nlm.nih.gov/43121798/",
+          "version_id": "9d6cec6d0104db3f0a3508a6ac6bf568272dd5be35e01bbf565c3c840c88bdb6",
+          "observed_at": "2026-12-06",
+          "snapshot_id": null,
+          "source_tier": "同行评议文献",
+          "media_sha256": [],
+          "support_note": "同行评议文献(pubmed)（2026-12-06）：The Collagen-LAIR1 axis as an emerging immune checkpoint in non-small cell lung cancer.",
+          "support_level": "direct_quote"
+        }
+      ],
+      "event_key": "m9:lit:pmid:43121798",
+      "event_time": "2026-12-06",
+      "alert_level": "worth_watching_hint",
+      "corrections": [],
+      "detected_at": "2026-12-06T12:00:00Z",
+      "detector_id": "m9_watchlist_reg_events",
+      "subject_ids": [
+        "43121798"
+      ],
+      "rule_version": "m9.watchlist_events.v2",
+      "schema_stage": "v1-preview",
+      "result_nature": "fact",
+      "subject_names": [
+        "PD-1 | The Collagen-LAIR1 axis as an emerging immune"
+      ],
+      "algorithm_kind": "M9",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [
+          "LITERATURE"
+        ],
+        "sponsor": {
+          "name": "PD-1",
+          "object_id": "unresolved"
+        },
+        "conditions": [],
+        "brief_title": "The Collagen-LAIR1 axis as an emerging immune checkpoint in non-small cell lung cancer.",
+        "subject_kind": "literature",
+        "abstract_text": "Programmed cell death protein 1/programmed death-ligand 1 (PD-1/PD-L1) blockade has transformed the treatment of non-small cell lung cancer (NSCLC), yet stromal immune exclusion and adaptive suppression limit durable responses. Leukocyte-associated immunoglobulin-like receptor 1 (LAIR1; CD305) is an inhibitory collagen-binding receptor that links the extracellular matrix to immune signaling. This Mini Review examines the biological basis, cellular context, and therapeutic implications of the collagen-LAIR1 checkpoint in NSCLC. Experimental lung cancer studies show that increased collagen deposition can accompany CD8+ T-cell dysfunction and resistance to PD-1/PD-L1 blockade, while LAIR1 antagonism or ligand competition can restore antitumor activity in selected models. LAIR1 also influences myeloid cells, although its functions are context dependent: suppressive tumor-associated macrophage programs coexist with evidence that LAIR1 supports normal monocyte and lung macrophage homeostasis. Recent NSCLC studies additionally demonstrate collagen-based physical barriers and fibroblast-mediated immune exclusion that should not automatically be attributed to LAIR1 signaling. We critically evaluate anti-LAIR1 antibodies, LAIR2-based decoy molecules, extracellular-matrix interventions, and combinations with conventional checkpoint inhibitors. Finally, we propose spatially resolved, cell-type-specific biomarker strategies to distinguish receptor-dependent inhibition from collagen architecture and to guide prospective clinical validation. The collagen-LAIR1 axis is a biologically compelling, but clinically unvalidated, immunotherapy target in NSCLC.",
+        "interventions": [
+          {
+            "name": "PD-1",
+            "object_id": "unresolved"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "",
+          "status": "unreplayed",
+          "missing_reason": "未回放或未过门（status=unreplayed）：仅允许产出‘值得跟的提示’，严禁发预警"
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "未核验放行（dry_run_unverified: dry_run_no_biocheck_spend）"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "非图跳类算法，本项不适用",
+          "status": "not_applicable",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "coverage_status=ok, known_as_of=2026-12-06T12:00:00Z",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "",
+          "status": "missing",
+          "missing_reason": "当前仅单一信源（无），尚无独立第二源佐证"
+        }
+      },
+      "guardrail_notice": "本卡仅陈述药审中心官方受理/加快通道公示事实，严禁据此直接推断获批概率、审评结果或临床成败。",
+      "methodology_note": "按自定义关注企业名单（精确法人全称及已核实全资/控股经营主体）纯规则匹配 CDE 新受理（IND/NDA 及同药 IND→NDA 推进）与加快通道名单。",
+      "headline_template": "【名单新文献】PD-1 相关新文献（同行评议文献(pubmed)，2026-12-06）：The Collagen-LAIR1 axis as an emerging immune checkpoint in non-small cell lung cancer."
+    }
+  ]
+}

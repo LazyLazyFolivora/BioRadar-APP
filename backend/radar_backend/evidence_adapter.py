@@ -1,0 +1,183 @@
+"""Adapters for observed MCP v3 envelopes and v1-preview cards.
+
+An inspected original is an evidence fragment, never an upstream event card or
+an implicitly verified claim. Raw fields and multi-version citations are kept.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+
+
+def envelope(payload: dict) -> dict:
+    nested = payload.get("ontology_envelope")
+    return nested if isinstance(nested, dict) else payload
+
+
+def coverage(payload: dict) -> dict:
+    env = envelope(payload)
+    ledger = env.get("coverage_ledger") or payload.get("coverage") or {}
+    return {
+        "status": env.get("status", "unresolved"),
+        "as_of_date": env.get("as_of", env.get("as_of_date")),
+        "coverage": ledger,
+        "coverage_statement": payload.get("coverage_statement") or env.get("denominator", ""),
+        "sources_fresh_to": payload.get("sources_fresh_to") or ledger.get("sources_fresh_to", {}),
+        "guardrail_note": env.get("guardrail_notice") or payload.get("guardrail_note"),
+        "rank_withheld_reason": env.get("rank_withheld_reason"),
+        "source_three_parts": env.get("source_three_parts", {}),
+        "is_preview": payload.get("is_preview", False),
+        "preview_notice": payload.get("preview_notice"),
+        "stale_sources": payload.get("stale_sources", []),
+        "slot_empty": payload.get("phase2b_slot_empty", payload.get("slot_empty", [])),
+    }
+
+
+def card_fields(raw: dict, payload: dict) -> dict:
+    card = copy.deepcopy(raw)
+    env = envelope(payload)
+    card["is_preview"] = bool(payload.get("is_preview") or env.get("is_preview") or card.get("is_preview"))
+    if card.get("schema_version") == "bioradar.upstream_card.v1":
+        refs = card.get("citations") or []
+        current = next((r for r in refs if r.get("support_note") == "current_version"), None)
+        current = current or (refs[0] if refs else {})
+        verification = card.get("verify") or {}
+        card.update(
+            record_kind="upstream_card",
+            card_revision=str(card.get("revision", "")),
+            evidence_version_id=current.get("version_id"),
+            source_name=current.get("proposer") or current.get("source_id") or "未提供来源名称",
+            source_tier=current.get("source_tier"),
+            summary=card.get("headline_template", ""),
+            support_note=card.get("guardrail_notice", ""),
+            as_of_date=card.get("as_of", env.get("as_of")),
+            event_date=card.get("event_time"),
+            verification_status=verification.get("biocheck_status", "pending"),
+            is_preview=card["is_preview"],
+        )
+        # Even an apparent success code cannot override an explicit publication veto.
+        if (
+            verification.get("allow_auto_publish") is not True
+            or card["is_preview"]
+            or verification.get("mode") == "dry_run"
+        ):
+            card["verification_status"] = "pending"
+        if card.get("card_type") == "judgment_card":
+            card["result_nature"] = "judgment"
+    return card
+
+
+def inspected_evidence(payload: dict) -> list[dict]:
+    """Only the observed evidence_inspect schema is accepted, not arbitrary text."""
+    env = envelope(payload)
+    if "ontology_envelope" not in payload or env.get("status") not in {"ok", "incomplete_coverage"}:
+        return []
+    records = []
+    for item in payload.get("inspected", []):
+        if not isinstance(item, dict):
+            continue
+        if (
+            item.get("found") is not True
+            or item.get("parse_gate_blocked") is not False
+            or not all(
+                isinstance(item.get(k), str) and item[k].strip()
+                for k in ("version_id", "source_id", "record_id", "excerpt")
+            )
+        ):
+            continue
+        identity = [item["source_id"], item["record_id"], item["version_id"], item["excerpt"]]
+        key = hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
+        records.append(
+            {
+                "card_id": "evidence:" + key,
+                "record_kind": "evidence_fragment",
+                "upstream_card_id": None,
+                "card_revision": item["version_id"],
+                "evidence_version_id": item["version_id"],
+                "result_nature": {"fact": "fact", "judgment": "judgment"}.get(
+                    env.get("result_nature"), "clue"
+                ),
+                "verification_status": "pending",
+                "source_name": item["source_id"],
+                "source_tier": (env.get("source_three_parts") or {}).get("source_tier"),
+                "summary": item["excerpt"],
+                "title": item.get("title"),
+                "support_note": "版本锚定原件摘录；只支持摘录中的陈述，不代表临床结论或事件卡已核验。",
+                "as_of_date": env.get("as_of"),
+                "is_preview": bool(payload.get("is_preview") or env.get("is_preview")),
+                "citations": [copy.deepcopy(item)],
+                "original": copy.deepcopy(item),
+                "guardrail_notice": env.get("guardrail_notice"),
+            }
+        )
+    return records
+
+
+def publication_blocked(card: dict) -> bool:
+    return bool(
+        card.get("is_preview")
+        or card.get("card_type") == "update_notice_card"
+        or card.get("parse_gate_blocked")
+        or (card.get("verify") or {}).get("allow_auto_publish") is False
+        or (card.get("verify") or {}).get("mode") == "dry_run"
+    )
+
+
+def structured_evidence(tool: str, arguments: dict, payload: dict) -> list[dict]:
+    """Preserve a trusted MCP result as a citation snapshot, not a fabricated event card."""
+    if tool not in {"facts_fetch", "facts_aggregate", "scope_slice", "graph_hop", "evidence_search"}:
+        return []
+    env = envelope(payload)
+    if "ontology_envelope" not in payload or env.get("status") not in {"ok", "incomplete_coverage"}:
+        return []
+    if tool == "facts_fetch" and not any(
+        isinstance(item, dict) and item.get("found") is not False for item in payload.get("items", [])
+    ):
+        return []
+    body = {k: v for k, v in payload.items() if k != "ontology_envelope"}
+    if not body:
+        return []
+    identity = json.dumps([tool, arguments, payload], sort_keys=True, ensure_ascii=False)
+    key = hashlib.sha256(identity.encode()).hexdigest()
+    refs = {}
+
+    def visit(value):
+        if isinstance(value, dict):
+            version = value.get("version_id")
+            if isinstance(version, str) and version:
+                refs.setdefault(version, {"version_id": version, "source": value.get("source", {})})
+            for child in value.values():
+                visit(child)
+        elif isinstance(value, list):
+            for child in value:
+                visit(child)
+
+    visit(body)
+    return [
+        {
+            "card_id": "snapshot:" + key,
+            "record_kind": "mcp_result",
+            "upstream_card_id": None,
+            "card_revision": key,
+            "evidence_version_id": next(iter(refs)) if len(refs) == 1 else None,
+            "result_nature": {"fact": "fact", "judgment": "judgment"}.get(env.get("result_nature"), "clue"),
+            "verification_status": "provided_by_upstream",
+            "source_name": "MCP · " + tool,
+            "summary": json.dumps(body, ensure_ascii=False),
+            "support_note": "MCP 结构化查询结果；陈述范围以本次查询参数、截止日期和覆盖说明为限。",
+            "as_of_date": env.get("as_of"),
+            "is_preview": bool(payload.get("is_preview") or env.get("is_preview")),
+            "guardrail_notice": env.get("guardrail_notice"),
+            "citations": list(refs.values()),
+            "tool": tool,
+            "arguments": copy.deepcopy(arguments),
+            "raw_result": copy.deepcopy(payload),
+        }
+    ]
+
+
+def writing_material(card: dict) -> dict:
+    # The full snapshot stays in PostgreSQL. Avoid sending duplicate raw JSON to the model.
+    return {k: v for k, v in card.items() if k not in {"raw_result", "verification_receipt"}}

@@ -1,0 +1,185 @@
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Generic, Literal, TypeVar
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+T = TypeVar("T")
+
+
+class Envelope(BaseModel, Generic[T]):
+    code: int = 0
+    status: str = "normal"
+    message: str = "ok"
+    contract_version: str = "v1.1"
+    coverage_statement: str = ""
+    total: int | None = None
+    data: T
+
+
+class GenerateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    prompt: str = Field(min_length=2, max_length=4000)
+    scope: dict[str, str] = Field(default_factory=dict, max_length=20)
+    as_of_date: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+    @field_validator("prompt")
+    @classmethod
+    def nonblank_prompt(cls, value: str) -> str:
+        if len(value.strip()) < 2:
+            raise ValueError("研究问题不能是空白")
+        return value.strip()
+
+    @field_validator("scope")
+    @classmethod
+    def bounded_scope(cls, value: dict[str, str]) -> dict[str, str]:
+        if any(len(key) > 64 or len(item) > 500 for key, item in value.items()):
+            raise ValueError("范围参数过长")
+        return value
+
+    @field_validator("as_of_date")
+    @classmethod
+    def real_date(cls, value: str | None) -> str | None:
+        if value is not None:
+            date.fromisoformat(value)
+        return value
+
+
+class CreateTopicRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    recipe_id: UUID
+    topic_name: str = Field(min_length=1, max_length=200)
+    pin_to_home: bool = True
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(max_length=128)
+    password: str = Field(max_length=256)
+
+
+class JobView(BaseModel):
+    job_id: str
+    kind: str
+    status: Literal["queued", "running", "succeeded", "failed"]
+    attempt_count: int
+    result_id: str | None
+    result: dict
+    error_code: str | None
+    error_message: str | None
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class ReaderSource(BaseModel):
+    name: str
+    title: str = ""
+    published_at: str | None = None
+    url: str | None = None
+
+
+class Citation(BaseModel):
+    citation_no: int
+    card_id: str
+    card_revision: str | None = None
+    evidence_version_id: str | None = None
+    source_name: str
+    result_nature: str
+    support_note: str
+    snapshot: dict
+    reader_sources: list[ReaderSource] = Field(default_factory=list)
+
+
+class ArticleSummary(BaseModel):
+    id: str
+    kind: str
+    source: str
+    topic_id: str | None
+    revision: int
+    title: str
+    summary: str
+    published_at: datetime
+    as_of_date: str | None
+    tags: list[str]
+    is_demo: bool
+    recommendation_reasons: list[str] = Field(default_factory=list)
+
+
+class ArticleDetail(ArticleSummary):
+    body: str
+    sections: list[dict]
+    coverage: dict
+    citations: list[Citation]
+
+
+class ArticlePage(BaseModel):
+    items: list[ArticleSummary]
+    next_cursor: str | None
+
+
+class TopicView(BaseModel):
+    topic_id: str
+    label: str
+    title: str
+    source: Literal["platform", "user"]
+    prompt: str
+    scope: dict[str, str]
+    recipe: dict
+    config_revision: int
+    pin_to_home: bool
+    status: str
+    local_save_status: Literal["saved"]
+    upstream_save_status: str
+    push_enabled: bool
+    execution_mode: Literal["local_agent"]
+    created_at: datetime
+
+
+class ReportSummary(ArticleSummary):
+    report_id: str
+    badges: list[str]
+    biocheck_status: str
+    content_available: bool
+
+
+class TopicList(BaseModel):
+    live_topics: list[TopicView]
+    reports: list[ReportSummary]
+
+
+class TopicDetail(TopicView):
+    latest_report: ArticleSummary | None
+    reports: ArticlePage
+
+
+class TopicCreated(BaseModel):
+    topic: TopicView
+    saved: bool
+    upstream_saved: bool
+    push_enabled: bool
+
+
+class Recipe(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1, max_length=200)
+    objective: str = Field(min_length=2, max_length=4000)
+    questions: list[str] = Field(min_length=1, max_length=12)
+    scope: dict[str, str] = Field(default_factory=dict)
+    preferred_tools: list[str] = Field(default_factory=list, max_length=10)
+
+
+class DraftSection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    heading: str = Field(min_length=1, max_length=100)
+    text: str = Field(min_length=1, max_length=5000)
+    nature: Literal["fact", "clue", "judgment"]
+    citation_ids: list[str] = Field(min_length=1, max_length=30)
+
+
+class Draft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1, max_length=300)
+    summary: str = Field(min_length=1, max_length=1000)
+    tags: list[str] = Field(default_factory=list, max_length=20)
+    sections: list[DraftSection] = Field(min_length=1, max_length=12)

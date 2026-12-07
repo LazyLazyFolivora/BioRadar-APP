@@ -1,0 +1,130 @@
+{
+  "_meta": {
+    "project": "BioRadar 药研雷达 Mobile APP — 前端初版标准 Mock 数据契约 v2.0",
+    "version": "v2.0-2026-12-04",
+    "contract_alignment": "严格对齐《09》统一6入参/5输出 + interface_b.v1.2 + L2只读MCP工具编排 + MinIO + BioCheck",
+    "red_lines": [
+      "顶栏不暴露内部工程词（如江苏43家），统一使用战略视域名称（江苏动态/全国格局/长三角对标等）",
+      "严禁新增黑盒AI评分字段（如 score: 95）",
+      "严禁混淆 result_nature: fact（确定事实）与 clue（可能相关·线索）",
+      "MCP低代码编排仅允许调用白名单只读本体工具，且强锁 BioCheck 与四态覆盖闸",
+      "严禁展示个人联系人姓名/电话/邮箱"
+    ]
+  },
+  "screen1b_scope_switcher": {
+    "default_label": "江苏动态",
+    "space_scopes": [
+      { "code": "GLOBAL", "label": "全球视野" },
+      { "code": "CN", "label": "全国格局" },
+      { "code": "320000", "label": "江苏动态", "active": true },
+      { "code": "YRD", "label": "长三角对标" },
+      { "code": "GBA", "label": "粤港澳" },
+      { "code": "BTH", "label": "京津冀" }
+    ],
+    "jiangsu_sub_parks": ["全省", "南京", "苏州 BioBAY", "泰州医药城", "连云港"],
+    "monitoring_pools": [
+      { "pool_id": "js_focus_43", "label": "省重点标杆企", "subtitle": "已核 43 家（6龙头+32专精+5重点）", "editable": true },
+      { "pool_id": "listed_600", "label": "上市药企盘", "subtitle": "A/港/美 600 家法定披露", "editable": false },
+      { "pool_id": "univ_coop", "label": "校企合作清单", "subtitle": "自定义 18 家", "editable": true }
+    ],
+    "entity_merge_modes": [
+      { "code": "group", "label": "含集团子公司", "default": true },
+      { "code": "legal_entity", "label": "仅单法人", "default": false }
+    ]
+  },
+  "screen2b_mcp_topic_builder": {
+    "description": "LLM 将自然语言业务需求编译为透明、只读、可校验的 MCP 本体工具配方，生成可置顶的活专题",
+    "sample_input_prompt": "帮我拉一个专题：盯住江苏和上海在做小核酸/siRNA的企业，每周汇总 CDE 受理、III 期进展、FDA 警告信，并附管线原图。",
+    "compiled_mcp_recipe": {
+      "topic_id": "topic_mcp_sirna_jssh",
+      "topic_name": "小核酸苏沪",
+      "pinned_to_home": true,
+      "read_only_tools": [
+        { "tool": "atlas.region_org_posture", "args": { "regions": ["320000", "310000"], "group_mode": "group" } },
+        { "tool": "atlas.ingredient_filter", "args": { "modality": "siRNA/小核酸" } },
+        { "tool": "bioradar.watchlist_feed", "args": { "signals": ["M1_version_diff", "M8_graph_ripple"] } },
+        { "tool": "weknora.semantic_search", "args": { "intent_code": "quality_gmp_enforce" } },
+        { "tool": "fabric.media_lookup", "args": { "categories": ["pipeline_chart", "news_figure"] } }
+      ],
+      "locked_guardrails": {
+        "biocheck_required": true,
+        "fact_clue_separation": true,
+        "coverage_gate_four_state": true,
+        "no_blackbox_score": true
+      },
+      "dry_run_preview": {
+        "status": "normal",
+        "matched_events_90d": 19,
+        "matched_media_charts": 3,
+        "sample_orgs": ["前沿生物(南京)", "瑞博生物(苏州)"]
+      }
+    }
+  },
+  "tab1_pulse_home": {
+    "status": "normal",
+    "active_scope": { "space": "江苏动态", "park": "全省", "pool": "省重点标杆企", "group_mode": "group" },
+    "pinned_live_topics": [
+      { "topic_id": "topic_region_rank", "label": "区域对标", "editable": true },
+      { "topic_id": "topic_frontier_tracks", "label": "前沿赛道", "editable": true },
+      { "topic_id": "topic_global_alert", "label": "出海警戒", "editable": true },
+      { "topic_id": "topic_pharm_7", "label": "药学七向", "editable": true }
+    ],
+    "telemetry_bar": {
+      "monthly_new_acceptances": 128,
+      "overseas_moves": 14,
+      "regulatory_alerts": 3
+    },
+    "important_signals": [
+      {
+        "rank": 1,
+        "event_id": "b59bd8b453e0d3eac9bd3a9a354e77fbd5c98db4571351b483ae7ba7035f54b9",
+        "object_id": "org:cn_name:苏州盛迪亚生物医药有限公司",
+        "company_group": "江苏恒瑞医药股份有限公司",
+        "title": "恒瑞医药（苏州盛迪亚）SHR-8068 联合阿得贝利单抗胆道癌 III 期临床登记（CTR20254313）",
+        "result_nature": "fact",
+        "source_tier": "official_structured",
+        "biocheck_status": "passed",
+        "source": "cde_ctr",
+        "version_id": "20788aa588c69a1202b92ab9f20af5adc442301d26cb14117d630a999c56c536"
+      },
+      {
+        "rank": 2,
+        "event_id": "evt_hkex_innovent_2026_p19",
+        "object_id": "org:hkex:01801",
+        "company_group": "信达生物制药集团",
+        "title": "信达生物 2026 中报披露多款双抗与 ADC 临床后期管线更新",
+        "result_nature": "fact",
+        "source_tier": "official_structured",
+        "biocheck_status": "passed",
+        "evidence_kind": "image",
+        "related_media": [{ "media_sha256": "8c91d4_demo_p19", "page_no": 19, "category": "pipeline_chart" }]
+      },
+      {
+        "rank": 3,
+        "event_id": "evt_ctgov_btk_term_01",
+        "title": "海外 BTK 抑制剂 III 期临床终止 · 同靶点江苏 2 企待核",
+        "result_nature": "fact",
+        "algorithm_trigger": "M1_version_diff",
+        "guardrail_note": "试验终止不等同于靶点机制失败",
+        "cross_domain_clues": [
+          { "result_nature": "clue", "algorithm_trigger": "M8_graph_ripple", "summary": "同靶点在研涉及江苏 2 家重点企（待核线索）" }
+        ]
+      }
+    ]
+  },
+  "tab4_radar_benchmark": {
+    "status": "normal",
+    "regional_comparison_class1_ind_1y": [
+      { "region": "江苏", "count": 184, "highlight": true },
+      { "region": "上海", "count": 171, "highlight": false },
+      { "region": "北京", "count": 128, "highlight": false },
+      { "region": "广东", "count": 110, "highlight": false }
+    ],
+    "m5_track_trends": [
+      { "track": "GLP-1 / 代谢", "new_trials_quarter": 18, "trend_label": "升温", "jiangsu_orgs": 7 },
+      { "track": "ADC 偶联药物", "new_trials_quarter": 24, "trend_label": "领跑", "jiangsu_orgs": 11 },
+      { "track": "双抗 / 小核酸", "new_trials_quarter": 15, "trend_label": "升温", "jiangsu_orgs": 9 }
+    ],
+    "coverage_statement": "基于已核属地与首批精核 43 家重点标杆企业集团口径统计；未核属地单列不混入确定计数。"
+  }
+}
