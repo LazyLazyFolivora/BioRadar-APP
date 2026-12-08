@@ -1,0 +1,282 @@
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+from datetime import timedelta
+
+from fastapi import HTTPException
+from sqlalchemy import and_, func, or_, select, text
+
+from .config import Configuration
+from .errors import PipelineError
+from .generation import Pipeline
+from .storage import Content, ContentCitation, ContentRevision, Database, GenerationJob, new_id, now
+from .upstream import digest
+from .workers import TRANSIENT_DATABASE_ERRORS
+
+logger = logging.getLogger(__name__)
+
+
+class Jobs:
+    def __init__(self, db: Database, config: Configuration):
+        self.db, self.config = db, config
+
+    def submit(
+        self,
+        *,
+        kind: str,
+        owner: str | None,
+        prompt: str,
+        scope: dict,
+        key: str,
+        as_of_date: str | None = None,
+        topic_id: str | None = None,
+        recipe: dict | None = None,
+        skill_id: str | None = None,
+        preset_key: str | None = None,
+        window: dict | None = None,
+        publication_mode: str = "manual",
+        retry_of: str | None = None,
+        _session=None,
+        _config=None,
+    ) -> GenerationJob:
+        config = _config or self.config.effective(self.db)
+        identity = f"user:{owner}:{kind}" if owner else f"platform:{preset_key}:{kind}"
+        request = {
+            "kind": kind,
+            "source": "user" if owner else "platform",
+            "prompt": prompt,
+            "scope": scope,
+            "as_of_date": as_of_date,
+            "topic_id": topic_id,
+            "recipe": recipe,
+            "window": window,
+            "preset_key": preset_key,
+            "publication_mode": publication_mode,
+            "retry_of": retry_of,
+        }
+        fingerprint = digest(request)
+        with contextlib.nullcontext(_session) if _session is not None else self.db.session.begin() as session:
+            # Serialize submissions by principal so the pending-job cap is effective under concurrency.
+            session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                {"key": f"user:{owner}" if owner else identity},
+            )
+            existing = session.scalar(
+                select(GenerationJob).where(
+                    GenerationJob.idempotency_scope == identity, GenerationJob.idempotency_key == key
+                )
+            )
+            if existing:
+                if existing.request_hash != fingerprint:
+                    raise HTTPException(409, "该幂等键已经用于不同的请求")
+                return existing
+            if owner:
+                count = session.scalar(
+                    select(func.count())
+                    .select_from(GenerationJob)
+                    .where(
+                        GenerationJob.owner_user_id == owner, GenerationJob.status.in_(["queued", "running"])
+                    )
+                )
+                if count >= config.policy.max_pending_per_user:
+                    raise HTTPException(429, "等待中的任务较多，请完成后再提交")
+            job = GenerationJob(
+                kind=kind,
+                owner_user_id=owner,
+                topic_id=topic_id,
+                idempotency_scope=identity,
+                idempotency_key=key,
+                request_hash=fingerprint,
+                input_json={**request, "config": config.snapshot(kind, prompt, skill_id)},
+            )
+            session.add(job)
+            session.flush()
+            return job
+
+    def claim(self, job_id: str | None = None) -> GenerationJob | None:
+        with self.db.session.begin() as session:
+            eligible = or_(
+                and_(GenerationJob.status == "queued", GenerationJob.available_at <= now()),
+                and_(GenerationJob.status == "running", GenerationJob.lease_until < now()),
+            )
+            stmt = select(GenerationJob).where(eligible).order_by(GenerationJob.created_at, GenerationJob.id)
+            if job_id:
+                stmt = stmt.where(GenerationJob.id == job_id)
+            job = session.scalar(stmt.with_for_update(skip_locked=True).limit(1))
+            if not job:
+                return None
+            policy = job.input_json["config"]["policy"]
+            if job.attempt_count >= policy["max_attempts"]:
+                job.status, job.error_code = "failed", "attempts_exhausted"
+                job.error_message, job.finished_at = "工作进程多次中断，重试次数已用尽", now()
+                return None
+            job.status = "running"
+            job.attempt_count += 1
+            job.lease_token = new_id()
+            job.lease_until = now() + timedelta(seconds=policy["lease_seconds"])
+            job.error_code = job.error_message = None
+            session.flush()
+            return job
+
+    def renew(self, job: GenerationJob) -> bool:
+        with self.db.session.begin() as session:
+            current = session.scalar(
+                select(GenerationJob).where(GenerationJob.id == job.id).with_for_update()
+            )
+            if current.status != "running" or current.lease_token != job.lease_token:
+                return False
+            current.lease_until = now() + timedelta(
+                seconds=job.input_json["config"]["policy"]["lease_seconds"]
+            )
+            return True
+
+    def finish(self, job: GenerationJob, output: dict):
+        with self.db.session.begin() as session:
+            from .sync import assert_current_materials
+
+            assert_current_materials(session, output.get("citations", []))
+            current = session.scalar(
+                select(GenerationJob).where(GenerationJob.id == job.id).with_for_update()
+            )
+            if current.status != "running" or current.lease_token != job.lease_token:
+                return False  # A reclaimed worker can never publish stale work.
+            if job.kind != "compile":
+                draft, cards = output["draft"], output["citations"]
+                content = Content(
+                    kind=job.kind,
+                    source=job.input_json["source"],
+                    owner_user_id=job.owner_user_id,
+                    topic_id=job.topic_id,
+                    requested_at=job.created_at,
+                    input_scope=job.input_json["scope"],
+                    is_demo=output["is_demo"],
+                    status="published"
+                    if job.owner_user_id or job.input_json.get("publication_mode") == "auto"
+                    else "draft",
+                    published_at=now()
+                    if job.owner_user_id or job.input_json.get("publication_mode") == "auto"
+                    else None,
+                    dedupe_key=digest(
+                        [(c["card_id"], c.get("card_revision"), c.get("evidence_version_id")) for c in cards]
+                    ),
+                )
+                session.add(content)
+                session.flush()
+                numbers = {c["card_id"]: i + 1 for i, c in enumerate(cards)}
+                body = "\n\n".join(
+                    f"## {s['heading']}\n{s['text']} " + "".join(f"[{numbers[c]}]" for c in s["citation_ids"])
+                    for s in draft["sections"]
+                )
+                dates = [str(c["as_of_date"]) for c in cards if c.get("as_of_date")]
+                from .reader_metadata import project_cards
+                session.add(
+                    ContentRevision(
+                        content_id=content.id,
+                        revision=1,
+                        title=draft["title"],
+                        summary=draft["summary"],
+                        body=body,
+                        sections_json=draft["sections"],
+                        subject_tags=draft["tags"],
+                        document_json=project_cards(cards),
+                        as_of_date=min(dates) if dates else None,
+                        coverage_json={
+                            "sources": output["query"]["coverage"],
+                            "gaps": output["query"]["gaps"],
+                            "stop_reason": output["query"]["stop_reason"],
+                            "is_demo": output["is_demo"],
+                            "review": output["review"],
+                        },
+                    )
+                )
+                session.flush()
+                for card in cards:
+                    session.add(
+                        ContentCitation(
+                            content_id=content.id,
+                            revision=1,
+                            citation_no=numbers[card["card_id"]],
+                            upstream_card_id=card["card_id"],
+                            upstream_card_revision=card.get("card_revision"),
+                            evidence_version_id=card.get("evidence_version_id"),
+                            result_nature=card["result_nature"],
+                            snapshot_json=card,
+                        )
+                    )
+                current.result_content_id = content.id
+                from .documents import notify_publication
+
+                session.flush()
+                notify_publication(session, content)
+            current.result_json = output
+            current.status, current.finished_at = "succeeded", now()
+            current.lease_token = current.lease_until = None
+            return True
+
+    def fail(self, job: GenerationJob, exc: PipelineError):
+        with self.db.session.begin() as session:
+            current = session.scalar(
+                select(GenerationJob).where(GenerationJob.id == job.id).with_for_update()
+            )
+            if current.status != "running" or current.lease_token != job.lease_token:
+                return
+            policy = job.input_json["config"]["policy"]
+            retry = exc.retryable and current.attempt_count < policy["max_attempts"]
+            current.status = "queued" if retry else "failed"
+            current.error_code, current.error_message = exc.code, exc.message
+            current.result_json = exc.details
+            current.available_at = now() + timedelta(
+                seconds=policy["retry_delay_seconds"] * current.attempt_count
+            )
+            current.finished_at = None if retry else now()
+            current.lease_token = current.lease_until = None
+
+
+async def run_one(jobs: Jobs, pipeline: Pipeline, job_id: str | None = None) -> bool:
+    job = await asyncio.to_thread(jobs.claim, job_id)
+    if not job:
+        return False
+
+    async def heartbeat():
+        while True:
+            await asyncio.sleep(max(1, job.input_json["config"]["policy"]["lease_seconds"] // 3))
+            if not await asyncio.to_thread(jobs.renew, job):
+                raise PipelineError("lease_lost", "任务租约已由另一工作进程接管")
+
+    async def execute():
+        budget = job.input_json["config"]["budget"]["max_seconds"]
+        # Query has its own deadline. Reserve bounded time for compilation, writing and review.
+        async with asyncio.timeout(
+            budget + 4 * job.input_json["config"]["model"]["llm_timeout_seconds"] + 30
+        ):
+            return await pipeline.run(job.input_json, job.owner_user_id or "platform")
+
+    pulse = asyncio.create_task(heartbeat())
+    work = asyncio.create_task(execute())
+    try:
+        done, _ = await asyncio.wait({pulse, work}, return_when=asyncio.FIRST_COMPLETED)
+        if pulse in done:
+            await pulse
+        output = await work
+        await asyncio.to_thread(jobs.finish, job, output)
+    except PipelineError as exc:
+        await asyncio.to_thread(jobs.fail, job, exc)
+    except TimeoutError:
+        await asyncio.to_thread(jobs.fail, job, PipelineError("task_timeout", "生成任务超时", retryable=True))
+    except TRANSIENT_DATABASE_ERRORS:
+        # A transient database failure is not a bad generation result. Keep the
+        # lease-fenced task recoverable instead of recording a terminal internal_error.
+        raise
+    except Exception:
+        logger.exception("Generation failed job_id=%s", job.id)
+        await asyncio.to_thread(
+            jobs.fail, job, PipelineError("internal_error", "任务处理失败，请查看服务端日志")
+        )
+    finally:
+        for task in (pulse, work):
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
+    return True

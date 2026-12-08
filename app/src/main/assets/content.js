@@ -1,0 +1,459 @@
+'use strict';
+
+const generatedFeed = { mine: false, cursors: [null], page: 1 };
+const readerColumns = { regulatory: '监管', industry: '产业', clinical: '临床', research: '科研', frontline: '一线' };
+
+function entityTagChips(tags) {
+  return node('div', 'entity-tags', ...list(tags).map(tag => button(tag.label || '相关内容', () => openTagPage(tag.tag_id), 'entity-tag')));
+}
+
+function socialSource(url) {
+  try {
+    const parsed = new URL(url);
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return null;
+    const link = node('a', 'article-source-link', '查看原帖 ↗');
+    link.href = parsed.href; link.target = '_blank'; link.rel = 'noopener noreferrer';
+    return link;
+  } catch (_) { return null; }
+}
+
+function commentaryTime(value) {
+  if (!value) return '';
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(value)) return value + '（北京时间）';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) + '（北京时间）';
+}
+
+async function openTagPage(tagId, page = 1, column = '') {
+  const serial = openContentPanel('相关内容');
+  const target = $('contentBody');
+  target.replaceChildren(notice('加载标签内容…'));
+  try {
+    const [feed, summary] = await Promise.all([
+      mobileApi.request('/tags/' + encodeURIComponent(tagId) + '/feed', { params: { page, page_size: 20, ...(column ? { column } : {}) } }),
+      mobileApi.request('/tags/' + encodeURIComponent(tagId) + '/summary')
+    ]);
+    if (!current('content', serial)) return;
+    const filters = node('div', 'entity-tags', ...Object.entries({ '': '全部', ...readerColumns }).map(([code, label]) => {
+      const control = button(label, () => openTagPage(tagId, 1, code), 'entity-tag');
+      control.setAttribute('aria-pressed', String(code === column)); return control;
+    }));
+    const controls = node('div', 'form-row content-actions');
+    if (page > 1) controls.append(button('上一页', () => openTagPage(tagId, page - 1, column)));
+    if (feed.data.next_page) controls.append(button('下一页', () => openTagPage(tagId, feed.data.next_page, column)));
+    target.replaceChildren(...[node('h2', '', feed.data.tag?.label || '相关内容'),
+      (feed.mock || summary.mock) && notice('演示数据', 'coverage'),
+      summary.status === 'summary_unavailable' ? notice('暂无概况。' + (summary.coverage_statement || ''), 'coverage') : overlapStatus(summary),
+      ...renderDocumentBlocks({ blocks: summary.data.blocks }),
+      summary.status === 'normal' && summary.coverage_statement && node('p', 'article-limitation', summary.coverage_statement),
+      filters, ...list(feed.data.items).map(generatedArticleCard),
+      !list(feed.data.items).length && notice('该标签下暂无可见内容。'), controls].filter(Boolean));
+  } catch (error) {
+    if (current('content', serial)) target.replaceChildren(notice(message(error), '', () => openTagPage(tagId, page, column)));
+  }
+}
+
+function documentNotices(article) {
+  return list(article.corrections).slice().reverse().map(change => node('aside',
+    'document-change ' + (change.type === 'withdrawal' ? 'withdrawal-notice' : ''),
+    node('strong', '', (change.type === 'withdrawal' ? (article.withdrawn ? '本文已撤回' : '历史撤回记录') : ({ terminal_closure: '事项已结案', correction: '内容已更正' })[change.type]) || '内容更新'),
+    change.at && node('small', '', change.at),
+    node('p', '', change.summary || change.reason),
+    ...(change.before || change.after ? [node('details', '', node('summary', '', '查看变更'),
+      change.before && node('p', '', '此前：' + change.before), change.after && node('p', '', '现在：' + change.after))] : [])));
+}
+
+function judgmentBox(item) {
+  if (!item) return null;
+  const states = { open: '待跟踪', tracking: '跟踪中', confirmed: '已有确认', refuted: '已证伪', expired: '已到期',
+    corrected: '已更正', corroborated: '已有旁证', retracted: '已撤回', closed: '已结案', decayed: '已到期' };
+  return node('aside', 'document-judgment', node('strong', '', (item.alert_level === 'worth_watching_hint' ? '值得跟' : '研判') + ' · ' + (states[item.state] || '状态待确认')),
+    node('p', '', item.claim), item.why_flagged && node('p', '', item.why_flagged),
+    node('h4', '', '也可能是'), ...list(item.alternatives).map(text => node('p', '', text)),
+    node('h4', '', '出现以下情况则撤回'), ...list(item.falsifiers).map(text => node('p', '', text)),
+    item.review_by && node('p', 'inline-status', '复看日期：' + item.review_by),
+    ...list(item.state_history).map(h => node('p', 'inline-status', [h.at, states[h.state] || '状态更新', h.note].filter(Boolean).join(' · '))));
+}
+
+function renderDocumentBlocks(article, byCard = new Map()) {
+  const citations = new Map(list(article.citations).map(c => [c.id, c]));
+  function footnotes(ids) {
+    const result = node('span', 'article-footnotes');
+    for (const id of list(ids)) {
+      const citation = citations.get(id);
+      for (const number of byCard.get(id) || []) {
+        result.append(button('[' + number + ']', () => {
+          const source = $('citation-' + number);
+          if (source) { source.open = true; source.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+        }, 'text-button article-footnote'));
+      }
+      if (citation?.support_level && citation.support_level !== 'stated_done' && citation.support_note) {
+        result.append(node('span', 'article-limitation', citation.support_note));
+      }
+    }
+    return result;
+  }
+  return list(article.blocks).flatMap(block => {
+    let element;
+    const natureClass = value => value === 'fact' ? '' : ' document-inference';
+    switch (block.type) {
+      case 'heading': element = node('h' + Math.min(5, Math.max(3, Number(block.level || 1) + 2)), '', block.text); break;
+      case 'paragraph': element = node('p', 'content-paragraph' + natureClass(block.nature), readerProse(block.text), footnotes(block.citation_ids)); break;
+      case 'bullet_list': element = node('ul', 'document-list', ...list(block.items).map(i => node('li', natureClass(i.nature), readerProse(i.text), footnotes(i.citation_ids)))); break;
+      case 'stat_row': element = node('div', 'document-stats', ...list(block.items).map(i => node('div', '',
+        node('span', '', i.label), node('strong', '', String(i.value ?? '—') + (i.unit || '')), node('small', '', i.subtext), footnotes(i.citation_ids)))); break;
+      case 'table': element = node('div', 'document-table', node('table', '',
+        node('caption', '', block.caption), node('thead', '', node('tr', '', ...list(block.columns).map(c => node('th', '', c)))),
+        node('tbody', '', ...list(block.rows).map(row => node('tr', '', ...list(row).map(c => node('td', '', String(c ?? '—'))))))), footnotes(block.citation_ids)); break;
+      case 'figure': {
+        const media = node('div');
+        element = node('figure', '', media, node('figcaption', '', block.caption), footnotes([block.citation_id]));
+        if (block.media_sha256) loadMedia(media, block.media_sha256, block.caption || '资料配图');
+        break;
+      }
+      case 'callout': element = node('aside', 'document-change', block.text); break;
+      case 'coverage_note': element = node('p', 'article-limitation', block.text); break;
+      case 'judgment_box': element = judgmentBox(article.judgment); break;
+      case 'expert_commentary': element = node('aside', 'expert-commentary',
+        node('div', 'form-row', node('strong', '', block.author_name || '评议'), pill(({ support: '支持', question: '质疑', supplement: '补充' })[block.stance] || '补充', 'clue')),
+        node('small', '', [block.author_handle, ({ x: 'X', bluesky: 'Bluesky' })[block.platform] || block.platform,
+          ({ official_fast: '官方快讯', media: '媒体', expert: '专家' })[block.account_tier] || block.account_tier, commentaryTime(block.posted_at)].filter(Boolean).join(' · ')),
+        node('p', 'article-limitation', '观点摘录，未核实'), node('blockquote', '', block.quote_original),
+        node('ul', '', ...list(block.points_zh).map(point => node('li', '', point))),
+        block.has_image_unread && node('p', 'article-limitation', '原帖带图，以上要点未包含图片内容。'), socialSource(block.source_url)); break;
+      case 'lead_notice': element = node('aside', 'lead-notice', node('strong', '', '社媒线索'),
+        node('p', '', block.unverified_note || '未经官方证实'), node('p', '', block.claim_zh),
+        block.claimed_by && node('p', 'inline-status', '消息来自：' + block.claimed_by),
+        ...list(block.alternatives).map(text => node('p', '', '其他解释：' + text)),
+        block.confirm_if && node('p', '', '证实条件：' + block.confirm_if),
+        block.refute_if && node('p', '', '证伪条件：' + block.refute_if),
+        block.promoted_to_card_id && node('p', '', '后续已有官方来源证实' + (Number.isInteger(block.lead_days) ? '，比官方早 ' + block.lead_days + ' 天。' : '。'))); break;
+      default: return [];
+    }
+    if (!element) return [];
+    element.id = 'block-' + block.block_id;
+    return [element];
+  });
+}
+
+function documentConfidence(article) {
+  if (!list(article.confidence_parts).length) return null;
+  return node('details', 'document-confidence', node('summary', '', '资料与依据说明'),
+    ...article.confidence_parts.map(part => node('p', '', node('strong', '', part.label + '：'), part.text)));
+}
+
+function documentFeedback(article) {
+  const group = node('div', 'form-row content-actions');
+  for (const [mark, label] of [['useful', '有帮助'], ['useless', '帮助不大'], ['known', '已了解']]) {
+    const control = button(label, async () => {
+      control.disabled = true;
+      try {
+        const response = await mobileApi.request('/docs/' + encodeURIComponent(article.doc_id || article.id) + '/feedback', { body: { mark: article.my_mark === mark ? null : mark } });
+        article.my_mark = response.data.my_mark;
+        group.replaceWith(documentFeedback(article));
+      } catch (error) { toast(message(error)); control.disabled = false; }
+    });
+    control.setAttribute('aria-pressed', String(article.my_mark === mark));
+    group.append(control);
+  }
+  return group;
+}
+
+async function openNotifications(page = 1) {
+  const serial = openContentPanel('通知');
+  const target = $('contentBody');
+  target.replaceChildren(notice('加载通知…'));
+  try {
+    const response = await mobileApi.request('/notifications', { params: { page, page_size: 20 } });
+    if (!current('content', serial)) return;
+    const rows = list(response.data.items).map(item => node('article', 'card document-notification' +
+      (['correction', 'withdrawal', 'terminal_closure'].includes(item.type) ? ' important-notice' : ''),
+      node('strong', '', (item.read ? '' : '● ') + item.title), node('p', '', item.summary),
+      ...list(item.field_diffs).map(d => node('p', '', d.label + '：' + String(d.before ?? '—') + ' → ' + String(d.after ?? '—'))),
+      node('p', 'inline-status', item.created_at),
+      button('查看内容', async () => {
+        try {
+          await mobileApi.request('/notifications/read', { body: { notice_ids: [item.notice_id] } });
+          if (current('content', serial) && item.doc_id) openGeneratedArticle(item.doc_id, item.doc_type === 'report');
+        } catch (error) { toast(message(error)); }
+      })));
+    target.replaceChildren(button('全部标为已读', async () => {
+      try { await mobileApi.request('/notifications/read', { body: { all: true } }); if (current('content', serial)) openNotifications(page); }
+      catch (error) { toast(message(error)); }
+    }), ...rows, ...(!rows.length ? [notice('暂无通知。')] : []),
+    ...(page > 1 ? [button('上一页', () => openNotifications(page - 1))] : []),
+    ...(response.data.next_page ? [button('下一页', () => openNotifications(response.data.next_page))] : []));
+  } catch (error) { if (current('content', serial)) target.replaceChildren(notice(message(error), '', () => openNotifications(page))); }
+}
+
+async function openJudgments() {
+  const serial = openContentPanel('在跟的研判');
+  try {
+    const response = await mobileApi.request('/judgments');
+    if (!current('content', serial)) return;
+    $('contentBody').replaceChildren(...list(response.data.items).map(judgmentBox),
+      ...(!list(response.data.items).length ? [notice('暂无已形成的研判。研判需要明确的依据、其他可能解释和复看条件。')] : []));
+  } catch (error) { if (current('content', serial)) $('contentBody').replaceChildren(notice(message(error))); }
+}
+
+async function openDataInfo() {
+  const serial = openContentPanel('数据说明');
+  $('contentBody').replaceChildren(notice('正在获取来源说明…'));
+  try {
+    const result = await mobileApi.request('/meta');
+    if (!current('content', serial)) return;
+    $('contentBody').replaceChildren(notice(result.coverage_statement || '来源覆盖范围'),
+      ...list(result.data.sources).map(s => node('p', 'content-paragraph', s.name + (s.fresh_to ? ' · 更新至 ' + s.fresh_to : ''))),
+      ...list(result.data.not_connected).map(s => node('p', 'article-limitation', s.name + '：' + s.note)),
+      ...(!list(result.data.sources).length ? [notice('暂未取得各来源的最新更新时间，请以文章中的资料日期为准。')] : []));
+  } catch (error) { if (current('content', serial)) $('contentBody').replaceChildren(notice(message(error), '', openDataInfo)); }
+}
+
+// Poll only while visible and connected; a background tab must not accumulate requests.
+setInterval(() => { if (!document.hidden && mobileApi.contentBackend && state.tab === 'pulse' && !$('contentOverlay').classList.contains('open')) renderGeneratedFeed(); }, 300000);
+
+async function renderGeneratedFeed() {
+  $('digestScopeTag').textContent = generatedFeed.mine ? '仅本人可见' : '平台快讯';
+  const serial = nextSerial('generated-feed');
+  const target = $('pulseSignalList');
+  target.replaceChildren(notice('加载内容…'));
+  $('pulseTickerBar').replaceChildren(notice('统计数据待接入'));
+  try {
+    const [feed, topics] = await Promise.all([
+      mobileApi.request(generatedFeed.mine ? '/articles/mine' : '/feed', {
+        params: generatedFeed.mine ? { limit: 20, ...(generatedFeed.cursors.at(-1) ? { cursor: generatedFeed.cursors.at(-1) } : {}) }
+          : { page: generatedFeed.page, page_size: 20,
+            ...({ reg: { column: 'regulatory' }, industry: { column: 'industry' }, clinical: { column: 'clinical' }, rd: { column: 'research' }, frontline: { column: 'frontline' }, pharm: { label: '药学与质量' } }[state.pulseCategory] || {}) }
+      }),
+      mobileApi.request('/topics')
+    ]);
+    if (!current('generated-feed', serial)) return;
+    topicStrip('homeQuickTopics', list(topics.data?.live_topics).filter(t => t.pin_to_home));
+    const toolbar = node('div', 'form-row content-actions',
+      mobileApi.canGenerate && button(generatedFeed.mine ? '平台快讯' : '我的快讯', () => {
+        generatedFeed.mine = !generatedFeed.mine; generatedFeed.cursors = [null]; generatedFeed.page = 1; renderGeneratedFeed();
+      }),
+      mobileApi.canGenerate && button('定制快讯', openBriefComposer),
+      mobileApi.canGenerate && button('任务记录', openContentJobs), button('通知' + (feed.data?.unread_notices ? ' · ' + feed.data.unread_notices : ''), () => openNotifications()),
+      button('数据说明', openDataInfo));
+    const items = list(feed.data?.items).map(item => generatedArticleCard(item));
+    target.replaceChildren(toolbar,
+      ...[feed.mock && notice('演示数据', 'coverage'), overlapStatus(feed), ...items, !items.length && notice(feed.message === 'ok' ? '暂无已生成内容。' : feed.message), feed.data?.deferred_notice && notice(feed.data.deferred_notice, 'coverage')].filter(Boolean));
+    const controls = node('div', 'form-row content-actions');
+    if (generatedFeed.cursors.length > 1 || generatedFeed.page > 1) controls.append(button('上一页', () => {
+      if (generatedFeed.mine) generatedFeed.cursors.pop(); else generatedFeed.page--; renderGeneratedFeed();
+    }));
+    if (generatedFeed.mine ? feed.data?.next_cursor : feed.data?.next_page) controls.append(button('下一页', () => {
+      if (generatedFeed.mine) generatedFeed.cursors.push(feed.data.next_cursor); else generatedFeed.page = feed.data.next_page; renderGeneratedFeed();
+    }));
+    target.append(controls);
+  } catch (error) {
+    if (current('generated-feed', serial)) target.replaceChildren(notice(message(error), '', renderGeneratedFeed));
+  }
+}
+
+function generatedArticleCard(item) {
+  return node('article', 'card content-article',
+    button(item.title, () => openGeneratedArticle(item.doc_id || item.id, item.doc_type === 'report' || item.kind === 'topic_report'), 'text-button content-title'),
+    node('p', '', item.lead || item.summary),
+    node('div', 'form-row', item.withdrawn ? pill('已撤回', 'clue') : item.has_correction && pill('已更正', 'clue'), item.is_demo && pill('合成测试', 'clue'),
+      readerColumns[item.column_code] && pill(readerColumns[item.column_code]), item.card_kind === 'lead' && pill('线索 · 未经官方证实', 'clue'),
+      ...list(item.tags).map(t => pill(t))), entityTagChips(item.entity_tags),
+    item.commentary_count > 0 && node('p', 'commentary-count', '专家评议 ' + item.commentary_count + ' 条' + (item.has_new_commentary ? ' · 新增 ' + (item.new_commentary_count || '') + ' 条评议' : '')),
+    node('div', 'inline-status', item.published_at || ''));
+}
+
+function openContentPanel(title) {
+  nextSerial('content');
+  $('contentTitle').textContent = title;
+  $('contentBody').replaceChildren();
+  openLayer('contentOverlay');
+  return state.serials.get('content');
+}
+
+function closeContentPanel() {
+  nextSerial('content');
+  closeLayer('contentOverlay');
+}
+
+function readerProse(value) {
+  // Compatibility for articles created before the editorial output rules.
+  return String(value || '')
+    .replace(/has_results\s*(?:为|[:=])\s*false/gi, '该来源未收录结果信息')
+    .replace(/has_results\s*(?:为|[:=])\s*true/gi, '该来源已收录结果信息')
+    .replace(/类别为\s*OTHER\b/g, '类别为其他类型');
+}
+
+async function openGeneratedArticle(id, report = false) {
+  const serial = openContentPanel(report ? '专题简报' : '快讯正文');
+  const target = $('contentBody');
+  target.replaceChildren(notice('加载正文…'));
+  try {
+    const response = await mobileApi.request((report ? '/reports/' : '/articles/') + encodeURIComponent(id));
+    if (!current('content', serial)) return;
+    const article = response.data;
+    const references = [], byKey = new Map(), byCard = new Map();
+    for (const citation of list(article.citations)) {
+      const sources = list(citation.reader_sources);
+      const numbers = [];
+      for (const source of sources.length ? sources : [{ name: citation.label || '参考资料', version_id: citation.version_id }]) {
+        const key = source.url ? source.url + '|' + (source.published_at || '')
+          : [source.name, source.title || ''].join('|');
+        if (!byKey.has(key)) {
+          const ref = { ...source, number: references.length + 1 };
+          references.push(ref); byKey.set(key, ref);
+        }
+        numbers.push(byKey.get(key).number);
+      }
+      byCard.set(citation.card_id, numbers);
+      if (citation.id) byCard.set(citation.id, numbers);
+    }
+    const sections = Array.isArray(article.blocks) ? renderDocumentBlocks(article, byCard) : list(article.sections).map(section => {
+      const numbers = [...new Set(list(section.citation_ids).flatMap(id => byCard.get(id) || []))];
+      return node('section', 'article-section',
+        report && node('h3', '', section.heading),
+        ...String(section.text || '').split(/\n+/).filter(text => text.trim())
+          .map(text => node('p', 'content-paragraph', readerProse(text))),
+        node('div', 'article-footnotes', ...numbers.map(number => {
+          const link = button('[' + number + ']', () => {
+            const source = $('citation-' + number);
+            source.open = true;
+            source.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          }, 'text-button article-footnote');
+          link.setAttribute('aria-label', '查看来源 ' + number);
+          return link;
+        })));
+    });
+    const citations = references.map(source => {
+      const detail = node('details', 'content-citation',
+        node('summary', '', '[' + source.number + '] ' + (source.name || '参考资料')),
+        source.title && node('p', '', source.title),
+        !source.title && !source.url && node('p', '', '本文依据所引用的研究资料整理。'),
+        source.published_at && node('p', 'article-source-date', '资料发布日期：' + source.published_at));
+      try {
+        const url = new URL(source.url);
+        if (['https:', 'http:'].includes(url.protocol) && !url.username && !url.password) {
+          const link = node('a', 'article-source-link', '阅读原文 ↗');
+          link.href = url.href; link.target = '_blank'; link.rel = 'noopener noreferrer';
+          detail.append(link);
+        }
+      } catch (_) { /* Sources without a public URL remain named references. */ }
+      if (source.version_id) detail.append(button('查看来源资料', () => openProvenance(source.version_id)));
+      detail.id = 'citation-' + source.number;
+      return detail;
+    });
+    const body = node('article', 'reader-article' + (report ? ' reader-report' : '') + (article.withdrawn ? ' withdrawn-document' : ''),
+      node('div', 'article-kicker', report ? '专题研究' : '药研快讯'),
+      node('h2', '', article.title),
+      ...(article.is_demo || response.mock ? [notice('合成测试内容，用于验收流程，不代表真实行业事件。', 'coverage')] : []),
+      node('div', 'article-meta', article.published_at ? '发布于 ' + article.published_at : ''),
+      node('p', 'content-summary', readerProse(article.lead || article.summary)),
+      entityTagChips(article.entity_tags),
+      list(article.unlinked_mentions).length > 0 && node('p', 'article-limitation', '文中另提及：' + article.unlinked_mentions.join('、')),
+      article.commentary_stats?.folded_mention_count > 0 && node('p', 'article-limitation', '另有 ' + article.commentary_stats.folded_mention_count + ' 位提及；评议人数不代表事实可靠程度。'),
+      ...(list(article.coverage?.gaps).length ? [node('p', 'article-limitation', '本文依据已取得的资料整理，部分问题尚需更多资料支持。')] : []),
+      ...documentNotices(article),
+      ...(list(article.toc).length ? [node('nav', 'article-toc', node('strong', '', '目录'), ...article.toc.map(t => button(t.text, () => document.getElementById('block-' + t.block_id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 'text-button')))] : []),
+      ...sections, node('footer', 'article-sources', node('h3', '', '参考来源'), ...citations),
+      documentConfidence(article), documentFeedback(article),
+      ...(report ? list(article.exportable_formats).filter(f => ['md', 'docx'].includes(f)).map(format => button('导出 ' + format.toUpperCase(), async () => {
+        try { await mobileApi.request('/reports/' + encodeURIComponent(id) + '/export', { params: { format } }); toast('已导出，请在下载目录查看。'); }
+        catch (error) { toast(message(error)); }
+      })) : []));
+    target.replaceChildren(body);
+  } catch (error) {
+    if (current('content', serial)) target.replaceChildren(notice(message(error), '', () => openGeneratedArticle(id, report)));
+  }
+}
+
+async function waitForContentJob(id, active, update) {
+  for (let attempt = 0; attempt < 240; attempt++) {
+    if (!active()) return null;
+    const response = await mobileApi.request('/jobs/' + encodeURIComponent(id));
+    if (!active()) return null;
+    const job = response.data;
+    if (job.status === 'succeeded') return job;
+    if (job.status === 'failed') throw new Error(job.error_message || '生成失败，详见任务记录。');
+    update(job.status === 'queued' ? '任务已排队，可稍后在任务记录查看。' : '正在查询资料并生成内容…');
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+  throw new Error('任务仍在后台处理，可从首页的任务记录继续查看。');
+}
+
+function openBriefComposer() {
+  const serial = openContentPanel('定制快讯');
+  const input = node('textarea', 'form-field');
+  input.id = 'briefPrompt';
+  input.rows = 5;
+  input.maxLength = 4000;
+  input.placeholder = '例如：核对某项目最近的监管进展，说明已经确认和仍待核实的事项。';
+  const label = node('label', 'form-label', '你希望了解什么？');
+  label.htmlFor = input.id;
+  const status = node('div', 'notice');
+  status.setAttribute('role', 'status');
+  const submit = button('生成快讯', async () => {
+    const prompt = input.value.trim();
+    if (prompt.length < 2) { status.textContent = '请填写需要研究的问题。'; return; }
+    submit.disabled = true;
+    try {
+      const response = await mobileApi.request('/articles/generate', { body: { prompt } });
+      const job = await waitForContentJob(response.data.job_id, () => current('content', serial),
+        text => { status.textContent = text; });
+      if (job) openGeneratedArticle(job.result_id);
+    } catch (error) {
+      if (current('content', serial)) {
+        status.textContent = message(error); status.classList.add('content-failure'); submit.disabled = false;
+      }
+    }
+  }, 'primary-btn');
+  $('contentBody').replaceChildren(label, input, submit, status,
+    notice('生成结果只保存在你的历史内容中。关闭此页不会取消已提交任务。'));
+}
+
+async function generateTopicReport(id) {
+  const serial = openContentPanel('运行专题');
+  const status = notice('提交专题任务…');
+  $('contentBody').replaceChildren(status);
+  try {
+    const response = await mobileApi.request('/topics/' + encodeURIComponent(id) + '/runs', { body: {} });
+    const job = await waitForContentJob(response.data.job_id, () => current('content', serial),
+      text => { status.textContent = text; });
+    if (job) openGeneratedArticle(job.result_id, true);
+  } catch (error) {
+    if (current('content', serial)) { status.textContent = message(error); status.classList.add('content-failure'); }
+  }
+}
+
+async function openContentJobs() {
+  const serial = openContentPanel('任务记录');
+  const target = $('contentBody');
+  target.replaceChildren(notice('加载任务…'));
+  try {
+    const response = await mobileApi.request('/jobs');
+    if (!current('content', serial)) return;
+    const rows = list(response.data).map(job => node('article', 'card content-article',
+      node('strong', '', ({ compile: '专题编译', brief: '快讯生成', topic_report: '专题运行' })[job.kind] || job.kind),
+      node('p', '', ({ queued: '排队中', running: '处理中', succeeded: '已完成', failed: '未生成' })[job.status]),
+      node('div', 'inline-status', job.error_message || new Date(job.created_at).toLocaleString()),
+      job.result_id && button('查看内容', () => openGeneratedArticle(job.result_id, job.kind === 'topic_report')),
+      job.kind === 'compile' && job.status === 'succeeded' && button('继续保存专题', () => resumeCompiledTopic(job.job_id))));
+    target.replaceChildren(button('刷新', openContentJobs), ...rows, ...(!rows.length ? [notice('暂无任务。')] : []));
+  } catch (error) {
+    if (current('content', serial)) target.replaceChildren(notice(message(error), '', openContentJobs));
+  }
+}
+
+async function resumeCompiledTopic(id) {
+  const response = await mobileApi.request('/jobs/' + encodeURIComponent(id));
+  const recipe = response.data?.result;
+  if (!recipe?.recipe_id) return toast('配方尚未就绪');
+  closeContentPanel();
+  openMcpBuilder(recipe.recipe.objective);
+  state.recipe = recipe;
+  state.recipePrompt = $('mcpPromptInput').value.trim();
+  $('topicName').value = recipe.suggested_topic_name;
+  $('mcpRecipeBox').replaceChildren(...list(recipe.recipe.questions).map(question => node('div', 'recipe-item', question)));
+  $('mcpPreviewText').textContent = recipe.dry_run_preview.status === 'normal'
+    ? '已找到相关资料，可以保存专题并开始撰写。' : '已形成研究提纲，部分问题的资料仍需补充。';
+  $('createTopicButton').disabled = false;
+}

@@ -1,0 +1,1076 @@
+{
+  "scope": {
+    "default_label": "江苏动态",
+    "space_scopes": [
+      {
+        "code": "GLOBAL",
+        "label": "全球视野",
+        "default": false
+      },
+      {
+        "code": "CN",
+        "label": "全国格局",
+        "default": false
+      },
+      {
+        "code": "320000",
+        "label": "江苏动态",
+        "default": true
+      },
+      {
+        "code": "YRD",
+        "label": "长三角对标",
+        "default": false
+      },
+      {
+        "code": "GBA",
+        "label": "粤港澳",
+        "default": false
+      },
+      {
+        "code": "BTH",
+        "label": "京津冀",
+        "default": false
+      }
+    ],
+    "jiangsu_sub_parks": [
+      "全省",
+      "南京",
+      "苏州 BioBAY",
+      "泰州医药城",
+      "连云港"
+    ],
+    "monitoring_pools": [
+      {
+        "pool_id": "js_focus_43",
+        "label": "省重点标杆企",
+        "subtitle": "已核 43 家（6龙头+32专精+5重点）",
+        "count": 43,
+        "editable": true
+      },
+      {
+        "pool_id": "listed_600",
+        "label": "上市药企盘",
+        "subtitle": "A/港/美 600 家法定披露",
+        "count": 600,
+        "editable": false
+      },
+      {
+        "pool_id": "univ_coop",
+        "label": "校企合作清单",
+        "subtitle": "自定义追踪 18 家",
+        "count": 18,
+        "editable": true
+      }
+    ],
+    "group_modes": [
+      {
+        "code": "group",
+        "label": "含集团子公司",
+        "default": true
+      },
+      {
+        "code": "legal_entity",
+        "label": "仅单法人",
+        "default": false
+      }
+    ]
+  },
+  "pulse": {
+    "active_scope": {
+      "space_code": "320000",
+      "park_name": "全省",
+      "group_mode": "group"
+    },
+    "pinned_topics": [
+      {
+        "topic_id": "topic_region_rank",
+        "icon": "🗺️",
+        "label": "区域对标",
+        "cat": "jiangsu",
+        "is_custom_mcp": false
+      },
+      {
+        "topic_id": "topic_frontier",
+        "icon": "🎯",
+        "label": "前沿赛道",
+        "cat": "target",
+        "is_custom_mcp": false
+      },
+      {
+        "topic_id": "topic_alert",
+        "icon": "🛡️",
+        "label": "出海警戒",
+        "cat": "reg",
+        "is_custom_mcp": false
+      },
+      {
+        "topic_id": "topic_pharm7",
+        "icon": "🧪",
+        "label": "药学七向",
+        "cat": "pharm",
+        "is_custom_mcp": false
+      }
+    ],
+    "telemetry_bar": {
+      "monthly_new_acceptances": 128,
+      "overseas_moves": 14,
+      "regulatory_alerts": 3
+    },
+    "important_signals": [
+      {
+        "rank": 1,
+        "event_id": "b59bd8b453e0d3eac9bd3a9a354e77fbd5c98db4571351b483ae7ba7035f54b9",
+        "object_id": "drug:L1:adebrelimab",
+        "object_layer": "L2",
+        "company_group": "江苏恒瑞医药股份有限公司",
+        "category": "industry",
+        "track": "ADC",
+        "title": "恒瑞医药（苏州盛迪亚）SHR-8068 联合阿得贝利单抗胆道癌 III 期临床登记（CTR20254313）",
+        "source": "cde_ctr",
+        "source_tier": "official_structured",
+        "result_nature": "fact",
+        "biocheck_status": "passed",
+        "version_id": "vid_ctr20254313",
+        "disclosed_date_cst": "2025-11-03",
+        "late_arrival_note": "2026-12-02 补到",
+        "evidence_kind": "text",
+        "related_media": [],
+        "guardrail_note": null,
+        "cross_domain_clues": []
+      },
+      {
+        "rank": 2,
+        "event_id": "evt_hkex_innovent_2026_p19",
+        "object_id": "org:hkex:01801",
+        "object_layer": "org",
+        "company_group": "信达生物制药集团",
+        "category": "industry",
+        "track": "ADC",
+        "title": "信达生物 2026 中报披露多款双抗与 ADC 临床后期管线更新（含第 19 页管线原图）",
+        "source": "hkex_reports",
+        "source_tier": "official_structured",
+        "result_nature": "fact",
+        "biocheck_status": "passed",
+        "version_id": "vid_innovent_p19",
+        "disclosed_date_cst": "2026-08-28",
+        "late_arrival_note": null,
+        "evidence_kind": "image",
+        "related_media": [
+          {
+            "media_sha256": "innovent_2026_p19",
+            "page_no": 19,
+            "caption": "信达生物 2026 中报第 19 页研发管线全景图",
+            "preview_url": "/api/v1/mobile/media/innovent_2026_p19"
+          }
+        ],
+        "guardrail_note": null,
+        "cross_domain_clues": []
+      },
+      {
+        "rank": 3,
+        "event_id": "evt_fda_glp1_safety",
+        "object_id": "drug:L1:semaglutide",
+        "object_layer": "regulatory_doc",
+        "company_group": "FDA 官方安全通讯",
+        "category": "reg",
+        "track": "GLP-1",
+        "title": "FDA 发布 GLP-1 受体激动剂安全通讯并更新说明书风险提示",
+        "source": "fda_drug_safety",
+        "source_tier": "official_structured",
+        "result_nature": "fact",
+        "biocheck_status": "passed",
+        "version_id": "vid_fda_glp1",
+        "disclosed_date_cst": "2026-12-03",
+        "late_arrival_note": null,
+        "evidence_kind": "text",
+        "related_media": [],
+        "guardrail_note": "同机制线索仅作关注提醒，不断言在研受阻",
+        "cross_domain_clues": [
+          {
+            "result_nature": "clue",
+            "algorithm_trigger": "M8_graph_ripple",
+            "summary": "顺图 1 跳查出本省同机制在研企业 7 家（可能相关·待核对）"
+          }
+        ]
+      },
+      {
+        "rank": 4,
+        "event_id": "evt_frontier_fb7023",
+        "object_id": "org:js:frontier",
+        "object_layer": "org",
+        "company_group": "前沿生物药业（南京）股份有限公司",
+        "category": "rd",
+        "track": "ADC",
+        "title": "前沿生物双靶点小核酸药物 FB7023 亮相 AHA 2026 国际学术年会",
+        "source": "company_news",
+        "source_tier": "model_or_media_clue",
+        "result_nature": "clue",
+        "biocheck_status": "passed",
+        "version_id": "vid_frontier_fb7023",
+        "disclosed_date_cst": "2026-12-03",
+        "late_arrival_note": null,
+        "evidence_kind": "image",
+        "related_media": [
+          {
+            "media_sha256": "frontier_aha_2026",
+            "page_no": 1,
+            "caption": "前沿生物官网 AHA 2026 学术海报配图",
+            "preview_url": "/api/v1/mobile/media/frontier_aha_2026"
+          }
+        ],
+        "guardrail_note": "企业官网资讯归为线索层，不写入硬事实图谱",
+        "cross_domain_clues": []
+      },
+      {
+        "rank": 5,
+        "event_id": "evt_btk_term_01",
+        "object_id": "drug:L1:adebrelimab",
+        "object_layer": "L2",
+        "company_group": "ClinicalTrials.gov M1 版本差异",
+        "category": "rd",
+        "track": "风险预警",
+        "title": "海外 BTK 抑制剂 III 期临床登记状态变更为 Terminated（终止）",
+        "source": "clinicaltrials",
+        "source_tier": "official_structured",
+        "result_nature": "fact",
+        "biocheck_status": "passed",
+        "version_id": "vid_btk_term",
+        "disclosed_date_cst": "2026-12-04",
+        "late_arrival_note": null,
+        "evidence_kind": "text",
+        "related_media": [],
+        "guardrail_note": "临床试验终止不等同于靶点机制失败",
+        "cross_domain_clues": [
+          {
+            "result_nature": "clue",
+            "algorithm_trigger": "M8_graph_ripple",
+            "summary": "顺图 1 跳提示本省 2 家重点企业存在同靶点在研管线（仅作待核线索）"
+          }
+        ]
+      }
+    ]
+  },
+  "topics": {
+    "live_topics": [
+      {
+        "topic_id": "topic_region_rank",
+        "icon": "🗺️",
+        "label": "区域对标",
+        "cat": "jiangsu",
+        "is_custom_mcp": false
+      },
+      {
+        "topic_id": "topic_frontier",
+        "icon": "🎯",
+        "label": "前沿赛道",
+        "cat": "target",
+        "is_custom_mcp": false
+      },
+      {
+        "topic_id": "topic_alert",
+        "icon": "🛡️",
+        "label": "出海警戒",
+        "cat": "reg",
+        "is_custom_mcp": false
+      },
+      {
+        "topic_id": "topic_pharm7",
+        "icon": "🧪",
+        "label": "药学七向",
+        "cat": "pharm",
+        "is_custom_mcp": false
+      }
+    ],
+    "reports": [
+      {
+        "report_id": "rep_js_rank",
+        "topic_id": "topic_region_rank",
+        "title": "长三角与全国创新药位次对标：江苏优势与短板内参",
+        "summary": "按 CDE 1 类新药受理、海外 FDA 临床推进、突破性认定三维度横向对比苏/沪/京/粤，附官方原件清单。",
+        "badges": [
+          "专家定稿",
+          "BioCheck已核"
+        ],
+        "biocheck_status": "passed",
+        "citation_count": 14,
+        "published_at": "2026-12-04 08:30",
+        "version_id": "vid_ctr20254313",
+        "cover_media_sha256": "innovent_2026_p19",
+        "exportable_formats": [
+          "docx",
+          "xlsx"
+        ]
+      },
+      {
+        "report_id": "rep_multitarget",
+        "topic_id": "topic_frontier",
+        "title": "多靶标双抗与 ADC 全球竞争格局与通路拓展（MCP 活专题）",
+        "summary": "基于 OptimusKG 3.2 20.19 万药理边与 22.8 万全球临床试验实时拉取，严格区分骨架内/外在研项目。",
+        "badges": [
+          "MCP活专题",
+          "BioCheck已核"
+        ],
+        "biocheck_status": "passed",
+        "citation_count": 21,
+        "published_at": "2026-12-04 07:15",
+        "version_id": "vid_btk_term",
+        "cover_media_sha256": "innovent_2026_p19",
+        "exportable_formats": [
+          "docx",
+          "xlsx"
+        ]
+      },
+      {
+        "report_id": "rep_crl",
+        "topic_id": "topic_alert",
+        "title": "FDA 完整回应函 (466 封 CRL) 共性 CMC 卡点与江苏药企出海预警",
+        "summary": "梳理生产场地 FEI 缺陷、临床桥接与质量合规共性痛点，并支持 MAH ≠ 生产企业同厂批文穿透。",
+        "badges": [
+          "出海警戒",
+          "质量/监管"
+        ],
+        "biocheck_status": "passed",
+        "citation_count": 19,
+        "published_at": "2026-12-03 18:00",
+        "version_id": "vid_fda_glp1",
+        "cover_media_sha256": "innovent_2026_p19",
+        "exportable_formats": [
+          "docx"
+        ]
+      },
+      {
+        "report_id": "rep_pharm7",
+        "topic_id": "topic_pharm7",
+        "title": "药学七方向：国内 341 份说明书修订与中药品种保护到期专报",
+        "summary": "打通临床药学药物警戒与中药 479 项保护库，助力学院制剂、药理、中药、药事管理多学科协同。",
+        "badges": [
+          "药学七向",
+          "BioCheck已核"
+        ],
+        "biocheck_status": "passed",
+        "citation_count": 11,
+        "published_at": "2026-12-03 10:20",
+        "version_id": "vid_nimodipine_l3",
+        "cover_media_sha256": "innovent_2026_p19",
+        "exportable_formats": [
+          "docx",
+          "xlsx"
+        ]
+      }
+    ]
+  },
+  "radar": {
+    "space_code": "320000",
+    "kpis": [
+      {
+        "label": "江苏1类受理",
+        "value": "184",
+        "subtext": "全国领先位次"
+      },
+      {
+        "label": "海外临床出海",
+        "value": "38项",
+        "subtext": "近季新增 +9"
+      },
+      {
+        "label": "质量警戒线索",
+        "value": "3条",
+        "subtext": "已做同厂穿透"
+      }
+    ],
+    "regional_benchmark": [
+      {
+        "region": "江苏",
+        "count": 184,
+        "pct": 92,
+        "highlight": true
+      },
+      {
+        "region": "上海",
+        "count": 171,
+        "pct": 86,
+        "highlight": false
+      },
+      {
+        "region": "北京",
+        "count": 128,
+        "pct": 64,
+        "highlight": false
+      },
+      {
+        "region": "广东",
+        "count": 110,
+        "pct": 55,
+        "highlight": false
+      }
+    ],
+    "m5_track_trends": [
+      {
+        "track_id": "glp1",
+        "name": "GLP-1 / 代谢",
+        "new_trials_quarter": 18,
+        "trend_label": "升温",
+        "jiangsu_orgs": 7,
+        "sparkline": [
+          8,
+          10,
+          12,
+          15,
+          18
+        ]
+      },
+      {
+        "track_id": "adc",
+        "name": "ADC 偶联药物",
+        "new_trials_quarter": 24,
+        "trend_label": "领跑",
+        "jiangsu_orgs": 11,
+        "sparkline": [
+          20,
+          22,
+          23,
+          23,
+          24
+        ]
+      },
+      {
+        "track_id": "bsab_sirna",
+        "name": "双抗 / 小核酸",
+        "new_trials_quarter": 15,
+        "trend_label": "升温",
+        "jiangsu_orgs": 9,
+        "sparkline": [
+          6,
+          8,
+          10,
+          13,
+          15
+        ]
+      }
+    ],
+    "top_orgs": [
+      {
+        "object_id": "drug:L1:adebrelimab",
+        "name": "江苏恒瑞医药（含盛迪亚）",
+        "tier_tag": "龙头",
+        "events_90d_label": "14 项临床/受理"
+      },
+      {
+        "object_id": "org:hkex:01801",
+        "name": "信达生物制药集团",
+        "tier_tag": "重点",
+        "events_90d_label": "9 项临床/中报"
+      },
+      {
+        "object_id": "drug:L1:nimodipine",
+        "name": "翰森药业（江苏豪森）",
+        "tier_tag": "龙头",
+        "events_90d_label": "7 项受理/进展"
+      },
+      {
+        "object_id": "org:js:frontier",
+        "name": "前沿生物（南京）",
+        "tier_tag": "专精特新",
+        "events_90d_label": "3 项小核酸动态"
+      }
+    ]
+  },
+  "radarNation": {
+    "space_code": "CN",
+    "kpis": [
+      {
+        "label": "A/港/美上市企",
+        "value": "600家",
+        "subtext": "法定披露全覆盖"
+      },
+      {
+        "label": "CDE 受理底账",
+        "value": "15.5万",
+        "subtext": "2016–2026 全量"
+      },
+      {
+        "label": "全球临床试验",
+        "value": "22.8万",
+        "subtext": "106万行历史快照"
+      }
+    ],
+    "regional_benchmark": [
+      {
+        "region": "江苏",
+        "count": 184,
+        "pct": 92,
+        "highlight": true
+      },
+      {
+        "region": "上海",
+        "count": 171,
+        "pct": 86,
+        "highlight": false
+      },
+      {
+        "region": "北京",
+        "count": 128,
+        "pct": 64,
+        "highlight": false
+      },
+      {
+        "region": "广东",
+        "count": 110,
+        "pct": 55,
+        "highlight": false
+      }
+    ],
+    "m5_track_trends": [
+      {
+        "track_id": "glp1",
+        "name": "GLP-1 / 代谢",
+        "new_trials_quarter": 18,
+        "trend_label": "升温",
+        "jiangsu_orgs": 7,
+        "sparkline": [
+          8,
+          10,
+          12,
+          15,
+          18
+        ]
+      },
+      {
+        "track_id": "adc",
+        "name": "ADC 偶联药物",
+        "new_trials_quarter": 24,
+        "trend_label": "领跑",
+        "jiangsu_orgs": 11,
+        "sparkline": [
+          20,
+          22,
+          23,
+          23,
+          24
+        ]
+      },
+      {
+        "track_id": "bsab_sirna",
+        "name": "双抗 / 小核酸",
+        "new_trials_quarter": 15,
+        "trend_label": "升温",
+        "jiangsu_orgs": 9,
+        "sparkline": [
+          6,
+          8,
+          10,
+          13,
+          15
+        ]
+      }
+    ],
+    "top_orgs": [
+      {
+        "object_id": "drug:L1:adebrelimab",
+        "name": "江苏恒瑞医药（含盛迪亚）",
+        "tier_tag": "龙头",
+        "events_90d_label": "14 项临床/受理"
+      },
+      {
+        "object_id": "org:hkex:01801",
+        "name": "信达生物制药集团",
+        "tier_tag": "重点",
+        "events_90d_label": "9 项临床/中报"
+      },
+      {
+        "object_id": "drug:L1:nimodipine",
+        "name": "翰森药业（江苏豪森）",
+        "tier_tag": "龙头",
+        "events_90d_label": "7 项受理/进展"
+      },
+      {
+        "object_id": "org:js:frontier",
+        "name": "前沿生物（南京）",
+        "tier_tag": "专精特新",
+        "events_90d_label": "3 项小核酸动态"
+      }
+    ]
+  },
+  "calendar": {
+    "month": "2026-12",
+    "event_dates": [
+      "2026-12-16",
+      "2026-12-18",
+      "2026-12-22",
+      "2026-12-28",
+      "2027-01-05"
+    ],
+    "milestones": [
+      {
+        "milestone_id": "ms_1",
+        "date": "2026-12-16",
+        "date_precision": "exact",
+        "type": "reg",
+        "is_js": true,
+        "badge_label": "CDE 公示截止",
+        "title": "信达双抗 1 类新药拟纳入突破性治疗品种公示截止",
+        "org_name": "信达生物",
+        "source": "cde_gs",
+        "version_id": "vid_innovent_p19",
+        "is_reminded": false
+      },
+      {
+        "milestone_id": "ms_2",
+        "date": "2026-12-18",
+        "date_precision": "exact",
+        "type": "patent",
+        "is_js": false,
+        "badge_label": "美国专利到期",
+        "title": "FDA 橙皮书核心制剂专利 US-9402848 保护期届满",
+        "org_name": "原研参比参照",
+        "source": "fda_orangebook_files",
+        "version_id": "vid_fda_glp1",
+        "is_reminded": false
+      },
+      {
+        "milestone_id": "ms_3",
+        "date": "2026-12-22",
+        "date_precision": "estimated_month",
+        "type": "trial",
+        "is_js": true,
+        "badge_label": "临床主完成日",
+        "title": "SHR-8068 胆道癌 III 期预计主要终点完成",
+        "org_name": "苏州盛迪亚（恒瑞）",
+        "source": "cde_ctr",
+        "version_id": "vid_ctr20254313",
+        "is_reminded": true
+      },
+      {
+        "milestone_id": "ms_4",
+        "date": "2026-12-28",
+        "date_precision": "exact",
+        "type": "reg",
+        "is_js": false,
+        "badge_label": "附条件期望单",
+        "title": "附条件批准品种确证性试验承诺截止预警（暂未见新登记）",
+        "org_name": "M7 期望单",
+        "source": "cde_ftjpz",
+        "version_id": "vid_btk_term",
+        "is_reminded": false
+      },
+      {
+        "milestone_id": "ms_5",
+        "date": "2027-01-05",
+        "date_precision": "exact",
+        "type": "tcm",
+        "is_js": true,
+        "badge_label": "中药品种保护",
+        "title": "二级中药保护品种保护期限届满节点",
+        "org_name": "NMPA 中药保护",
+        "source": "nmpa",
+        "version_id": "vid_nimodipine_l3",
+        "is_reminded": false
+      }
+    ]
+  },
+  "catalog": [
+    {
+      "object_id": "drug:L1:adebrelimab",
+      "object_layer": "L1",
+      "name": "阿得贝利单抗",
+      "aliases": [
+        "Adebrelimab",
+        "SHR-1316",
+        "艾瑞利"
+      ],
+      "badges": [
+        "生物药·单抗",
+        "PD-L1"
+      ],
+      "in_backbone": true
+    },
+    {
+      "object_id": "drug:L1:nimodipine",
+      "object_layer": "L1",
+      "name": "尼莫地平",
+      "aliases": [
+        "Nimodipine",
+        "尼莫地平片"
+      ],
+      "badges": [
+        "化药",
+        "L3持有人≠生产厂样板"
+      ],
+      "in_backbone": true
+    },
+    {
+      "object_id": "org:hkex:01801",
+      "object_layer": "org",
+      "name": "信达生物制药集团",
+      "aliases": [
+        "Innovent",
+        "01801.HK"
+      ],
+      "badges": [
+        "港股18A",
+        "江苏重点"
+      ],
+      "in_backbone": true
+    }
+  ],
+  "objects": {
+    "drug:L1:adebrelimab": {
+      "header": {
+        "object_id": "drug:L1:adebrelimab",
+        "name_cn": "阿得贝利单抗",
+        "name_en": "Adebrelimab",
+        "object_layer": "L1",
+        "modality": "生物药 · 单抗",
+        "in_backbone": true,
+        "backbone_source": "OptimusKG 3.2 (CC BY-NC-SA 4.0)"
+      },
+      "layer1_ingredient": {
+        "targets": [
+          {
+            "symbol": "CD274",
+            "alias": "PD-L1",
+            "action": "INHIBITOR",
+            "origin": "OptimusKG 3.2"
+          }
+        ],
+        "pathways": [
+          "PD-L1 expression and PD-1 checkpoint pathway in cancer"
+        ],
+        "kg_indications_note": "以下适应症为公开底图收录，正式获批请见 L3 上市产品层",
+        "kg_indications": [
+          "Extensive-stage small cell lung cancer"
+        ]
+      },
+      "layer2_pipelines": [
+        {
+          "reg_no": "CTR20254313",
+          "phase": "III期",
+          "indication": "晚期胆道癌一线治疗（联合 SHR-8068）",
+          "sponsor": "苏州盛迪亚生物医药有限公司",
+          "company_group": "江苏恒瑞医药股份有限公司",
+          "status": "进行中",
+          "version_id": "vid_ctr20254313"
+        }
+      ],
+      "layer3_products": [
+        {
+          "approval_no": "国药准字S20230010",
+          "product_name": "阿得贝利单抗注射液（艾瑞利）",
+          "dosage_form": "注射液",
+          "mah": "苏州盛迪亚生物医药有限公司",
+          "manufacturer": "苏州盛迪亚生物医药有限公司",
+          "rld": false
+        }
+      ],
+      "one_hop_graph": {
+        "center_node": "阿得贝利单抗",
+        "fact_edges": [
+          {
+            "target": "靶点 PD-L1",
+            "relation": "TARGET",
+            "line_style": "solid",
+            "result_nature": "fact"
+          },
+          {
+            "target": "申办方 苏州盛迪亚",
+            "relation": "SPONSOR",
+            "line_style": "solid",
+            "result_nature": "fact"
+          },
+          {
+            "target": "集团 恒瑞医药",
+            "relation": "MEMBER_OF",
+            "line_style": "solid",
+            "result_nature": "fact"
+          }
+        ],
+        "clue_edges": [
+          {
+            "target": "同靶点在研 (线索)",
+            "relation": "PEER_CLUE",
+            "line_style": "dashed",
+            "result_nature": "clue"
+          }
+        ]
+      }
+    },
+    "drug:L1:nimodipine": {
+      "header": {
+        "object_id": "drug:L1:nimodipine",
+        "name_cn": "尼莫地平",
+        "name_en": "Nimodipine",
+        "object_layer": "L1",
+        "modality": "化药 · 小分子",
+        "in_backbone": true,
+        "backbone_source": "OptimusKG 3.2 (CC BY-NC-SA 4.0)"
+      },
+      "layer1_ingredient": {
+        "targets": [
+          {
+            "symbol": "CACNA1C",
+            "alias": "L型钙离子通道",
+            "action": "BLOCKER",
+            "origin": "OptimusKG 3.2"
+          }
+        ],
+        "pathways": [
+          "Calcium signaling pathway"
+        ],
+        "kg_indications_note": "公开底图收录，非监管获批清单",
+        "kg_indications": [
+          "Subarachnoid hemorrhage"
+        ]
+      },
+      "layer2_pipelines": [
+        {
+          "reg_no": "NCT04892102",
+          "phase": "III期",
+          "indication": "动脉瘤性蛛网膜下腔出血改良制剂",
+          "sponsor": "示例申办方",
+          "company_group": "示例集团",
+          "status": "已完成",
+          "version_id": "vid_nimodipine_l3"
+        }
+      ],
+      "layer3_products": [
+        {
+          "approval_no": "国药准字H20210001(样板)",
+          "product_name": "尼莫地平片",
+          "dosage_form": "片剂",
+          "mah": "上市许可持有人实体 A（与生产厂严格分栏）",
+          "manufacturer": "实际受托生产企业 B（支持同厂批文穿透）",
+          "rld": true
+        }
+      ],
+      "one_hop_graph": {
+        "center_node": "尼莫地平 (L1)",
+        "fact_edges": [
+          {
+            "target": "靶点 CACNA1C",
+            "relation": "BLOCKER",
+            "line_style": "solid",
+            "result_nature": "fact"
+          },
+          {
+            "target": "持有人 MAH A",
+            "relation": "MAH",
+            "line_style": "solid",
+            "result_nature": "fact"
+          },
+          {
+            "target": "实际生产厂 B",
+            "relation": "MANUFACTURER",
+            "line_style": "solid",
+            "result_nature": "fact"
+          }
+        ],
+        "clue_edges": [
+          {
+            "target": "同厂其他批文 (线索)",
+            "relation": "SAME_FACTORY_CLUE",
+            "line_style": "dashed",
+            "result_nature": "clue"
+          }
+        ]
+      }
+    }
+  },
+  "provenance": {
+    "vid_ctr20254313": {
+      "version_id": "vid_ctr20254313",
+      "sha256": "20788aa588c69a1202b92ab9f20af5adc442301d26cb14117d630a999c56c536",
+      "biocheck_status": "passed",
+      "biocheck_summary": "BioCheck 逐句核验通过 · 100% 命中官方结构化原件",
+      "source_tier": "official_structured",
+      "source_name": "CDE 药物临床试验登记与信息公示平台 (CTR20254313)",
+      "disclosed_date": "2025-11-03",
+      "late_arrival_note": "2026-12-02 补到",
+      "quoted_excerpt": "申办方：苏州盛迪亚生物医药有限公司（母集团：江苏恒瑞医药股份有限公司）｜药物：SHR-8068注射液、阿得贝利单抗｜适应症：晚期胆道癌一线治疗｜分期：III 期｜状态：进行中。（联系人隐私信息已脱敏）",
+      "original_url": "https://www.chinadrugtrials.org.cn/clinicaltrials.searchlistdetail.dhtml?id=04454f9b05694d3f98bed35ddac1910f",
+      "related_media": []
+    },
+    "vid_innovent_p19": {
+      "version_id": "vid_innovent_p19",
+      "sha256": "8c91d4a7901f2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a2a7f",
+      "biocheck_status": "passed",
+      "biocheck_summary": "BioCheck 核验通过 · 已锚定港交所 2026 中报第 19 页原图",
+      "source_tier": "official_structured",
+      "source_name": "香港交易所披露易 · 信达生物 2026 中期报告 PDF (P19)",
+      "disclosed_date": "2026-08-28",
+      "late_arrival_note": null,
+      "quoted_excerpt": "经 MinerU 3.4 解析提取第 19 页完整研发管线进度表并存入内网 MinIO 桶 bioradar-media，带页码与章节锚点。",
+      "original_url": "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/demo_p19.pdf",
+      "related_media": [
+        {
+          "media_sha256": "innovent_2026_p19",
+          "page_no": 19,
+          "preview_url": "/api/v1/mobile/media/innovent_2026_p19"
+        }
+      ]
+    },
+    "vid_fda_glp1": {
+      "version_id": "vid_fda_glp1",
+      "sha256": "91fe20c84b11a01b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4812",
+      "biocheck_status": "passed",
+      "biocheck_summary": "BioCheck 核验通过 · 事实与同机制线索已结构隔离",
+      "source_tier": "official_structured",
+      "source_name": "美国 FDA 药品安全通讯（WeKnora safety_vigilance 保底召回）",
+      "disclosed_date": "2026-12-03",
+      "late_arrival_note": null,
+      "quoted_excerpt": "FDA Drug Safety Communication: 更新 GLP-1 受体激动剂特定临床安全风险警示，提醒临床药学与用药监护。",
+      "original_url": "https://www.fda.gov/drugs/drug-safety-and-availability",
+      "related_media": []
+    },
+    "vid_frontier_fb7023": {
+      "version_id": "vid_frontier_fb7023",
+      "sha256": "44ab79d01f09887766554433221100ffeeddccbbaa9988776655443322110c41",
+      "biocheck_status": "passed",
+      "biocheck_summary": "已标注「企业官网线索」· 严格隔离于 Atlas 硬事实图谱",
+      "source_tier": "model_or_media_clue",
+      "source_name": "前沿生物（南京）官网新闻栏目（company_news 日扫）",
+      "disclosed_date": "2026-12-03",
+      "late_arrival_note": null,
+      "quoted_excerpt": "前沿生物宣布自主研发的双靶点小核酸药物 FB7023 亮相 AHA 2026 学术年会。实质配图已过滤二维码后入 MinIO 桶。",
+      "original_url": "https://www.frontierbiotech.com/news",
+      "related_media": [
+        {
+          "media_sha256": "frontier_aha_2026",
+          "page_no": 1,
+          "preview_url": "/api/v1/mobile/media/frontier_aha_2026"
+        }
+      ]
+    },
+    "vid_btk_term": {
+      "version_id": "vid_btk_term",
+      "sha256": "55cd89e12f1099887766554433221100aabbccddeeff00112233445566778899",
+      "biocheck_status": "passed",
+      "biocheck_summary": "BioCheck 已核 · 触发 M1 版本差异 + M8 跨领域 1 跳线索",
+      "source_tier": "official_structured",
+      "source_name": "ClinicalTrials.gov 增量版本差异对比",
+      "disclosed_date": "2026-12-04",
+      "late_arrival_note": null,
+      "quoted_excerpt": "招募状态由 Recruiting 变更为 Terminated。硬护栏提醒：试验终止不等同于靶点机制失败。",
+      "original_url": "https://clinicaltrials.gov/",
+      "related_media": []
+    },
+    "vid_nimodipine_l3": {
+      "version_id": "vid_nimodipine_l3",
+      "sha256": "77ef01a23b45c67d89e01f23a45b67c89d01e23f45a67b89c01d23e45f678901",
+      "biocheck_status": "passed",
+      "biocheck_summary": "BioCheck 已核 · Atlas L3 化学药品目录集三层样板",
+      "source_tier": "official_structured",
+      "source_name": "国家药审中心 · 化学药品目录集（全量 18,107 条）",
+      "disclosed_date": "2026-12-04",
+      "late_arrival_note": null,
+      "quoted_excerpt": "L3 产品层严格分栏存储上市许可持有人（MAH）与实际生产企业，支撑质量风险同厂批文穿透。",
+      "original_url": "https://www.cde.org.cn/",
+      "related_media": []
+    }
+  },
+  "ask": {
+    "region": {
+      "routed_engine": "Atlas 34+ 只读函数",
+      "verified_source_count": 12,
+      "biocheck_status": "passed",
+      "facts": [
+        {
+          "text": "恒瑞医药（苏州盛迪亚）SHR-8068 联合阿得贝利单抗完成胆道癌 III 期临床登记。",
+          "citation_ids": [
+            "c1"
+          ]
+        },
+        {
+          "text": "信达生物 2026 中报第 19 页更新多款双抗与 ADC 后期管线，原始管线图已入 MinIO 桶。",
+          "citation_ids": [
+            "c2"
+          ]
+        }
+      ],
+      "clues": [
+        {
+          "text": "前沿生物官网披露双靶点小核酸 FB7023 亮相 AHA 2026（官网资讯归为线索，不进硬事实图谱）。",
+          "citation_ids": [
+            "c3"
+          ]
+        }
+      ],
+      "citations": [
+        {
+          "id": "c1",
+          "label": "CDE CTR20254313",
+          "tier": "官方登记",
+          "version_id": "vid_ctr20254313",
+          "media_sha256": null
+        },
+        {
+          "id": "c2",
+          "label": "信达中报 P19",
+          "tier": "MinIO原图",
+          "version_id": "vid_innovent_p19",
+          "media_sha256": "innovent_2026_p19"
+        },
+        {
+          "id": "c3",
+          "label": "前沿生物官网",
+          "tier": "企业线索",
+          "version_id": "vid_frontier_fb7023",
+          "media_sha256": "frontier_aha_2026"
+        }
+      ],
+      "followups": [
+        "对比全球同靶点临床分期",
+        "把此问题转为长期活专题"
+      ]
+    },
+    "product": {
+      "routed_engine": "Atlas 本体函数：成分.产品列表 + 产品.档案 (L3)",
+      "verified_source_count": 4,
+      "biocheck_status": "passed",
+      "facts": [
+        {
+          "text": "Atlas L3 上市产品层已将 MAH 持有人与实际生产企业严格分栏，尼莫地平片已完成阶段 1 样板核验入库。",
+          "citation_ids": [
+            "c1"
+          ]
+        }
+      ],
+      "clues": [
+        {
+          "text": "可继续调用「产品.同厂产品」排查同厂受托生产的其他批文（线索）。",
+          "citation_ids": [
+            "c1"
+          ]
+        }
+      ],
+      "citations": [
+        {
+          "id": "c1",
+          "label": "CDE 化学药品目录集",
+          "tier": "官方结构化",
+          "version_id": "vid_nimodipine_l3",
+          "media_sha256": null
+        }
+      ],
+      "followups": [
+        "查看尼莫地平三层档案",
+        "把此查询转为活专题"
+      ]
+    }
+  },
+  "mechanism": {
+    "target": "GLP1R",
+    "disease": "MASH",
+    "species": "human",
+    "evidence_grade": "Strong (临床 II/III 期 + 机制一致)",
+    "material_notes": [
+      "已剔除 2 篇纯体外低质量文献（丢弃告警须在前端完整透出）"
+    ],
+    "references": [
+      {
+        "pmid": "39120455",
+        "title": "GLP-1 receptor agonism in metabolic dysfunction-associated steatohepatitis"
+      }
+    ]
+  }
+}

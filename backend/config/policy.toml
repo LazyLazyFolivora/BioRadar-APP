@@ -1,0 +1,34 @@
+version = "2026-12-07.1"
+max_attempts = 3
+retry_delay_seconds = 15
+worker_poll_seconds = 2
+lease_seconds = 60
+max_pending_per_user = 5
+feed_days = 30
+interest_weight = 2.0
+freshness_weight = 1.0
+
+[brief]
+max_calls = 8
+max_seconds = 180
+max_cards = 20
+
+[topic]
+max_calls = 16
+max_seconds = 420
+max_cards = 40
+
+[compile]
+max_calls = 6
+max_seconds = 180
+max_cards = 10
+
+[cache_ttl_seconds]
+ontology_describe = 3600
+entity_resolve = 3600
+scope_slice = 300
+facts_fetch = 300
+facts_aggregate = 300
+graph_hop = 600
+evidence_search = 300
+evidence_inspect = 86400

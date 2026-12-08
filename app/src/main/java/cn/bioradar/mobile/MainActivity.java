@@ -1,0 +1,146 @@
+package cn.bioradar.mobile;
+
+import android.app.Activity;
+import android.annotation.SuppressLint;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.view.WindowInsets;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.util.Map;
+
+public final class MainActivity extends Activity {
+    private static final String ASSET_HOST = "appassets.androidplatform.net";
+    private static final String START_URL = "https://" + ASSET_HOST + "/index.html";
+    private static final Map<String, String> ASSETS = Map.of(
+        "/index.html", "text/html",
+        "/styles.css", "text/css",
+        "/app.js", "application/javascript",
+        "/api.js", "application/javascript",
+        "/content.js", "application/javascript",
+        "/fixtures.json", "application/json"
+    );
+
+    private WebView webView;
+    private MobileApi bridge;
+    private OnBackInvokedCallback systemBack;
+
+    @Override
+    @SuppressLint("SetJavaScriptEnabled") // LocalClient only serves packaged assets; external pages open in the browser.
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        var window = getWindow();
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+
+        FrameLayout root = new FrameLayout(this);
+        int navy = Color.rgb(15, 61, 110);
+        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] { navy, navy, Color.WHITE, Color.WHITE }));
+        webView = new WebView(this);
+        webView.setBackgroundColor(Color.rgb(245, 247, 250));
+        root.addView(webView, new FrameLayout.LayoutParams(-1, -1));
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            var safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            var keyboard = insets.getInsets(WindowInsets.Type.ime());
+            view.setPadding(safe.left, safe.top, safe.right, Math.max(safe.bottom, keyboard.bottom));
+            return WindowInsets.CONSUMED;
+        });
+        window.setDecorFitsSystemWindows(false);
+        setContentView(root);
+
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setSupportMultipleWindows(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        bridge = new MobileApi(webView);
+        webView.addJavascriptInterface(bridge, "AndroidMobile");
+        webView.setWebViewClient(new LocalClient());
+        if (Build.VERSION.SDK_INT >= 33) {
+            systemBack = this::navigateBack;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT, systemBack);
+        }
+        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            WebView.setWebContentsDebuggingEnabled(true);
+        }
+        webView.loadUrl(START_URL);
+    }
+
+    private final class LocalClient extends WebViewClient {
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            Uri uri = request.getUrl();
+            String path = uri.getPath();
+            if (isLocal(uri) && path != null && ASSETS.containsKey(path)) {
+                try {
+                    return new WebResourceResponse(ASSETS.get(path), "UTF-8", getAssets().open(path.substring(1)));
+                } catch (IOException ignored) {
+                    // Return a local 404 for a missing packaged file.
+                }
+            }
+            return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", Map.of(),
+                new ByteArrayInputStream(new byte[0]));
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            Uri uri = request.getUrl();
+            if (isLocal(uri)) return false;
+            if (request.isForMainFrame() && request.hasGesture()
+                && ("https".equals(uri.getScheme()) || "http".equals(uri.getScheme()))) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                } catch (ActivityNotFoundException ignored) {
+                    // A device without a browser keeps the evidence sheet open.
+                }
+            }
+            return true;
+        }
+    }
+
+    private static boolean isLocal(Uri uri) {
+        return "https".equals(uri.getScheme()) && ASSET_HOST.equals(uri.getHost());
+    }
+
+    @Override
+    public void onBackPressed() {
+        navigateBack();
+    }
+
+    private void navigateBack() {
+        webView.evaluateJavascript("Boolean(window.bioBack && window.bioBack())", result -> {
+            if (!"true".equals(result) && !isFinishing()) finish();
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33 && systemBack != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(systemBack);
+        }
+        bridge.close();
+        webView.removeJavascriptInterface("AndroidMobile");
+        webView.destroy();
+        super.onDestroy();
+    }
+}

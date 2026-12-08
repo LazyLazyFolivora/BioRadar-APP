@@ -1,0 +1,194 @@
+from __future__ import annotations
+
+import json
+import tomllib
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="RADAR_", env_file=ROOT / ".env", extra="ignore")
+    environment: Literal["development", "test", "production"] = "development"
+    database_url: str = "postgresql+psycopg://radar_app:radar_local_only@127.0.0.1:55438/radar_app"
+    db_pool_size: int = Field(default=5, ge=1, le=50)
+    db_max_overflow: int = Field(default=5, ge=0, le=50)
+    db_pool_timeout_seconds: int = Field(default=30, ge=1, le=120)
+    api_host: str = "127.0.0.1"
+    api_port: int = Field(default=18765, ge=1, le=65535)
+    api_limit_concurrency: int | None = Field(default=None, ge=8, le=10000)
+    api_timeout_keep_alive_seconds: int = Field(default=5, ge=1, le=120)
+    auth_secret: str = Field(min_length=32)
+    auth_users: dict[str, dict[str, str]] = Field(default_factory=dict)
+    token_expire_seconds: int = Field(default=86400, ge=60, le=604800)
+    cors_origins: list[str] = Field(default_factory=list)
+    mcp_mode: Literal["fixture", "http"] = "fixture"
+    mcp_url: str = ""
+    mcp_headers: dict[str, str] = Field(default_factory=dict)
+    llm_mode: Literal["fixture", "openai"] = "openai"
+    llm_base_url: str = "http://100.121.201.73:60000/v1"
+    llm_model: str = "Qwen3.6-FP8"
+    llm_tokenize_url: str = "http://100.121.201.73:60000/tokenize"
+    llm_api_key: str = ""
+    llm_context_window: int = Field(default=131072, ge=2048)
+    llm_work_tokens: int = Field(default=48000, ge=1024)
+    llm_output_tokens: int = Field(default=8192, ge=256)
+    llm_timeout_seconds: int = Field(default=120, ge=5, le=300)
+    llm_json_mode: Literal["json_schema", "json_object"] = "json_schema"
+    policy_file: Path = ROOT / "config/policy.toml"
+    skills_file: Path = ROOT / "config/skills.json"
+    presets_file: Path = ROOT / "config/presets.json"
+
+    @model_validator(mode="after")
+    def validate_environment(self):
+        if not self.database_url.startswith("postgresql+psycopg://"):
+            raise ValueError("Only PostgreSQL via psycopg is supported")
+        if not self.llm_output_tokens < self.llm_work_tokens <= self.llm_context_window:
+            raise ValueError("Require output_tokens < work_tokens <= context_window")
+        if self.mcp_mode == "http" and not self.mcp_url:
+            raise ValueError("RADAR_MCP_URL is required in http mode")
+        if self.environment == "production":
+            if self.mcp_mode != "http" or self.llm_mode != "openai":
+                raise ValueError("Fixtures are forbidden in production")
+            if self.auth_secret.startswith("replace-") or self.auth_users:
+                raise ValueError(
+                    "Production requires an actual signing key and disables local-password login"
+                )
+        return self
+
+    def model_snapshot(self) -> dict:
+        return {
+            k: getattr(self, k)
+            for k in (
+                "llm_mode",
+                "llm_base_url",
+                "llm_model",
+                "llm_tokenize_url",
+                "llm_context_window",
+                "llm_work_tokens",
+                "llm_output_tokens",
+                "llm_timeout_seconds",
+                "llm_json_mode",
+            )
+        }
+
+
+class Budget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    max_calls: int = Field(ge=1, le=60)
+    max_seconds: int = Field(ge=10, le=1800)
+    max_cards: int = Field(default=30, ge=1, le=100)
+    max_tool_chars: int = Field(default=24000, ge=1000, le=100000)
+    no_progress_limit: int = Field(default=3, ge=1, le=10)
+
+
+class Policy(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    version: str
+    brief: Budget
+    topic: Budget
+    compile: Budget
+    cache_ttl_seconds: dict[str, int]
+    max_attempts: int = Field(default=3, ge=1, le=5)
+    retry_delay_seconds: int = Field(default=15, ge=1, le=300)
+    worker_poll_seconds: int = Field(default=2, ge=1, le=30)
+    lease_seconds: int = Field(default=60, ge=15, le=300)
+    max_pending_per_user: int = Field(default=5, ge=1, le=100)
+    feed_days: int = Field(default=30, ge=1, le=365)
+    interest_weight: float = Field(default=2, ge=0, le=100)
+    freshness_weight: float = Field(default=1, ge=0, le=100)
+    require_verified_platform: bool = Field(
+        default=False, exclude=True
+    )  # Legacy config input; no longer a gate.
+    draft_attempts: int = Field(default=2, ge=1, le=3)
+
+
+class Skill(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(min_length=1, max_length=80)
+    version: str = Field(min_length=1, max_length=40)
+    keywords: list[str] = Field(max_length=100)
+    questions: list[str] = Field(max_length=100)
+    evidence_requirements: list[str] = Field(max_length=100)
+    followups: list[str] = Field(max_length=100)
+    sections: list[str] = Field(max_length=100)
+    publication_rules: list[str] = Field(max_length=100)
+    min_cards: int = Field(default=1, ge=1, le=20)
+
+
+class Preset(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    key: str = Field(pattern=r"^[a-z0-9_-]{1,80}$")
+    kind: Literal["brief", "topic"]
+    title: str = Field(min_length=1, max_length=200)
+    prompt: str = Field(min_length=2, max_length=4000)
+    skill_id: str
+    scope: dict[str, str] = Field(default_factory=dict, max_length=20)
+    interval_minutes: int = Field(ge=5, le=525600)
+    enabled: bool = False
+    publication_mode: Literal["manual", "auto"] = "manual"
+
+
+class Configuration:
+    def __init__(self, settings: Settings):
+        self.settings = settings
+        self.policy = Policy.model_validate(
+            tomllib.loads(self._path(settings.policy_file).read_text("utf-8"))
+        )
+        skills = json.loads(self._path(settings.skills_file).read_text("utf-8"))
+        self.skills = {s["id"]: Skill.model_validate(s) for s in skills}
+        self.presets = [
+            Preset.model_validate(p) for p in json.loads(self._path(settings.presets_file).read_text("utf-8"))
+        ]
+        if "basic" not in self.skills:
+            raise ValueError("A basic fallback skill is required")
+        if len({p.key for p in self.presets}) != len(self.presets):
+            raise ValueError("Duplicate preset key")
+        for preset in self.presets:
+            if preset.skill_id not in self.skills:
+                raise ValueError(f"Unknown skill in preset {preset.key}")
+
+    @staticmethod
+    def _path(path: Path) -> Path:
+        return path if path.is_absolute() else ROOT / path
+
+    def select_skill(self, prompt: str, skill_id: str | None = None) -> Skill:
+        if skill_id:
+            if skill_id not in self.skills:
+                raise ValueError("Unknown skill")
+            return self.skills[skill_id]
+        matches = [
+            (sum(word.casefold() in prompt.casefold() for word in s.keywords), s)
+            for s in self.skills.values()
+            if s.id != "basic"
+        ]
+        matches.sort(key=lambda pair: pair[0], reverse=True)
+        return matches[0][1] if matches and matches[0][0] else self.skills["basic"]
+
+    def snapshot(self, kind: str, prompt: str, skill_id: str | None = None) -> dict:
+        budget = (
+            self.policy.compile
+            if kind == "compile"
+            else (self.policy.topic if kind == "topic_report" else self.policy.brief)
+        )
+        return {
+            "policy": self.policy.model_dump(),
+            "budget": budget.model_dump(),
+            "skill": self.select_skill(prompt, skill_id).model_dump(),
+            "model": self.settings.model_snapshot(),
+            "mcp_mode": self.settings.mcp_mode,
+            **(
+                {"connection_fingerprint": self.connection_fingerprint}
+                if hasattr(self, "connection_fingerprint")
+                else {}
+            ),
+        }
+
+    def effective(self, db, *, session=None):
+        from .runtime_config import effective_config
+
+        return effective_config(self, db, session=session)

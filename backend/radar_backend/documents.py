@@ -1,0 +1,450 @@
+"""Reader-facing v1.1 documents and transactional delivery/change history."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from io import BytesIO
+from xml.sax.saxutils import escape
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from sqlalchemy import select, text
+from sqlalchemy.dialects.postgresql import insert
+
+from .storage import (
+    Content,
+    ContentCitation,
+    ContentRevision,
+    DocumentChange,
+    DocumentFeedback,
+    DocumentReceipt,
+    Notification,
+    TopicSubscription,
+    now,
+)
+
+BEIJING = timezone(timedelta(hours=8))
+
+
+def local_time(value):
+    if not value:
+        return None
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value)
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(BEIJING).strftime("%Y-%m-%d %H:%M")
+
+
+def summary_v11(item):
+    data = item.model_dump(mode="json") if hasattr(item, "model_dump") else dict(item)
+    report = data.get("kind") == "topic_report" or data.get("doc_type") == "report"
+    return {
+        **data,
+        "doc_id": data["id"],
+        "doc_type": "report" if report else "article",
+        "kind": "special" if report else "news",
+        "lead": data.get("summary", ""),
+        "cover_media_sha256": None,
+        "topic_ids": [data["topic_id"]] if data.get("topic_id") else [],
+        "object_refs": [],
+        "nature_label": "mixed",
+        "verify_status": "not_applicable",
+        "published_at": local_time(data.get("published_at")),
+        "has_correction": False,
+        "withdrawn": False,
+        "judgment_state": None,
+    }
+
+
+def decorate_summaries(session, items, owner=None):
+    result = [summary_v11(item) for item in items]
+    ids = [item["doc_id"] for item in result]
+    contents = {c.id: c for c in session.scalars(select(Content).where(Content.id.in_(ids)))}
+    revisions = {
+        (r.content_id, r.revision): r
+        for r in session.scalars(select(ContentRevision).where(ContentRevision.content_id.in_(ids)))
+    }
+    receipts = (
+        {
+            r.content_id: r.read_at
+            for r in session.scalars(
+                select(DocumentReceipt).where(
+                    DocumentReceipt.content_id.in_(ids), DocumentReceipt.user_id == owner
+                )
+            )
+        }
+        if owner
+        else {}
+    )
+    changed = set(
+        session.scalars(select(DocumentChange.content_id).where(DocumentChange.content_id.in_(ids)))
+    )
+    for item in result:
+        from .reader_metadata import public_metadata
+
+        revision = revisions[(item["doc_id"], contents[item["doc_id"]].current_revision)]
+        item.update(public_metadata(revision.document_json or {}, receipts.get(item["doc_id"])))
+        item["withdrawn"] = contents[item["doc_id"]].status == "withdrawn"
+        item["has_correction"] = item["doc_id"] in changed
+    return result
+
+
+def receive(session, owner, content_id, *, read=False):
+    # Serialize delivery against changes so a concurrent withdrawal cannot miss a recipient.
+    from .sync import PUBLICATION_LOCK
+
+    session.execute(text("SELECT pg_advisory_xact_lock_shared(:key)"), {"key": PUBLICATION_LOCK})
+    content = session.get(Content, content_id, with_for_update=True)
+    statement = insert(DocumentReceipt).values(
+        user_id=owner, content_id=content_id, read_at=now() if read else None
+    )
+    if read:
+        statement = statement.on_conflict_do_update(
+            index_elements=["user_id", "content_id"], set_={"read_at": now()}
+        )
+    else:
+        statement = statement.on_conflict_do_nothing()
+    session.execute(statement)
+    # A first delivery after a change must also expose the correction notice.
+    for change in session.scalars(select(DocumentChange).where(DocumentChange.content_id == content_id)):
+        add_notice(session, owner, content, change.kind, change.summary, str(change.id), change.details)
+
+
+def add_notice(session, owner, content, kind, summary, event_key, details=None):
+    # Private content never leaks through subscriptions or historical delivery records.
+    if content.source != "platform" and content.owner_user_id != owner:
+        return
+    titles = {
+        "withdrawal": "一篇你收到的文稿已撤回",
+        "correction": "一篇你收到的文稿已更正",
+        "terminal_closure": "你关注的事项已有结局",
+        "topic_update": "关注的专题有新内容",
+    }
+    session.execute(
+        insert(Notification)
+        .values(
+            user_id=owner,
+            content_id=content.id,
+            kind=kind,
+            summary=summary,
+            title=titles.get(kind, "有新的研究内容"),
+            event_key=event_key,
+            details=details or {},
+        )
+        .on_conflict_do_nothing(constraint="uq_notice_event_user")
+    )
+
+
+def notify_publication(session, content):
+    if content.status != "published" or not content.topic_id:
+        return
+    for owner in session.scalars(
+        select(TopicSubscription.user_id).where(
+            TopicSubscription.topic_id == content.topic_id, TopicSubscription.push.is_(True)
+        )
+    ):
+        if content.source != "platform" and content.owner_user_id != owner:
+            continue
+        receive(session, owner, content.id)
+        add_notice(
+            session,
+            owner,
+            content,
+            "topic_update",
+            "专题已发布新的研究内容。",
+            f"published:{content.id}:{content.current_revision}",
+        )
+
+
+def record_change(session, content, kind, reason, details=None):
+    """Keep the old revision immutable; status change, new revision and notices commit together."""
+    previous = session.get(ContentRevision, (content.id, content.current_revision))
+    if not previous:
+        return
+    old_number = content.current_revision
+    content.current_revision += 1
+    session.add(
+        ContentRevision(
+            content_id=content.id,
+            revision=content.current_revision,
+            title=previous.title,
+            summary=previous.summary,
+            body=previous.body,
+            sections_json=previous.sections_json,
+            subject_tags=previous.subject_tags,
+            as_of_date=previous.as_of_date,
+            coverage_json=previous.coverage_json,
+            document_json=previous.document_json,
+        )
+    )
+    session.flush()
+    for citation in session.scalars(
+        select(ContentCitation).where(
+            ContentCitation.content_id == content.id, ContentCitation.revision == old_number
+        )
+    ):
+        session.add(
+            ContentCitation(
+                content_id=content.id,
+                revision=content.current_revision,
+                citation_no=citation.citation_no,
+                upstream_card_id=citation.upstream_card_id,
+                upstream_card_revision=citation.upstream_card_revision,
+                evidence_version_id=citation.evidence_version_id,
+                result_nature=citation.result_nature,
+                snapshot_json=citation.snapshot_json,
+            )
+        )
+    change = DocumentChange(
+        content_id=content.id,
+        revision=content.current_revision,
+        kind=kind,
+        summary=reason,
+        reason=reason,
+        details=details or {},
+    )
+    session.add(change)
+    session.flush()
+    for owner in session.scalars(
+        select(DocumentReceipt.user_id).where(DocumentReceipt.content_id == content.id)
+    ):
+        add_notice(session, owner, content, kind, reason, str(change.id), details)
+
+
+def document_v11(session, article, owner):
+    doc = summary_v11(article)
+    content = session.get(Content, article.id)
+    revision = session.get(ContentRevision, (article.id, article.revision))
+    additions = revision.document_json or {}
+    from .reader_metadata import public_metadata, social_blocks
+
+    doc.update(public_metadata(additions))
+    doc["unlinked_mentions"] = additions.get("unlinked_mentions", [])
+    doc["commentary_stats"] = additions.get(
+        "commentary_stats", {"primary_source_count": 0, "commentator_count": 0, "folded_mention_count": 0}
+    )
+    citations = []
+    reference_ids = {}
+    for citation in article.citations:
+        cid = f"c{citation.citation_no}"
+        reference_ids[citation.card_id] = cid
+        snapshot = citation.snapshot
+        sources = [s.model_dump() for s in citation.reader_sources]
+        # Only explicit upstream support levels are rendered as such; don't infer 'stated_done'.
+        support = snapshot.get("support_level")
+        support_note = (
+            snapshot.get("support_note")
+            if support in {"stated_plan", "reported_at_meeting", "inferred"}
+            else None
+        )
+        citations.append(
+            {
+                "id": cid,
+                "label": sources[0]["name"] if sources else "参考资料",
+                "tier": "参考来源",
+                "source_tier": snapshot.get("source_tier") or "unknown",
+                "version_id": citation.evidence_version_id,
+                "evidence_version_id": citation.evidence_version_id,
+                "media_sha256": None,
+                "card_id": citation.card_id,
+                "support_level": support or "unknown",
+                "support_note": support_note,
+                "reader_sources": sources,
+                "citation_no": citation.citation_no,
+            }
+        )
+    blocks = list(additions.get("blocks") or [])
+    if not blocks:
+        for index, section in enumerate(article.sections):
+            if doc["doc_type"] == "report" and section.get("heading"):
+                blocks.append(
+                    {"block_id": f"h{index}", "type": "heading", "level": 1, "text": section["heading"]}
+                )
+            for part, paragraph in enumerate(section.get("text", "").splitlines()):
+                if paragraph.strip():
+                    blocks.append(
+                        {
+                            "block_id": f"p{index}-{part}",
+                            "type": "paragraph",
+                            "text": paragraph,
+                            "nature": section.get("nature", "clue"),
+                            "citation_ids": [
+                                reference_ids[c]
+                                for c in section.get("citation_ids", [])
+                                if c in reference_ids
+                            ],
+                        }
+                    )
+    blocks.extend(social_blocks(additions))
+    changes = session.scalars(
+        select(DocumentChange)
+        .where(DocumentChange.content_id == article.id)
+        .order_by(DocumentChange.revision)
+    ).all()
+    corrections = [
+        {
+            "revision": c.revision,
+            "at": local_time(c.created_at),
+            "type": c.kind,
+            "summary": c.summary,
+            "reason": c.reason,
+            "before": str(c.details.get("before") or ""),
+            "after": str(c.details.get("after") or ""),
+            "field_diffs": c.details.get("field_diffs", []),
+        }
+        for c in changes
+    ]
+    feedback = session.get(DocumentFeedback, (owner, article.id))
+    doc.update(
+        {
+            "updated_at": local_time(revision.created_at),
+            "blocks": blocks,
+            "citations": citations,
+            "corrections": corrections,
+            "has_correction": bool(corrections),
+            "withdrawn": content.status == "withdrawn",
+            "my_mark": feedback.mark if feedback else None,
+            "verify": {
+                "status": "not_applicable",
+                "mode": "source_based_writing",
+            },
+            "confidence_parts": [
+                {
+                    "part": "original",
+                    "label": "参考来源",
+                    "state": "partial",
+                    "text": "可展开查看本文引用的资料；没有公开链接的材料仅保留来源说明。",
+                }
+            ],
+            "based_on": {
+                "cards": len(citations),
+                "originals": len({c["version_id"] for c in citations if c["version_id"]}),
+            },
+            "judgment": additions.get("judgment"),
+            "exportable_formats": ["md", "docx"] if doc["doc_type"] == "report" else [],
+        }
+    )
+    if doc["withdrawn"] and not corrections:
+        # Historical withdrawals predate the v1.1 change table; keep their status visible.
+        doc["corrections"] = [
+            {
+                "revision": article.revision,
+                "at": local_time(revision.created_at),
+                "type": "withdrawal",
+                "summary": "本文已撤回，待重新整理。",
+                "reason": "本文已撤回，待重新整理。",
+            }
+        ]
+        doc["has_correction"] = True
+    if article.coverage.get("gaps"):
+        doc["confidence_parts"].append(
+            {
+                "part": "coverage_and_freshness",
+                "label": "资料范围",
+                "state": "partial",
+                "text": "部分问题尚缺少资料支持，请结合正文中的限制说明阅读。",
+            }
+        )
+    if doc["doc_type"] == "report":
+        doc.update(
+            toc=[
+                {"block_id": b["block_id"], "text": b["text"]}
+                for b in blocks
+                if b.get("type") == "heading" and b.get("level") == 1
+            ],
+            authored_by="recipe",
+            recipe_id=content.topic_id,
+        )
+    return doc
+
+
+def document_lines(doc):
+    def refs(item):
+        ids = item.get("citation_ids") or ([item["citation_id"]] if item.get("citation_id") else [])
+        return "".join(f"[{cid}]" for cid in ids)
+
+    lines = [doc["title"], doc["lead"], f"发布于 {doc['published_at']}"]
+    if doc.get("withdrawn"):
+        lines.append("本文已撤回，请勿据此作出判断。")
+    lines.extend(c["summary"] for c in doc.get("corrections", []))
+    for block in doc["blocks"]:
+        kind = block.get("type")
+        if kind in {"heading", "paragraph", "callout", "coverage_note"}:
+            lines.append(block.get("text", "") + refs(block))
+        elif kind == "bullet_list":
+            lines.extend("• " + i.get("text", "") + refs(i) for i in block.get("items", []))
+        elif kind == "table":
+            lines.append(" | ".join(map(str, block.get("columns", []))))
+            lines.extend(" | ".join(map(str, row)) for row in block.get("rows", []))
+            lines.append(block.get("caption", "") + refs(block))
+        elif kind == "stat_row":
+            lines.extend(
+                f"{i.get('label', '')}: {i.get('value', '')}{i.get('unit', '')}" + refs(i)
+                for i in block.get("items", [])
+            )
+        elif kind == "figure":
+            lines.append(block.get("caption", "图示") + refs(block))
+        elif kind == "expert_commentary":
+            lines.append("观点摘录，未核实 · " + block.get("author_name", ""))
+            lines.append(block.get("quote_original", ""))
+            lines.extend(block.get("points_zh", []))
+            if block.get("has_image_unread"):
+                lines.append("原帖带图，以上要点未包含图片内容。")
+            lines.append(block.get("source_url", ""))
+        elif kind == "lead_notice":
+            lines.extend(
+                [
+                    block.get("unverified_note") or "未经官方证实",
+                    block.get("claim_zh", ""),
+                    block.get("claimed_by", ""),
+                ]
+            )
+            lines.extend("其他解释：" + v for v in block.get("alternatives", []))
+            lines.extend(
+                ["证实条件：" + block.get("confirm_if", ""), "证伪条件：" + block.get("refute_if", "")]
+            )
+        elif kind == "judgment_box" and doc.get("judgment"):
+            judgment = doc["judgment"]
+            lines.append("研判：" + judgment.get("claim", ""))
+            lines.extend("也可能是：" + t for t in judgment.get("alternatives", []))
+            lines.extend("出现以下情况则撤回：" + t for t in judgment.get("falsifiers", []))
+    lines.append("参考来源")
+    for citation in doc["citations"]:
+        lines.append(f"[{citation['id']}] {citation['label']}")
+        if citation.get("support_note"):
+            lines.append(citation["support_note"])
+        lines.extend(
+            " ".join(str(s.get(k) or "") for k in ("title", "published_at", "url"))
+            for s in citation.get("reader_sources", [])
+        )
+    return lines
+
+
+def export_docx(doc):
+    output = BytesIO()
+    paragraphs = "".join(
+        f'<w:p><w:r><w:t xml:space="preserve">{escape(line)}</w:t></w:r></w:p>'
+        for line in document_lines(doc)
+    )
+    with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+        archive.writestr(
+            "[Content_Types].xml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+            "</Types>",
+        )
+        archive.writestr(
+            "_rels/.rels",
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
+            "</Relationships>",
+        )
+        archive.writestr(
+            "word/document.xml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            f"<w:body>{paragraphs}</w:body></w:document>",
+        )
+    return output.getvalue()

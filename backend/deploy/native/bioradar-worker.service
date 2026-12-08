@@ -1,0 +1,24 @@
+[Unit]
+Description=BioRadar generation worker (one job at a time)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=bioradar
+Group=bioradar
+WorkingDirectory=/opt/bioradar/backend
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+# systemd supervises the worker directly; do not add a second supervisor.
+ExecStart=/opt/bioradar/backend/.venv/bin/python -m radar_backend.cli worker --schedule
+Restart=on-failure
+RestartSec=5
+# In-flight jobs use database leases; interrupted jobs can be reclaimed on restart.
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

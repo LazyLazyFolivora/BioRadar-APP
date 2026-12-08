@@ -1,0 +1,490 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
+
+import jwt
+from fastapi import HTTPException
+from sqlalchemy import and_, case, func, or_, select, text
+
+from .config import Configuration
+from .jobs import Jobs
+from .reader_sources import reader_source_groups
+from .schemas import ArticleDetail, ArticlePage, ArticleSummary, Citation, JobView
+from .storage import Content, ContentCitation, ContentRevision, Database, GenerationJob, Topic, now
+from .upstream import digest
+
+
+def visible(model, owner: str):
+    return or_(model.source == "platform", model.owner_user_id == owner)
+
+
+def job_view(job: GenerationJob) -> JobView:
+    return JobView(
+        job_id=job.id,
+        kind=job.kind,
+        status=job.status,
+        attempt_count=job.attempt_count,
+        result_id=job.result_content_id,
+        result=job.result_json,
+        error_code=job.error_code,
+        error_message=job.error_message,
+        created_at=job.created_at,
+        finished_at=job.finished_at,
+    )
+
+
+def article_summary(content: Content, revision: ContentRevision) -> ArticleSummary:
+    return ArticleSummary(
+        id=content.id,
+        kind=content.kind,
+        source=content.source,
+        topic_id=content.topic_id,
+        revision=revision.revision,
+        title=revision.title,
+        summary=revision.summary,
+        published_at=content.published_at,
+        as_of_date=revision.as_of_date,
+        tags=revision.subject_tags,
+        is_demo=content.is_demo,
+    )
+
+
+def topic_view(topic: Topic) -> dict:
+    return {
+        "topic_id": topic.id,
+        "label": topic.title,
+        "title": topic.title,
+        "source": topic.source,
+        "prompt": topic.prompt,
+        "scope": topic.scope_json,
+        "recipe": topic.recipe_json,
+        "config_revision": topic.config_revision,
+        "pin_to_home": topic.pin_to_home,
+        "status": topic.status,
+        "local_save_status": "saved",
+        "upstream_save_status": topic.upstream_save_status,
+        "push_enabled": False,
+        "execution_mode": "local_agent",
+        "created_at": topic.created_at,
+    }
+
+
+def compile_view(job: GenerationJob) -> dict:
+    result = job.result_json
+    if job.status != "succeeded":
+        return job_view(job).model_dump(mode="json")
+    return {
+        "recipe_id": job.id,
+        "suggested_topic_name": result["recipe"]["title"],
+        "recipe": result["recipe"],
+        "mcp_tools": [
+            {
+                "slot": str(i + 1),
+                "tool": step["tool"],
+                "readable": step["tool"],
+                "arguments": step["arguments"],
+            }
+            for i, step in enumerate(result["query"]["trace"])
+        ],
+        "dry_run_preview": {
+            "status": "partial_coverage" if result["preview"]["gaps"] else "normal",
+            "matched_cards": result["preview"]["hits"],
+            "coverage_statement": "；".join(result["preview"]["gaps"]) or "试跑完成，命中数为本次查询卡片数",
+        },
+        "upstream_save_status": "not_requested",
+        "is_demo": result["is_demo"],
+        "query": result["query"],
+    }
+
+
+class ContentService:
+    def __init__(self, db: Database, config: Configuration):
+        self.db, self.config = db, config
+
+    def detail(
+        self, content_id: str, owner: str, kind: str | None = None, *, include_withdrawn=False
+    ) -> ArticleDetail:
+        with self.db.session() as session:
+            content = session.scalar(
+                select(Content).where(
+                    Content.id == content_id,
+                    visible(Content, owner),
+                    Content.status.in_(["published", "withdrawn"] if include_withdrawn else ["published"]),
+                    Content.published_at.is_not(None),
+                )
+            )
+            if (
+                not content
+                or (kind and content.kind != kind)
+                or (self.config.settings.environment == "production" and content.is_demo)
+            ):
+                raise HTTPException(404, "内容不存在或无权访问")
+            revision = session.get(ContentRevision, (content.id, content.current_revision))
+            rows = session.scalars(
+                select(ContentCitation)
+                .where(
+                    ContentCitation.content_id == content.id,
+                    ContentCitation.revision == content.current_revision,
+                )
+                .order_by(ContentCitation.citation_no)
+            ).all()
+            source_groups = reader_source_groups([r.snapshot_json for r in rows])
+            citations = [
+                Citation(
+                    citation_no=r.citation_no,
+                    card_id=r.upstream_card_id,
+                    card_revision=r.upstream_card_revision,
+                    evidence_version_id=r.evidence_version_id,
+                    source_name=r.snapshot_json.get("source_name", ""),
+                    result_nature=r.result_nature,
+                    support_note=r.snapshot_json.get("support_note", ""),
+                    snapshot=r.snapshot_json,
+                    reader_sources=sources,
+                )
+                for r, sources in zip(rows, source_groups, strict=True)
+            ]
+            return ArticleDetail(
+                **article_summary(content, revision).model_dump(),
+                body=revision.body,
+                sections=revision.sections_json,
+                coverage=revision.coverage_json,
+                citations=citations,
+            )
+
+    def page(
+        self,
+        owner: str,
+        *,
+        mine: bool = False,
+        limit: int = 20,
+        cursor: str | None = None,
+        scope: dict | None = None,
+        interests: list[str] | None = None,
+        topic_id: str | None = None,
+        include_withdrawn: bool = False,
+        page_number: int | None = None,
+        since: datetime | None = None,
+        document_kind: str = "all",
+        brief_only: bool = False,
+        column: str | None = None,
+        label: str | None = None,
+        entity_tag: str | None = None,
+    ) -> ArticlePage:
+        scope, interests = scope or {}, sorted(set(interests or []))[:20]
+        policy = self.config.effective(self.db).policy
+        fingerprint = digest(
+            [
+                owner,
+                mine,
+                scope,
+                interests,
+                topic_id,
+                include_withdrawn,
+                since.isoformat() if since else None,
+                document_kind,
+                brief_only,
+                column,
+                label,
+                entity_tag,
+                policy.feed_days,
+                policy.freshness_weight,
+                policy.interest_weight,
+            ]
+        )
+        anchor, after_score, after_id = now(), None, None
+        if cursor:
+            try:
+                data = jwt.decode(
+                    cursor,
+                    self.config.settings.auth_secret,
+                    algorithms=["HS256"],
+                    audience="feed-cursor",
+                    options={"require": ["exp", "filter", "anchor", "score", "id"]},
+                )
+                if data["filter"] != fingerprint:
+                    raise ValueError("Filters changed")
+                anchor = datetime.fromisoformat(data["anchor"])
+                after_score, after_id = float(data["score"]), str(UUID(data["id"]))
+            except (jwt.PyJWTError, ValueError, TypeError, KeyError) as exc:
+                raise HTTPException(400, "分页游标失效或筛选条件已改变，请刷新列表") from exc
+        base = select(Content, ContentRevision).join(
+            ContentRevision,
+            and_(
+                ContentRevision.content_id == Content.id, ContentRevision.revision == Content.current_revision
+            ),
+        )
+        base = base.where(
+            Content.status.in_(["published", "withdrawn"] if include_withdrawn else ["published"]),
+            Content.published_at <= anchor,
+        )
+        if since:
+            base = base.where(Content.published_at > since)
+        if brief_only:
+            base = base.where(Content.kind == "brief")
+        if document_kind not in {"all", "news"}:
+            # There are no generated alerts/judgments yet. Unknown enums safely yield an empty page.
+            base = base.where(False)
+        if self.config.settings.environment == "production":
+            base = base.where(Content.is_demo.is_(False))
+        if column is not None:
+            base = base.where(ContentRevision.document_json.contains({"columns": [column]}))
+            if column not in {"regulatory", "industry", "clinical", "research", "frontline"}:
+                base = base.where(False)
+        if label is not None:
+            base = base.where(ContentRevision.document_json.contains({"upstream_labels": [label]}))
+        if entity_tag is not None:
+            base = base.where(
+                ContentRevision.document_json.contains({"entity_tags": [{"tag_id": entity_tag}]})
+            )
+        if entity_tag is not None:
+            base = base.where(visible(Content, owner))
+        elif topic_id:
+            base = base.where(Content.topic_id == topic_id, visible(Content, owner))
+        else:
+            base = base.where(
+                Content.kind == "brief",
+                Content.owner_user_id == owner if mine else Content.source == "platform",
+            )
+        if scope:
+            base = base.where(Content.input_scope.contains(scope))
+        days = policy.feed_days
+        if not mine and not topic_id and entity_tag is None:
+            base = base.where(Content.published_at >= anchor - timedelta(days=days))
+        moment = Content.requested_at if topic_id else Content.published_at
+        # Fixed anchor makes scores stable while a client paginates. Sort and dedupe happen in PostgreSQL.
+        score = (
+            func.extract("epoch", moment)
+            if mine or topic_id or entity_tag is not None or brief_only
+            else (
+                policy.freshness_weight
+                * func.greatest(0, 1 - (anchor.timestamp() - func.extract("epoch", moment)) / (days * 86400))
+            )
+        )
+        for tag in interests:
+            score = score + case(
+                (ContentRevision.subject_tags.contains([tag]), policy.interest_weight), else_=0
+            )
+        ranked = base.with_only_columns(
+            Content.id.label("cid"),
+            score.label("score"),
+            func.row_number()
+            .over(
+                partition_by=Content.id if mine or topic_id or include_withdrawn else Content.dedupe_key,
+                order_by=(moment.desc(), Content.id.desc()),
+            )
+            .label("duplicate_no"),
+        ).subquery()
+        query = (
+            select(Content, ContentRevision, ranked.c.score)
+            .join(
+                ContentRevision,
+                and_(
+                    ContentRevision.content_id == Content.id,
+                    ContentRevision.revision == Content.current_revision,
+                ),
+            )
+            .join(ranked, ranked.c.cid == Content.id)
+            .where(ranked.c.duplicate_no == 1)
+        )
+        if after_score is not None:
+            query = query.where(
+                or_(ranked.c.score < after_score, and_(ranked.c.score == after_score, Content.id < after_id))
+            )
+        with self.db.session() as session:
+            total = (
+                session.scalar(select(func.count()).select_from(query.subquery())) if page_number else None
+            )
+            if page_number:
+                query = query.offset((page_number - 1) * limit)
+            rows = session.execute(
+                query.order_by(ranked.c.score.desc(), Content.id.desc()).limit(limit + 1)
+            ).all()
+            items = []
+            for content, revision, _ in rows[:limit]:
+                summary = article_summary(content, revision)
+                summary.recommendation_reasons = [
+                    f"关注主题：{t}" for t in interests if t in revision.subject_tags
+                ]
+                if not mine:
+                    summary.recommendation_reasons.append("近期平台内容")
+                items.append(summary)
+        next_cursor = None
+        if len(rows) > limit:
+            last = rows[limit - 1]
+            next_cursor = jwt.encode(
+                {
+                    "filter": fingerprint,
+                    "anchor": anchor.isoformat(),
+                    "score": float(last[2]),
+                    "id": last[0].id,
+                    "aud": "feed-cursor",
+                    "exp": int(now().timestamp()) + 86400,
+                },
+                self.config.settings.auth_secret,
+                algorithm="HS256",
+            )
+        return ArticlePage(
+            items=items,
+            next_cursor=next_cursor,
+            total=total,
+            next_page=page_number + 1 if page_number and len(rows) > limit else None,
+        )
+
+    def empty_state(self) -> tuple[str, str]:
+        with self.db.session() as session:
+            job = session.scalar(
+                select(GenerationJob)
+                .where(GenerationJob.owner_user_id.is_(None), GenerationJob.kind == "brief")
+                .order_by(GenerationJob.created_at.desc())
+                .limit(1)
+            )
+            if not job:
+                return "not_initialized", "平台首轮内容尚未生成，请由运维导入预置配置并启动任务"
+            if job.status in {"running", "queued"}:
+                return "preparing", "平台内容正在准备"
+            if job.status == "failed":
+                return "unavailable", job.error_message or "数据暂不可用"
+            return "empty", "当前筛选范围内暂无成稿"
+
+
+class TopicService:
+    def __init__(self, db: Database, config: Configuration, jobs: Jobs):
+        self.db, self.config, self.jobs = db, config, jobs
+
+    def get(self, topic_id: str, owner: str) -> Topic:
+        with self.db.session() as session:
+            row = session.scalar(select(Topic).where(Topic.id == topic_id, visible(Topic, owner)))
+            if not row:
+                raise HTTPException(404, "专题不存在或无权访问")
+            return row
+
+    def list(self, owner: str, scope: dict | None = None) -> list[dict]:
+        with self.db.session() as session:
+            query = select(Topic).where(visible(Topic, owner), Topic.status == "active")
+            if scope:
+                query = query.where(Topic.scope_json.contains(scope))
+            from .storage import TopicSubscription
+
+            subscribed = set(
+                session.scalars(
+                    select(TopicSubscription.topic_id).where(
+                        TopicSubscription.user_id == owner, TopicSubscription.push.is_(True)
+                    )
+                )
+            )
+            return [
+                {**topic_view(t), "subscribed": t.id in subscribed}
+                for t in session.scalars(query.order_by(Topic.created_at.desc(), Topic.id).limit(200))
+            ]
+
+    def create(self, recipe_id: str, owner: str, title: str, pin: bool) -> Topic:
+        with self.db.session.begin() as session:
+            job = session.scalar(
+                select(GenerationJob)
+                .where(
+                    GenerationJob.id == recipe_id,
+                    GenerationJob.owner_user_id == owner,
+                    GenerationJob.kind == "compile",
+                )
+                .with_for_update()
+            )
+            if not job:
+                raise HTTPException(404, "配方不存在或无权访问")
+            if job.status != "succeeded":
+                raise HTTPException(409, "配方尚未编译完成")
+            existing = session.scalar(select(Topic).where(Topic.compile_job_id == job.id))
+            if existing:
+                return existing
+            recipe = job.result_json["recipe"]
+            topic = Topic(
+                source="user",
+                owner_user_id=owner,
+                title=title,
+                prompt=job.input_json["prompt"],
+                scope_json=recipe["scope"],
+                recipe_json=recipe,
+                compile_job_id=job.id,
+                pin_to_home=pin,
+            )
+            session.add(topic)
+            session.flush()
+            return topic
+
+    def run(self, topic_id: str, owner: str, key: str) -> GenerationJob:
+        from .runtime_config import configuration_snapshot
+
+        with configuration_snapshot(self.config, self.db) as (config, session):
+            topic = session.scalar(select(Topic).where(Topic.id == topic_id, visible(Topic, owner)))
+            if not topic:
+                raise HTTPException(404, "专题不存在或无权访问")
+            if topic.status != "active":
+                raise HTTPException(409, "专题已停用")
+            skill_id = topic.recipe_json.get("skill_id")
+            if skill_id and skill_id not in config.skills:
+                raise HTTPException(409, "专题指定的 Skill 已移除，请更新专题研究配置")
+            # A public topic's user-triggered run stays private, with its explicit method.
+            return self.jobs.submit(
+                kind="topic_report",
+                owner=owner,
+                prompt=topic.prompt,
+                scope=topic.scope_json,
+                key=key,
+                topic_id=topic.id,
+                skill_id=skill_id,
+                recipe={**topic.recipe_json, "config_revision": topic.config_revision},
+                _config=config,
+                _session=session,
+            )
+
+    def import_presets(self):
+        from .runtime_config import ConfigDocument, sync_topics
+        from .storage import AdminConfiguration
+
+        with self.db.session.begin() as session:
+            session.execute(text("SELECT pg_advisory_xact_lock(48131620)"))
+            stored = session.get(AdminConfiguration, 1)
+            presets = ConfigDocument.model_validate(stored.data).presets if stored else self.config.presets
+            sync_topics(session, presets)
+        return sum(p.kind == "topic" for p in presets)
+
+    def schedule(self, *, force: bool = False) -> list[str]:
+        from .runtime_config import configuration_snapshot
+
+        with configuration_snapshot(self.config, self.db) as (config, session):
+            return self._schedule(config, session, force=force)
+
+    def _schedule(self, config, session, *, force: bool) -> list[str]:
+        ids = []
+        for preset in config.presets:
+            if not preset.enabled and not force:
+                continue
+            interval = preset.interval_minutes * 60
+            end = int(now().timestamp()) // interval * interval
+            window = {
+                "start": datetime.fromtimestamp(end - interval, timezone.utc).isoformat(),
+                "end": datetime.fromtimestamp(end, timezone.utc).isoformat(),
+            }
+            topic = None
+            if preset.kind == "topic":
+                topic = session.scalar(select(Topic).where(Topic.preset_key == preset.key))
+                if not topic:
+                    raise RuntimeError("Run import-presets before starting scheduler")
+            version = digest([preset.model_dump(), topic.config_revision if topic else 1])[:12]
+            job = self.jobs.submit(
+                kind="topic_report" if topic else "brief",
+                owner=None,
+                prompt=preset.prompt,
+                scope=preset.scope,
+                key=f"{end}:{version}",
+                skill_id=preset.skill_id,
+                topic_id=topic.id if topic else None,
+                preset_key=preset.key,
+                window=window,
+                publication_mode=preset.publication_mode,
+                _config=config,
+                _session=session,
+                recipe={**topic.recipe_json, "config_revision": topic.config_revision} if topic else None,
+            )
+            ids.append(job.id)
+        return ids

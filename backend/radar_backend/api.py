@@ -1,0 +1,422 @@
+from contextlib import asynccontextmanager
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import func, select, text
+
+from .auth import Auth
+from .config import ROOT, Configuration, Settings
+from .documents import BEIJING, decorate_summaries, document_v11, receive
+from .jobs import Jobs
+from .schemas import (
+    ArticlePage,
+    CreateTopicRequest,
+    Envelope,
+    GenerateRequest,
+    JobView,
+    LoginRequest,
+    TopicCreated,
+    TopicDetail,
+)
+from .services import ContentService, TopicService, compile_view, job_view, topic_view
+from .storage import Database, GenerationJob, Notification
+from .workers import worker_status
+
+PREFIX = "/api/v1/mobile"
+
+
+def create_app(settings: Settings | None = None, database: Database | None = None) -> FastAPI:
+    settings = settings or Settings()
+    config, db = Configuration(settings), database or Database.from_settings(settings)
+    jobs, auth = Jobs(db, config), Auth(settings)
+    contents, topics = ContentService(db, config), TopicService(db, config, jobs)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        yield
+        if database is None:
+            db.close()
+
+    app = FastAPI(
+        title="BioRadar App Backend",
+        version="0.1.0",
+        lifespan=lifespan,
+        description="一期快讯与专题。POST 生成接口返回任务，GET /jobs/{id} 查询结果。所有业务接口需要 Bearer 会话。",
+    )
+    app.state.db, app.state.config, app.state.jobs = db, config, jobs
+    from .admin import make_admin_router
+
+    app.include_router(make_admin_router(db, config, jobs))
+    from .mobile_v11 import mobile_router
+
+    app.include_router(mobile_router(db, config, contents, topics))
+
+    @app.middleware("http")
+    async def admin_security(request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith(("/admin", "/api/v1/admin")):
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'self'; script-src 'self'; style-src 'self'; "
+                "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; "
+                "base-uri 'none'; form-action 'self'"
+            )
+        return response
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Client-Version"],
+    )
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request, exc):
+        return JSONResponse(
+            status_code=exc.status_code,
+            headers=exc.headers,
+            content=Envelope(
+                code=exc.status_code, status="unresolved", message=str(exc.detail), data={}
+            ).model_dump(),
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request, exc):
+        return JSONResponse(
+            status_code=422,
+            content=Envelope(
+                code=422,
+                status="unresolved",
+                message="请求参数不合法",
+                data={"errors": [{"field": list(e["loc"]), "message": e["msg"]} for e in exc.errors()]},
+            ).model_dump(),
+        )
+
+    def user(authorization: Annotated[str | None, Header()] = None) -> str:
+        return auth.user(authorization)
+
+    User = Annotated[str, Depends(user)]
+
+    def idempotency(key: Annotated[str | None, Header(alias="Idempotency-Key")] = None) -> str:
+        if key is None:
+            from .storage import new_id
+
+            return new_id()  # Legacy clients; new clients should persist and resend a key.
+        if not 1 <= len(key) <= 128 or not key.isascii():
+            raise HTTPException(400, "Idempotency-Key 必须是 1–128 位 ASCII 字符")
+        return key
+
+    Key = Annotated[str, Depends(idempotency)]
+
+    def scope_filter(space_code: str | None, park_name: str | None = None, pool_id: str | None = None):
+        return {
+            k: v
+            for k, v in {"space_code": space_code, "park_name": park_name, "pool_id": pool_id}.items()
+            if v and v != "all"
+        }
+
+    @app.get("/health/live")
+    def live() -> dict:
+        return {"status": "ok", "service": "bioradar-mobile"}
+
+    @app.get("/health/ready")
+    def ready(response: Response) -> dict:
+        try:
+            with db.session() as session:
+                session.execute(text("SELECT 1 FROM generation_jobs LIMIT 1"))
+            effective = config.effective(db).settings
+            workers = worker_status(db)
+            if workers["status"] != "ok":
+                response.status_code = 503
+            return {
+                "status": "ok" if workers["status"] == "ok" else "unavailable",
+                "database": "postgresql",
+                "mcp_mode": effective.mcp_mode,
+                "llm_mode": effective.llm_mode,
+                "mcp_configured": bool(effective.mcp_url),
+                "worker": workers,
+            }
+        except Exception:
+            response.status_code = 503
+            return {"status": "unavailable", "database": "not_ready"}
+
+    @app.post(PREFIX + "/auth/login", response_model=Envelope[dict])
+    def login(payload: LoginRequest, request: Request):
+        result = auth.login(
+            payload.username, payload.password, request.client.host if request.client else "local"
+        )
+        effective = config.effective(db).settings
+        result["capabilities"] = {
+            "generated_content": True,
+            "async_jobs": True,
+            "is_demo": effective.mcp_mode == "fixture" or effective.llm_mode == "fixture",
+        }
+        return Envelope(data=result)
+
+    @app.get(PREFIX + "/feed", response_model=Envelope[dict])
+    def feed(
+        owner: User,
+        limit: int = Query(20, ge=1, le=100),
+        cursor: str | None = Query(None, max_length=2000),
+        space_code: str | None = None,
+        park_name: str | None = None,
+        pool_id: str | None = None,
+        interests: list[str] = Query(default=[]),
+        page: int | None = Query(None, ge=1, le=10000),
+        page_size: int | None = Query(None, ge=1, le=100),
+        kind: str = "all",
+        topic_id: UUID | None = None,
+        since: str | None = None,
+        category: str = "all",
+        track: str = "all",
+        column: str | None = None,
+        label: str | None = None,
+    ):
+        from datetime import datetime
+
+        if cursor and page:
+            raise HTTPException(422, "不能同时使用 page 和 cursor")
+        try:
+            since_date = datetime.fromisoformat(since).replace(tzinfo=BEIJING) if since else None
+        except ValueError as exc:
+            raise HTTPException(422, "since 应为北京时间日期或时间") from exc
+        filters = scope_filter(space_code, park_name, pool_id)
+        filters.update({k: v for k, v in {"category": category, "track": track}.items() if v != "all"})
+        selected = contents.page(
+            owner,
+            limit=page_size or limit,
+            cursor=cursor,
+            scope=filters,
+            interests=interests,
+            topic_id=str(topic_id) if topic_id else None,
+            include_withdrawn=True,
+            page_number=page or (None if cursor else 1),
+            since=since_date,
+            document_kind=kind,
+            brief_only=True,
+            column=column,
+            label=label,
+        )
+        state, message = contents.empty_state() if not selected.items else ("ready", "ok")
+        with db.session.begin() as session:
+            for item in sorted(selected.items, key=lambda item: item.id):
+                receive(session, owner, item.id)
+            items = decorate_summaries(session, selected.items, owner)
+            unread = session.scalar(
+                select(func.count())
+                .select_from(Notification)
+                .where(Notification.user_id == owner, Notification.read.is_(False))
+            )
+        return Envelope(
+            data={**selected.model_dump(mode="json"), "items": items, "unread_notices": unread},
+            total=selected.total,
+            mock=any(i["is_demo"] for i in items),
+            status="normal" if state in {"ready", "empty"} else "partial_coverage",
+            message=message,
+            coverage_statement="仅展示已生成的平台内容，未生成不等于没有事件",
+        )
+
+    @app.post(PREFIX + "/articles/generate", status_code=202, response_model=Envelope[JobView])
+    def generate(payload: GenerateRequest, owner: User, key: Key):
+        job = jobs.submit(kind="brief", owner=owner, key=key, **payload.model_dump())
+        return Envelope(data=job_view(job), message="生成任务已提交")
+
+    @app.get(PREFIX + "/articles/mine", response_model=Envelope[ArticlePage])
+    def mine(
+        owner: User, limit: int = Query(20, ge=1, le=100), cursor: str | None = Query(None, max_length=2000)
+    ):
+        return Envelope(data=contents.page(owner, mine=True, limit=limit, cursor=cursor))
+
+    def reader_document(content_id, owner, kind):
+        article = contents.detail(str(content_id), owner, kind, include_withdrawn=True)
+        with db.session.begin() as session:
+            receive(session, owner, article.id, read=True)
+            # Read again under the delivery lock in case a correction committed concurrently.
+            article = contents.detail(str(content_id), owner, kind, include_withdrawn=True)
+            doc = document_v11(session, article, owner)
+        return Envelope(data=doc, mock=article.is_demo)
+
+    @app.get(PREFIX + "/articles/{content_id}", response_model=Envelope[dict])
+    def article(content_id: UUID, owner: User):
+        return reader_document(content_id, owner, "brief")
+
+    @app.get(PREFIX + "/reports/{content_id}", response_model=Envelope[dict])
+    def report(content_id: UUID, owner: User):
+        return reader_document(content_id, owner, "topic_report")
+
+    @app.get(PREFIX + "/jobs", response_model=Envelope[list[JobView]])
+    def job_history(owner: User, limit: int = Query(30, ge=1, le=100)):
+        with db.session() as session:
+            rows = session.scalars(
+                select(GenerationJob)
+                .where(GenerationJob.owner_user_id == owner)
+                .order_by(GenerationJob.created_at.desc(), GenerationJob.id)
+                .limit(limit)
+            ).all()
+            return Envelope(data=[job_view(j) for j in rows])
+
+    @app.get(PREFIX + "/jobs/{job_id}", response_model=Envelope[JobView])
+    def get_job(job_id: UUID, owner: User):
+        with db.session() as session:
+            job = session.get(GenerationJob, str(job_id))
+            if not job or job.owner_user_id != owner:
+                raise HTTPException(404, "任务不存在或无权访问")
+            view = job_view(job)
+            if job.kind == "compile" and job.status == "succeeded":
+                view.result = compile_view(job)
+            return Envelope(data=view)
+
+    @app.post(PREFIX + "/topics/mcp-compile", status_code=202, response_model=Envelope[JobView])
+    def compile_topic(payload: GenerateRequest, owner: User, key: Key):
+        job = jobs.submit(kind="compile", owner=owner, key=key, **payload.model_dump())
+        return Envelope(data=job_view(job), message="配方编译与试跑任务已提交")
+
+    @app.post(PREFIX + "/topics/mcp-create", response_model=Envelope[TopicCreated])
+    def create_topic(payload: CreateTopicRequest, owner: User):
+        topic = topics.create(str(payload.recipe_id), owner, payload.topic_name, payload.pin_to_home)
+        return Envelope(
+            data={"topic": topic_view(topic), "saved": True, "upstream_saved": False, "push_enabled": False},
+            message="专题已保存到 App 后端，上游保存及推送未启用",
+        )
+
+    @app.get(PREFIX + "/topics", response_model=Envelope[dict])
+    def topic_list(owner: User, topic_id: str | None = None, space_code: str | None = None):
+        available = topics.list(owner, scope_filter(space_code))
+        reports = []
+        if topic_id and topic_id != "all":
+            try:
+                topic_id = str(UUID(topic_id))
+            except ValueError as exc:
+                raise HTTPException(422, "专题 ID 必须是 UUID") from exc
+            topics.get(topic_id, owner)
+            reports = contents.page(owner, topic_id=topic_id, include_withdrawn=True).items
+        else:
+            for t in available[:20]:
+                reports.extend(
+                    contents.page(owner, topic_id=t["topic_id"], limit=1, include_withdrawn=True).items
+                )
+        with db.session.begin() as session:
+            for report in sorted(reports, key=lambda item: item.id):
+                receive(session, owner, report.id)
+            report_docs = decorate_summaries(session, reports)
+        return Envelope(
+            mock=any(r.is_demo for r in reports),
+            data={
+                "live_topics": available,
+                "reports": [
+                    {
+                        **r,
+                        "report_id": r["doc_id"],
+                        "badges": r["tags"],
+                        "biocheck_status": "pending",
+                        "content_available": True,
+                    }
+                    for r in report_docs
+                ],
+            },
+        )
+
+    @app.get(PREFIX + "/topics/{topic_id}", response_model=Envelope[TopicDetail])
+    def topic_detail(
+        topic_id: UUID, owner: User, cursor: str | None = None, limit: int = Query(20, ge=1, le=100)
+    ):
+        topic = topics.get(str(topic_id), owner)
+        page = contents.page(owner, topic_id=topic.id, limit=limit, cursor=cursor)
+        latest = contents.page(owner, topic_id=topic.id, limit=1).items
+        return Envelope(
+            data={
+                **topic_view(topic),
+                "latest_report": latest[0].model_dump(mode="json") if latest else None,
+                "reports": page.model_dump(mode="json"),
+            }
+        )
+
+    @app.post(PREFIX + "/topics/{topic_id}/runs", status_code=202, response_model=Envelope[JobView])
+    def run_topic(topic_id: UUID, owner: User, key: Key):
+        return Envelope(data=job_view(topics.run(str(topic_id), owner, key)), message="专题运行任务已提交")
+
+    @app.get(PREFIX + "/pulse", response_model=Envelope[dict])
+    def pulse(
+        owner: User,
+        page: int = Query(1, ge=1, le=100),
+        page_size: int = Query(20, ge=1, le=100),
+        space_code: str | None = None,
+        park_name: str | None = None,
+        pool_id: str | None = None,
+        category: str = "all",
+        track: str = "all",
+    ):
+        scope = scope_filter(space_code, park_name, pool_id)
+        selected = contents.page(owner, limit=page_size, scope=scope)
+        # Old UI category semantics cannot be inferred from generated article tags.
+        unsupported = page != 1 or category != "all" or track != "all"
+        signals = (
+            []
+            if unsupported
+            else [
+                {
+                    **r.model_dump(mode="json"),
+                    "article_id": r.id,
+                    "event_id": r.id,
+                    "rank": None,
+                    "rank_withheld_reason": "内容推荐顺序不代表行业排名",
+                    "result_nature": "clue",
+                    "biocheck_status": "pending",
+                    "content_available": True,
+                }
+                for r in selected.items
+            ]
+        )
+        state, message = contents.empty_state() if not signals else ("ready", "ok")
+        if unsupported:
+            state, message = "unsupported_filter", "此筛选尚未映射，请使用全部快讯或新版 feed 分页接口"
+        return Envelope(
+            status="partial_coverage",
+            message=message,
+            total=len(signals),
+            coverage_statement="统计条尚未接入上游汇总，留空；快讯为后端生成内容。",
+            data={
+                "state": state,
+                "telemetry_bar": {
+                    "monthly_new_acceptances": None,
+                    "overseas_moves": None,
+                    "regulatory_alerts": None,
+                },
+                "important_signals": signals,
+                "pinned_topics": [t for t in topics.list(owner, scope) if t["pin_to_home"]],
+                "next_cursor": selected.next_cursor,
+            },
+        )
+
+    @app.get(PREFIX + "/scope/options", response_model=Envelope[dict])
+    def scope_options(owner: User):
+        return Envelope(
+            status="partial_coverage",
+            coverage_statement="上游视域元数据尚未对接，暂不预设覆盖范围",
+            data={"regions": [], "parks": [], "pools": []},
+        )
+
+    @app.get("/")
+    def home():
+        return RedirectResponse("/docs")
+
+    assets = ROOT.parent / "app/src/main/assets"
+
+    @app.get("/admin/app.js", include_in_schema=False)
+    def admin_script():
+        # Windows registry MIME mappings can incorrectly label .js as text/plain.
+        return FileResponse(ROOT / "admin/app.js", media_type="application/javascript")
+
+    app.mount("/admin", StaticFiles(directory=ROOT / "admin", html=True), name="admin-console")
+    if settings.environment != "production" and assets.exists():
+        app.mount("/app", StaticFiles(directory=assets, html=True), name="android-preview")
+    return app

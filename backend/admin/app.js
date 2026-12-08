@@ -1,0 +1,410 @@
+"use strict";
+const $ = (selector) => document.querySelector(selector);
+const apiRoot = "/api/v1/admin";
+let token = sessionStorage.getItem("radar-admin-token") || "";
+let username = "";
+let page = "overview";
+let pageVersion = 0;
+let configState = null;
+let offset = 0;
+let filters = {status:"all",kind:"all",q:""};
+let toastTimer;
+const names = {overview:"工作概览",contents:"内容审核",presets:"快讯与专题",jobs:"生成任务",skills:"编排 Skills",settings:"系统配置",audit:"操作记录"};
+const descriptions = {
+  overview:"从研究规则到内容发布，在这里掌握平台内容的生产进度。",
+  contents:"核对结论与引用证据。审核发布后，内容才会进入 App。",
+  presets:"定义平台持续关注的问题、研究范围与更新频率。",
+  jobs:"查看生成进度、查询路径和证据覆盖，定位失败原因。",
+  skills:"定义研究方法：问什么、找哪些证据、如何组织结论。",
+  settings:"管理上游连接、模型预算、缓存与推荐策略。",
+  audit:"记录谁在何时修改了配置、生成任务或发布内容。"
+};
+const labels = {draft:"待审核",published:"已发布",rejected:"已退回",withdrawn:"已下架",queued:"排队中",running:"生成中",succeeded:"已完成",failed:"失败",brief:"快讯",topic:"专题",topic_report:"专题报告",compile:"配方编译",demo:"演示数据"};
+
+// Text is always inserted through text nodes, including model output and upstream evidence.
+function el(tag, attrs={}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key,value] of Object.entries(attrs)) {
+    if (key.startsWith("on")) node.addEventListener(key.slice(2),value);
+    else if (key === "class") node.className = value;
+    else if (key === "checked" || key === "disabled" || key === "required" || key === "hidden") node[key] = value;
+    else if (key === "value") node.value = value;
+    else node.setAttribute(key,value);
+  }
+  for (const child of children.flat(Infinity)) {
+    if (child !== null && child !== undefined && child !== false) node.append(child instanceof Node ? child : String(child));
+  }
+  return node;
+}
+function clear(node,...children) {node.replaceChildren(...children);return node;}
+function button(text,handler,cls="secondary") {return el("button",{type:"button",class:cls,onclick:(event)=>perform(event.currentTarget,handler)},text);}
+function badge(status) {return el("span",{class:"badge "+status},labels[status]||status);}
+function date(value) {return value?new Date(value).toLocaleString("zh-CN",{hour12:false}):"—";}
+function kind(value) {return labels[value]||value;}
+function json(value) {return JSON.stringify(value,null,2);}
+function toast(message,error=false) {
+  clearTimeout(toastTimer);const node=$("#toast");node.textContent=message;node.className=error?"error-toast":"";node.hidden=false;
+  toastTimer=setTimeout(()=>{node.hidden=true;},5000);
+}
+async function perform(control,work) {
+  if(control.disabled)return;
+  control.disabled=true;
+  try {await work();} catch(error){toast(error.message,true);}
+  finally {control.disabled=false;}
+}
+async function api(path,options={}) {
+  let response;
+  try {
+    response=await fetch(apiRoot+path,{...options,headers:{
+      ...(token?{Authorization:"Bearer "+token}:{}),
+      ...(options.body?{"Content-Type":"application/json"}:{}),
+      ...(options.headers||{})
+    }});
+  } catch {throw new Error("无法连接后台服务，请检查服务是否正在运行。");}
+  let data;
+  try {data=await response.json();}catch{throw new Error("服务返回异常，请稍后重试。");}
+  if(!response.ok){
+    if(response.status===401 && !path.endsWith("/login")) signOut();
+    const errors=data.data?.errors?.map(x=>x.field.join(".")+": "+x.message).join("；");
+    throw new Error(errors || data.message || "请求失败");
+  }
+  return data.data;
+}
+function post(path,data,headers={}) {return api(path,{method:"POST",body:data?json(data):undefined,headers});}
+function signOut() {
+  token="";sessionStorage.removeItem("radar-admin-token");configState=null;pageVersion++;
+  $("#workspace").hidden=true;$("#login-view").hidden=false;
+  if($("#modal").open)$("#modal").close();
+  $("#login-form").elements.password.value="";
+}
+function enter(name) {
+  username=name;$("#username").textContent=name;$("#login-view").hidden=true;$("#workspace").hidden=false;
+  navigate();
+}
+$("#login-form").addEventListener("submit",async event=>{
+  event.preventDefault();const form=event.currentTarget;const submit=form.querySelector("button");submit.disabled=true;$("#login-error").textContent="";
+  try{
+    const result=await post("/auth/login",{username:form.elements.username.value.trim(),password:form.elements.password.value});
+    token=result.access_token;sessionStorage.setItem("radar-admin-token",token);form.elements.password.value="";enter(result.username);
+  }catch(error){$("#login-error").textContent=error.message;}finally{submit.disabled=false;}
+});
+$("#logout").onclick=()=>perform($("#logout"),async()=>{await post("/auth/logout");signOut();});
+$("#top-logout").onclick=()=>perform($("#top-logout"),async()=>{await post("/auth/logout");signOut();});
+$("#password-button").onclick=()=>passwordDialog();
+$("#close-modal").onclick=()=>$("#modal").close();
+$("#refresh").onclick=()=>perform($("#refresh"),()=>renderPage());
+window.addEventListener("hashchange",navigate);
+function navigate() {
+  if(!token)return;
+  const next=location.hash.slice(1);page=Object.hasOwn(names,next)?next:"overview";offset=0;filters={status:"all",kind:"all",q:""};
+  renderPage();
+}
+async function renderPage() {
+  const version=++pageVersion;
+  document.querySelectorAll("nav a").forEach(a=>{a.classList.toggle("active",a.dataset.page===page);if(a.dataset.page===page)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
+  $("#page-title").textContent=names[page];$("#breadcrumb").textContent=names[page];$("#page-description").textContent=descriptions[page];
+  $("#page-eyebrow").textContent={overview:"WORKSPACE",contents:"EDITORIAL REVIEW",presets:"RESEARCH PROGRAMS",jobs:"GENERATION TASKS",skills:"RESEARCH METHODS",settings:"CONFIGURATION",audit:"AUDIT LOG"}[page];
+  const host=$("#page-content");clear(host,el("div",{class:"loading"},"正在加载…"));
+  try{
+    const view=await ({overview:overview,contents:contents,presets:presets,jobs:jobs,skills:skills,settings:settings,audit:audit}[page])();
+    if(version===pageVersion)clear(host,view);
+  }catch(error){
+    if(version===pageVersion)clear(host,el("div",{class:"error-panel",role:"alert"},el("strong",{},"加载失败"),el("p",{},error.message),button("重新加载",()=>renderPage())));
+  }
+}
+function panel(title,description,body,action) {
+  return el("section",{class:"panel"},el("div",{class:"panel-header"},el("div",{},el("h2",{},title),description?el("p",{},description):null),action),body);
+}
+function empty(title,message,action) {return el("div",{class:"empty"},el("strong",{},title),el("p",{},message),action);}
+function keyline(title,value) {return el("div",{class:"keyline"},el("span",{},title),el("strong",{},value));}
+function details(title,value) {return el("details",{},el("summary",{},title),el("pre",{},json(value)));}
+function table(headers,rows) {
+  return el("div",{class:"table-scroll"},el("table",{},el("thead",{},el("tr",{},headers.map(t=>el("th",{scope:"col"},t)))),el("tbody",{},rows.map(row=>el("tr",{},row.map(cell=>el("td",{},cell)))))));
+}
+function pagination(total) {
+  const previous=button("上一页",async()=>{offset=Math.max(0,offset-20);await renderPage();});
+  const next=button("下一页",async()=>{offset+=20;await renderPage();});
+  previous.disabled=offset===0;next.disabled=offset+20>=total;
+  return el("div",{class:"pagination"},el("span",{},"共 "+total+" 条 · "+(total?offset+1:0)+"–"+Math.min(total,offset+20)),el("div",{},previous,next));
+}
+async function overview() {
+  const data=await api("/overview");
+  const metrics=[
+    ["待审核内容",data.contents.draft||0,"等待管理员核对并发布","accent"],
+    ["已发布内容",data.contents.published||0,"当前对 App 用户可见",""],
+    ["进行中任务",(data.jobs.running||0)+(data.jobs.queued||0),"排队与生成中的平台任务",""],
+    ["研究规则",data.rules,data.scheduled_rules+" 项已开启自动更新",""]
+  ];
+  return el("div",{},
+    data.worker?.status!=="ok"?el("div",{class:"notice",role:"alert"},"生成进程不可用：当前没有有效的 worker 心跳，任务可能持续排队。请检查后台进程。"):null,
+    data.mcp_mode==="fixture"?el("div",{class:"notice"},"当前 MCP 使用演示数据。后台流程可完整测试；连接真实上游后才能生成真实业务内容。"):null,
+    el("div",{class:"metrics"},metrics.map(([title,note,caption,cls])=>el("div",{class:"metric "+cls},el("div",{class:"caption"},title),el("div",{class:"number"},note),el("div",{class:"caption"},caption)))),
+    el("div",{class:"split"},
+      panel("让研究有序进入发布","默认采用人工审核，自动发布需在规则中明确开启。",
+        el("div",{class:"flow"},[
+          ["01 / 定义问题","配置研究规则","选择研究方法与范围，按需生成或设置更新周期。"],
+          ["02 / 核对证据","审阅平台草稿","检查结论、引用原件及覆盖缺口，避免无依据的推断。"],
+          ["03 / 对外呈现","发布与持续更新","发布后进入 App；需要纠正时可下架并重新生成。"]
+        ].map(([n,t,d])=>el("div",{class:"flow-item"},el("span",{},n),el("h3",{},t),el("p",{},d)))),
+        el("a",{href:"#contents"},"进入内容审核 →")),
+      panel("当前运行配置",null,el("div",{},keyline("运行环境",data.environment),keyline("生成进程",data.worker?.status==="ok"?"正常":"不可用"),keyline("上游数据",data.mcp_mode==="fixture"?"演示模式":"MCP HTTP"),keyline("生成模型",data.llm_mode==="fixture"?"演示模型":data.model),keyline("历史失败任务",data.jobs.failed||0)),
+        el("a",{href:"#settings"},"管理配置 →"))),
+    panel("最近的平台任务","可打开任务查看查询路径和证据覆盖。",
+      data.latest_job?table(["任务","状态","创建时间","操作"],[[kind(data.latest_job.kind)+" · "+data.latest_job.job_id.slice(0,8),badge(data.latest_job.status),date(data.latest_job.created_at),button("查看详情",()=>showJob(data.latest_job.job_id),"text-button")]]):empty("还没有平台生成任务","从快讯与专题中选择一项规则，生成第一篇草稿。",el("a",{href:"#presets"},"配置研究规则 →"))));
+}
+function selectField(label,name,values,current) {
+  const select=el("select",{name},values.map(([value,text])=>el("option",{value},text)));select.value=current;
+  return el("label",{},label,select);
+}
+function filterbar(kindFilter=false) {
+  const statusOptions=page==="jobs"?["all","queued","running","succeeded","failed"]:["all","draft","published","rejected","withdrawn"];
+  const form=el("form",{class:"toolbar"},
+    selectField("状态","status",statusOptions.map(v=>[v,v==="all"?"全部状态":labels[v]]),filters.status),
+    kindFilter?selectField("内容类型","kind",[["all","全部类型"],["brief","快讯"],["topic_report","专题报告"]],filters.kind):null,
+    kindFilter?el("label",{class:"search"},"按标题查找",el("input",{name:"q",value:filters.q,placeholder:"输入关键词",maxlength:200})):null,
+    el("button",{class:"secondary",type:"submit"},"筛选"));
+  form.onsubmit=event=>{event.preventDefault();filters.status=form.elements.status.value;if(kindFilter){filters.kind=form.elements.kind.value;filters.q=form.elements.q.value;}offset=0;renderPage();};
+  return form;
+}
+async function contents() {
+  const query=new URLSearchParams({...filters,offset});
+  const data=await api("/contents?"+query);
+  const rows=data.items.map(item=>[
+    el("div",{},button(item.title,()=>showContent(item.id),"row-title"),el("div",{class:"sub"},item.summary)),
+    kind(item.kind),el("div",{},badge(item.status),item.is_demo?badge("demo"):null),
+    date(item.published_at||item.requested_at),button("查看与审核",()=>showContent(item.id),"text-button")
+  ]);
+  return panel("平台内容库","只有平台内容进入此列表。用户的私人定制内容保持独立。",el("div",{},filterbar(true),
+    rows.length?table(["标题 / 摘要","类型","状态","发布时间 / 生成时间","操作"],rows):empty("当前没有匹配的内容","可以调整筛选条件，或从研究规则生成一篇草稿。"),
+    pagination(data.total)),el("a",{href:"#presets"},"生成内容 →"));
+}
+function modal(title,body) {$("#modal-title").textContent=title;clear($("#modal-content"),body);if(!$("#modal").open)$("#modal").showModal();}
+async function showContent(id) {
+  const item=await api("/contents/"+id);
+  const actions=el("div",{class:"dialog-actions"});
+  if(item.job_id)actions.append(button("查看生成过程",()=>showJob(item.job_id)));
+  if(["draft","withdrawn","rejected"].includes(item.status))actions.append(button("审核并发布",()=>moderate(item,"publish"),"primary"));
+  if(item.status==="draft")actions.append(button("退回稿件",()=>moderate(item,"reject"),"danger"));
+  if(item.status==="published")actions.append(button("下架内容",()=>moderate(item,"withdraw"),"danger"));
+  const body=el("div",{},
+    el("div",{},badge(item.status)," ",badge(kind(item.kind)),item.is_demo?badge("demo"):null),
+    item.is_demo?el("p",{class:"notice"},"这是一篇演示稿件，包含合成数据，仅用于验证流程。"):null,
+    el("h2",{class:"article-title"},item.title),el("p",{class:"article-summary"},item.summary),
+    el("div",{class:"muted"},"生成时间 "+date(item.requested_at)+" · 内容版本 "+item.revision),
+    item.sections?.length?item.sections.map(s=>el("section",{class:"article-section"},el("h3",{},s.heading),
+      el("p",{},s.text),el("small",{class:"muted"},"引用卡片："+(s.citation_ids||[]).join("、")))):el("div",{class:"article-body"},item.body),
+    el("h3",{},"证据与引用"),
+    item.citations.map(c=>el("div",{class:"citation"},el("span",{class:"citation-number"},"["+c.number+"] "+c.card_id),
+      el("p",{},c.snapshot.source_name||"来源名称未提供"),el("p",{},"证据版本："+(c.evidence_version_id||"未提供")),
+      details("展开证据快照",c.snapshot))),
+    details("覆盖范围、缺口与自动核验",item.coverage),actions);
+  modal("内容预览与审核",body);
+}
+function moderate(item,action) {
+  const words={publish:"发布内容",reject:"退回稿件",withdraw:"下架内容"};
+  const form=el("form",{},el("p",{},item.title),
+    el("div",{class:"notice info"},action==="publish"?"发布后内容将进入 App 平台列表。请确认结论与证据一致。":"操作后该内容不会出现在 App 平台列表中。"),
+    field("审核说明"+(action==="publish"?"（选填）":"（必填）"),"reason","", {textarea:true,required:action!=="publish",maxlength:2000}),
+    el("p",{class:"inline-error",role:"alert"}),el("div",{class:"form-actions"},button("返回预览",()=>showContent(item.id)),el("button",{type:"submit",class:action==="publish"?"primary":"danger"},words[action])));
+  form.onsubmit=event=>{event.preventDefault();submitForm(form,async()=>{
+    await post("/contents/"+item.id+"/moderation",{action,expected_revision:item.moderation_revision,reason:form.elements.reason.value});
+    $("#modal").close();toast("已"+({publish:"发布",reject:"退回",withdraw:"下架"}[action]));await renderPage();
+  });};
+  modal(words[action],form);
+}
+async function loadConfig() {configState=await api("/configuration");return configState;}
+async function saveConfig(document,secrets={}) {
+  configState=await api("/configuration",{method:"PUT",body:json({expected_revision:configState.revision,document,secrets})});return configState;
+}
+async function presets() {
+  const {document}=await loadConfig();
+  return el("div",{},el("div",{class:"notice info"},"研究规则决定“持续关注什么”；Skill 决定“怎样找证据、形成判断”。关闭自动更新后，仍可手动生成。"),
+    el("div",{class:"panel-header"},el("div",{},el("h2",{},"平台研究规则"),el("p",{},"共 "+document.presets.length+" 项 · 配置版本 "+configState.revision)),button("＋ 新建研究规则",()=>presetEditor(),"primary")),
+    document.presets.length?el("div",{class:"rule-grid"},document.presets.map(p=>el("article",{class:"rule-card"},
+      el("div",{class:"rule-top"},badge(kind(p.kind)),badge(p.enabled?"自动更新":"手动触发")),
+      el("h3",{},p.title),el("p",{},p.prompt),
+      el("div",{class:"rule-meta"},el("span",{},"Skill · "+p.skill_id),el("span",{},"周期 · "+p.interval_minutes+" 分钟"),el("span",{},p.publication_mode==="auto"?"自动发布":"人工审核")),
+      el("div",{class:"rule-footer"},button("编辑规则",()=>presetEditor(p.key),"text-button"),button("生成一篇",()=>runPreset(p),"primary"))))):
+      empty("先创建一个研究规则","输入你希望持续关注的研究问题。"));
+}
+async function runPreset(preset) {
+  const result=await post("/presets/"+encodeURIComponent(preset.key)+"/runs",null,{"Idempotency-Key":crypto.randomUUID()});
+  toast("任务已提交。"+(preset.publication_mode==="auto"?"校验通过后自动发布。":"生成完成后进入待审核列表。"));
+  await showJob(result.job_id);
+}
+function field(label,name,value,options={}) {
+  const {textarea=false,hint,...attrs}=options;
+  const control=textarea?el("textarea",{name,...attrs},typeof value==="object"?json(value):value):el("input",{name,value,...attrs});
+  return el("label",{},label,control,hint?el("div",{class:"hint"},hint):null);
+}
+async function submitForm(form,work) {
+  const error=form.querySelector(".inline-error");if(error)error.textContent="";
+  const submit=form.querySelector("button[type=submit]");submit.disabled=true;
+  try{await work();}catch(exc){if(error)error.textContent=exc.message;else toast(exc.message,true);}finally{submit.disabled=false;}
+}
+function parseObject(text,label) {
+  let result;try{result=JSON.parse(text);}catch{throw new Error(label+"必须是有效的 JSON 对象");}
+  if(!result||typeof result!=="object"||Array.isArray(result))throw new Error(label+"必须是 JSON 对象");
+  return result;
+}
+function presetEditor(key) {
+  const existing=configState.document.presets.find(p=>p.key===key);
+  const p=existing||{key:"",kind:"brief",title:"",prompt:"",skill_id:"basic",scope:{},interval_minutes:1440,enabled:false,publication_mode:"manual"};
+  const form=el("form",{},el("div",{class:"form-grid"},
+    field("规则编号","key",p.key,{required:true,pattern:"(?:[a-z0-9_]|-){1,80}",disabled:!!existing,hint:"英文小写、数字、下划线或短横线。创建后固定。"}),
+    selectField("类型","kind",[["brief","快讯"],["topic","专题"]],p.kind),
+    el("div",{class:"wide"},field("名称","title",p.title,{required:true,maxlength:200})),
+    el("div",{class:"wide"},field("研究问题","prompt",p.prompt,{textarea:true,required:true,minlength:2,maxlength:4000,placeholder:"希望了解什么变化？需要解释哪些影响？"})),
+    selectField("研究方法 / Skill","skill_id",configState.document.skills.map(s=>[s.id,s.id+" · v"+s.version]),p.skill_id),
+    field("更新间隔（分钟）","interval_minutes",p.interval_minutes,{type:"number",min:5,max:525600,required:true}),
+    el("div",{class:"wide"},field("研究范围（JSON）","scope",p.scope,{textarea:true,hint:'例如 {"space_code":"CN"}；留空对象 {} 表示不额外限定范围。值须为字符串。'})),
+    selectField("发布方式","publication_mode",[["manual","生成草稿 → 管理员审核"],["auto","核验通过后自动发布"]],p.publication_mode),
+    el("label",{class:"check-label"},el("input",{name:"enabled",type:"checkbox",checked:p.enabled}),"开启定时更新")),
+    el("p",{class:"inline-error",role:"alert"}),
+    el("div",{class:"form-actions"},existing?button("删除规则",()=>removePreset(p),"danger"):null,
+      el("button",{type:"submit",class:"primary"},"保存规则")));
+  form.elements.kind.disabled=!!existing;
+  form.onsubmit=event=>{event.preventDefault();submitForm(form,async()=>{
+    const f=form.elements;const updated={key:existing?existing.key:f.key.value.trim(),kind:f.kind.value,title:f.title.value.trim(),
+      prompt:f.prompt.value.trim(),skill_id:f.skill_id.value,scope:parseObject(f.scope.value,"研究范围"),
+      interval_minutes:Number(f.interval_minutes.value),enabled:f.enabled.checked,publication_mode:f.publication_mode.value};
+    const document=structuredClone(configState.document);const index=document.presets.findIndex(x=>x.key===key);
+    if(index<0)document.presets.push(updated);else document.presets[index]=updated;
+    await saveConfig(document);$("#modal").close();toast("规则已保存，后续任务使用新配置");await renderPage();
+  });};
+  modal(existing?"编辑研究规则":"新建研究规则",form);
+}
+async function removePreset(p) {
+  if(!window.confirm("删除规则「"+p.title+"」？历史稿件和任务会保留；关联平台专题将归档。"))return;
+  const doc=structuredClone(configState.document);doc.presets=doc.presets.filter(x=>x.key!==p.key);await saveConfig(doc);
+  $("#modal").close();toast("规则已删除，历史内容保留");await renderPage();
+}
+async function jobs() {
+  const data=await api("/jobs?"+new URLSearchParams({status:filters.status,offset}));
+  const rows=data.items.map(j=>[
+    el("div",{},button(j.preset_key||j.job_id.slice(0,8),()=>showJob(j.job_id),"row-title"),el("div",{class:"sub"},j.prompt)),
+    kind(j.kind),badge(j.status),j.attempt_count,date(j.created_at),
+    button("查看过程",()=>showJob(j.job_id),"text-button")
+  ]);
+  return panel("平台生成任务","任务详情保留查询轨迹、证据覆盖、失败原因和本次配置快照。",
+    el("div",{},filterbar(),rows.length?table(["研究规则 / 问题","类型","状态","尝试次数","创建时间","操作"],rows):empty("没有匹配的任务","从快讯与专题中提交一次生成任务。"),pagination(data.total)));
+}
+async function showJob(id) {
+  const j=await api("/jobs/"+id);const result=j.result||{};const query=result.query||{};
+  const actions=el("div",{class:"dialog-actions"},button("刷新状态",()=>showJob(id)));
+  if(j.result_id)actions.append(button("预览成稿",()=>showContent(j.result_id),"primary"));
+  if(j.status==="failed")actions.append(button("按当前配置重试",async()=>{
+    const next=await post("/jobs/"+id+"/retry",null,{"Idempotency-Key":crypto.randomUUID()});toast("已创建新任务，原失败记录保留");await showJob(next.job_id);
+  },"primary"));
+  modal("任务详情",el("div",{},el("div",{},badge(j.status)," ",badge(kind(j.kind))),
+    el("h3",{class:"article-title"},j.input.prompt),
+    keyline("任务编号",j.job_id),keyline("创建时间",date(j.created_at)),keyline("完成时间",date(j.finished_at)),
+    keyline("执行尝试",j.attempt_count),keyline("发布策略",j.input.publication_mode==="auto"?"自动发布":"人工审核"),
+    j.error_message?el("div",{class:"notice"},j.error_code+" · "+j.error_message):null,
+    ["queued","running"].includes(j.status)?el("div",{class:"notice info"},"任务正在处理。点击“刷新状态”查看最新进度；查询轨迹会在任务完成或失败后展示。"):null,
+    el("h3",{},"查询路径"),
+    (query.trace||[]).length?query.trace.map((step,index)=>el("div",{class:"trace"},
+      el("strong",{},(index+1)+". "+step.tool),details("调用参数与返回信息",step))):
+      el("p",{class:"muted"},"暂无查询轨迹。"),
+    details("覆盖范围与缺口",{coverage:query.coverage,gaps:query.gaps,stop_reason:query.stop_reason}),
+    details("自动核验与生成结果",result),details("本次任务配置快照",j.input),actions));
+}
+async function skills() {
+  const {document}=await loadConfig();
+  return el("div",{},el("div",{class:"panel-header"},el("div",{},el("h2",{},"研究方法库"),el("p",{},"修改方法需更新版本号；已提交任务保留自己的方法快照。")),button("＋ 新建 Skill",()=>skillEditor(),"primary")),
+    el("div",{class:"skill-grid"},document.skills.map(s=>el("article",{class:"rule-card"},
+      el("div",{class:"rule-top"},el("span",{class:"skill-id"},s.id),badge("v"+s.version)),
+      el("h3",{},s.questions[0]),el("p",{},s.questions.slice(1).join(" · ")||"基础研究与证据核查"),
+      el("div",{class:"rule-meta"},el("span",{},s.sections.length+" 个正文环节"),el("span",{},s.evidence_requirements.length+" 项证据要求"),el("span",{},"至少 "+s.min_cards+" 张卡片")),
+      button("查看与编辑",()=>skillEditor(s.id),"text-button")))));
+}
+function skillEditor(id) {
+  const old=configState.document.skills.find(s=>s.id===id);
+  const skill=old||{id:"",version:"1.0.0",keywords:[],questions:[],evidence_requirements:[],followups:[],sections:[],publication_rules:[],min_cards:1};
+  const arrays={keywords:"匹配关键词",questions:"必答研究问题",evidence_requirements:"证据要求",followups:"扩展查询方向",sections:"正文结构",publication_rules:"发布与质量要求"};
+  const form=el("form",{},el("div",{class:"notice info"},"每行填写一项。规则会进入查询与写作上下文，指导寻找证据和组织分析。"),
+    el("div",{class:"form-grid"},field("Skill 编号","id",skill.id,{required:true,disabled:!!old,maxlength:80}),
+      field("版本号","version",skill.version,{required:true,maxlength:40}),
+      Object.entries(arrays).map(([key,title])=>field(title,key,skill[key].join("\n"),{textarea:true,required:["questions","sections"].includes(key),maxlength:16000})),
+      field("最少引用卡片数","min_cards",skill.min_cards,{type:"number",min:1,max:20,required:true})),
+    el("p",{class:"inline-error",role:"alert"}),el("div",{class:"form-actions"},el("button",{type:"submit",class:"primary"},"保存 Skill")));
+  form.onsubmit=event=>{event.preventDefault();submitForm(form,async()=>{
+    const f=form.elements;const updated={id:old?old.id:f.id.value.trim(),version:f.version.value.trim(),min_cards:Number(f.min_cards.value)};
+    for(const key of Object.keys(arrays))updated[key]=f[key].value.split("\n").map(s=>s.trim()).filter(Boolean);
+    const doc=structuredClone(configState.document);const index=doc.skills.findIndex(s=>s.id===id);
+    if(index<0)doc.skills.push(updated);else doc.skills[index]=updated;
+    await saveConfig(doc);$("#modal").close();toast("Skill 已保存");await renderPage();
+  });};
+  modal(old?"编辑研究方法":"新建研究方法",form);
+}
+async function settings() {
+  const {document,credentials}=await loadConfig();const c=document.connections,p=document.policy;
+  const budgetFields={max_calls:"工具调用上限",max_seconds:"查询时间上限（秒）",max_cards:"最多卡片数",max_tool_chars:"单次工具字符上限",no_progress_limit:"连续无进展次数"};
+  const numberField=(title,name,value,min,max)=>field(title,name,value,{type:"number",min,max,required:true});
+  const form=el("form",{},
+    el("div",{class:"notice info"},"配置存入 PostgreSQL，对后续任务生效。正在执行的任务保留提交时的配置。连接或凭据改变后，旧排队任务会失败并提示重试。"),
+    panel("上游数据连接","所有业务数据从 MCP 获取。演示模式只用于验证流程。",el("div",{class:"form-grid"},
+      selectField("MCP 模式","mcp_mode",[["fixture","演示数据"],["http","真实 MCP / Streamable HTTP"]],c.mcp_mode),
+      field("MCP 服务地址","mcp_url",c.mcp_url,{placeholder:"https://upstream.example/mcp"}),
+      el("div",{class:"wide"},field("替换 MCP 认证头（JSON）","mcp_headers","",{textarea:true,placeholder:'{"Authorization":"Bearer ..."}',hint:"当前"+(credentials.mcp_headers_set?"已配置":"未配置")+"。留空保持；填写 {} 清除。保存后不回显。"})))),
+    panel("大模型与上下文预算","支持 OpenAI 兼容接口。密钥加密保存，页面不会回显。",el("div",{class:"form-grid"},
+      selectField("模型模式","llm_mode",[["openai","OpenAI 兼容服务"],["fixture","演示模型"]],c.llm_mode),
+      field("模型名称","llm_model",c.llm_model,{required:true}),
+      field("API Base URL","llm_base_url",c.llm_base_url,{required:true}),
+      field("分词接口 URL","llm_tokenize_url",c.llm_tokenize_url),
+      field("替换 API Key","llm_api_key","",{type:"password",autocomplete:"new-password",hint:"当前"+(credentials.llm_api_key_set?"已配置":"未配置")+"；留空保持。"}),
+      el("label",{class:"check-label"},el("input",{name:"clear_llm_key",type:"checkbox"}),"清除现有 API Key"),
+      numberField("上下文窗口","llm_context_window",c.llm_context_window,2048,10000000),
+      numberField("工作 token 预算","llm_work_tokens",c.llm_work_tokens,1024,10000000),
+      numberField("输出 token 上限","llm_output_tokens",c.llm_output_tokens,256,1000000),
+      numberField("请求超时（秒）","llm_timeout_seconds",c.llm_timeout_seconds,5,300),
+      selectField("结构化输出方式","llm_json_mode",[["json_schema","JSON Schema"],["json_object","JSON Object"]],c.llm_json_mode))),
+    ...["brief","topic","compile"].map(b=>panel(({brief:"快讯",topic:"专题",compile:"专题配方编译"}[b])+"查询预算",null,
+      el("div",{class:"form-grid"},Object.entries(budgetFields).map(([key,title])=>numberField(title,b+"_"+key,p[b][key],1,100000))))),
+    panel("推荐、缓存与重试","推荐分数结合新鲜度与关注标签；平台稿件在数据库中去重后分页。",
+      el("div",{class:"form-grid"},
+        numberField("推荐时间范围（天）","feed_days",p.feed_days,1,365),
+        field("关注标签权重","interest_weight",p.interest_weight,{type:"number",min:0,max:100,step:0.1,required:true}),
+        field("新鲜度权重","freshness_weight",p.freshness_weight,{type:"number",min:0,max:100,step:0.1,required:true}),
+        numberField("任务最大尝试次数","max_attempts",p.max_attempts,1,5),
+        numberField("失败重试间隔（秒）","retry_delay_seconds",p.retry_delay_seconds,1,300),
+        numberField("用户待处理任务上限","max_pending_per_user",p.max_pending_per_user,1,100),
+        el("div",{class:"wide"},field("工具缓存有效期（JSON，单位秒）","cache_ttl_seconds",p.cache_ttl_seconds,{textarea:true})),
+        el("div",{class:"wide"},details("其他运行策略（当前值）",{lease_seconds:p.lease_seconds,worker_poll_seconds:p.worker_poll_seconds,draft_attempts:p.draft_attempts})))),
+    el("p",{class:"inline-error",role:"alert"}),
+    el("div",{class:"form-actions"},el("span",{class:"muted"},"配置版本 "+configState.revision+" · "+date(configState.updated_at)),el("button",{class:"primary",type:"submit"},"保存系统配置")));
+  form.onsubmit=event=>{event.preventDefault();submitForm(form,async()=>{
+    const f=form.elements,doc=structuredClone(document),secrets={};
+    for(const key of Object.keys(doc.connections))doc.connections[key]=typeof c[key]==="number"?Number(f[key].value):f[key].value.trim();
+    for(const b of ["brief","topic","compile"])for(const key of Object.keys(budgetFields))doc.policy[b][key]=Number(f[b+"_"+key].value);
+    for(const key of ["feed_days","interest_weight","freshness_weight","max_attempts","retry_delay_seconds","max_pending_per_user"])doc.policy[key]=Number(f[key].value);
+    doc.policy.cache_ttl_seconds=parseObject(f.cache_ttl_seconds.value,"缓存有效期");
+    if(f.mcp_headers.value.trim())secrets.mcp_headers=parseObject(f.mcp_headers.value,"认证头");
+    if(f.llm_api_key.value)secrets.llm_api_key=f.llm_api_key.value;
+    if(f.clear_llm_key.checked)secrets.llm_api_key="";
+    await saveConfig(doc,secrets);toast("系统配置已保存");await renderPage();
+  });};
+  return form;
+}
+async function audit() {
+  const data=await api("/audit?"+new URLSearchParams({offset}));
+  const actions={"auth.login":"管理员登录","auth.logout":"退出所有会话","auth.password":"修改密码","auth.create":"创建管理员","configuration.save":"保存配置","preset.run":"生成平台内容","job.retry":"重试失败任务","content.publish":"发布内容","content.reject":"退回稿件","content.withdraw":"下架内容"};
+  const rows=data.items.map(r=>[date(r.created_at),r.actor,actions[r.action]||r.action,
+    el("span",{class:"skill-id"},r.object_id.length>30?r.object_id.slice(0,12)+"…":r.object_id),
+    button("查看记录",()=>modal("操作记录",el("div",{},keyline("操作",actions[r.action]||r.action),keyline("操作者",r.actor),keyline("时间",date(r.created_at)),keyline("对象",r.object_id),el("pre",{},json(r.details)))),"text-button")]);
+  return panel("可追溯的操作历史","配置记录包含修改前后的内容；凭据仅记录字段名，不保留明文。",
+    el("div",{},rows.length?table(["时间","操作者","操作","对象","详情"],rows):empty("还没有操作记录","后台操作会在这里留下记录。"),pagination(data.total)));
+}
+function passwordDialog() {
+  const form=el("form",{},el("p",{class:"muted"},"修改后所有管理员会话将失效，需要重新登录。"),
+    field("当前密码","current","",{type:"password",autocomplete:"current-password",required:true,maxlength:200}),
+    field("新密码（至少 12 位）","next","",{type:"password",autocomplete:"new-password",required:true,minlength:12,maxlength:200}),
+    field("确认新密码","repeat","",{type:"password",autocomplete:"new-password",required:true,minlength:12,maxlength:200}),
+    el("p",{class:"inline-error",role:"alert"}),el("div",{class:"form-actions"},el("button",{type:"submit",class:"primary"},"修改密码")));
+  form.onsubmit=event=>{event.preventDefault();submitForm(form,async()=>{
+    const f=form.elements;if(f.next.value!==f.repeat.value)throw new Error("两次输入的新密码不一致");
+    await post("/auth/password",{current_password:f.current.value,new_password:f.next.value});signOut();toast("密码已修改，请重新登录");
+  });};
+  modal("修改管理员密码",form);
+}
+if(token)api("/auth/me").then(me=>enter(me.username)).catch(error=>{signOut();$("#login-error").textContent=error.message;});

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light">
+  <title>BioRadar · 运营工作台</title>
+  <link rel="icon" type="image/svg+xml" href="/admin/icon.svg">
+  <link rel="stylesheet" href="/admin/styles.css">
+  <script src="/admin/app.js" defer></script>
+</head>
+<body>
+  <div id="login-view" class="login-layout">
+    <section class="login-intro">
+      <a class="brand" href="/admin/"><span class="brand-mark">B</span> BioRadar <small>CONSOLE</small></a>
+      <div><div class="eyebrow">生物医药研究 · 内容运营</div><h1>从证据出发，<br>让每一次发布<br>都有据可循。</h1><p>管理快讯与专题的完整生产流程。<br>配置研究问题，检查证据，审核发布。</p></div>
+      <span class="login-foot">RESEARCH WITH EVIDENCE</span>
+    </section>
+    <main class="login-panel">
+      <form id="login-form" class="login-card">
+        <div class="eyebrow">ADMIN ACCESS</div><h2>登录运营工作台</h2><p class="muted">使用独立的管理员账号登录。</p>
+        <label>管理员账号<input name="username" autocomplete="username" required maxlength="80" placeholder="请输入账号"></label>
+        <label>密码<input name="password" type="password" autocomplete="current-password" required maxlength="200" placeholder="请输入密码"></label>
+        <p id="login-error" class="error" role="alert"></p>
+        <button class="primary full" type="submit">进入工作台 <span aria-hidden="true">→</span></button>
+        <p class="login-note">首次使用：通过后端 create-admin 命令创建账号。<br>普通 App 账号无法登录此后台。</p>
+      </form>
+    </main>
+  </div>
+  <div id="workspace" class="workspace" hidden>
+    <aside class="sidebar">
+      <a class="brand" href="#overview"><span class="brand-mark">B</span> BioRadar</a>
+      <div class="sidebar-caption">内容运营工作台</div>
+      <nav aria-label="主导航">
+        <a href="#overview" data-page="overview"><span aria-hidden="true">◫</span>工作概览</a>
+        <a href="#contents" data-page="contents"><span aria-hidden="true">▤</span>内容审核</a>
+        <a href="#presets" data-page="presets"><span aria-hidden="true">◎</span>快讯与专题</a>
+        <a href="#jobs" data-page="jobs"><span aria-hidden="true">↗</span>生成任务</a>
+        <div class="nav-divider">研究与系统</div>
+        <a href="#skills" data-page="skills"><span aria-hidden="true">◇</span>编排 Skills</a>
+        <a href="#settings" data-page="settings"><span aria-hidden="true">⚙</span>系统配置</a>
+        <a href="#audit" data-page="audit"><span aria-hidden="true">≡</span>操作记录</a>
+      </nav>
+      <div class="sidebar-bottom"><span class="avatar" aria-hidden="true">A</span><div><strong id="username"></strong><small>平台管理员</small></div><button id="logout" class="icon-button" aria-label="退出登录" title="退出登录">↪</button></div>
+    </aside>
+    <main class="main">
+      <header class="topbar"><span>BioRadar / <span id="breadcrumb">工作概览</span></span><div><span class="status-dot"></span>管理员工作空间 <button id="password-button" class="text-button">修改密码</button><button id="top-logout" class="text-button">退出</button></div></header>
+      <div class="page-heading"><div><div id="page-eyebrow" class="eyebrow">WORKSPACE</div><h1 id="page-title">工作概览</h1><p id="page-description" class="muted"></p></div><button id="refresh" class="secondary">刷新数据 ↻</button></div>
+      <div id="page-content" aria-live="polite"></div>
+      <footer class="main-footer">BioRadar · 平台内容工作流 <span>采集证据 → 生成草稿 → 审核发布</span></footer>
+    </main>
+  </div>
+  <dialog id="modal" aria-labelledby="modal-title"><div class="dialog-header"><h2 id="modal-title"></h2><button id="close-modal" class="icon-button" aria-label="关闭弹窗">×</button></div><div id="modal-content"></div></dialog>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

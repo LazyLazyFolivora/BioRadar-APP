@@ -1,0 +1,10 @@
+.venv/
+.env
+.local-access.txt
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+*.log
+artifacts/
+.local-admin-access.txt
