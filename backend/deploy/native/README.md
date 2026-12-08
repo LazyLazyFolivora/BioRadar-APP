@@ -22,6 +22,8 @@ nano deploy.toml
 sudo bash backend/deploy/native/install.sh --config "$PWD/deploy.toml"
 ```
 
+脚本优先使用 PATH 中的 `python3.12`，也会查找由 uv 安装到 `/opt/bioradar-python` 的 Python 3.12。自定义安装位置可用 `sudo BIORADAR_PYTHON=/绝对路径/python3.12 bash backend/deploy/native/install.sh --config "$PWD/deploy.toml"`。服务账号需要能访问并执行该解释器，以便创建和运行后端虚拟环境。
+
 脚本依次检查配置和运行环境、检查上游 TCP 连通、安装运行依赖、建立服务账号和 Python 虚拟环境、准备 PostgreSQL、迁移表、初始化管理员及平台研究配置，然后启动 API（含管理页面）、worker 和开机自启动，最后检查 API、数据库与 worker 就绪状态。不会自动生成文章；首次进入后台后配置并运行快讯/专题任务。TCP 检查不代表已验证 MCP 口令、模型请求或文章质量。
 
 也可以先只检查配置格式，不安装、不连接上游、不修改系统：

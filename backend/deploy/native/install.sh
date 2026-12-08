@@ -1,8 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-if ! command -v python3 >/dev/null 2>&1; then
-  printf '%s\n' '需要系统 Python 3.12+。Ubuntu 24.04 可先执行：sudo apt install python3 python3-venv'
+
+supports_python() {
+  "$1" -c 'import sys; sys.exit(sys.version_info < (3, 12))' >/dev/null 2>&1
+}
+
+if [[ -n "${BIORADAR_PYTHON:-}" ]]; then
+  if supports_python "$BIORADAR_PYTHON"; then
+    exec "$BIORADAR_PYTHON" "$SCRIPT_DIR/install.py" "$@"
+  fi
+  printf 'BIORADAR_PYTHON=%s 无法运行 Python 3.12+。\n' "$BIORADAR_PYTHON" >&2
   exit 1
 fi
-exec python3 "$SCRIPT_DIR/install.py" "$@"
+
+for candidate in python3.12 /opt/bioradar-python/cpython-3.12.*/bin/python3.12 python3; do
+  if supports_python "$candidate"; then
+    exec "$candidate" "$SCRIPT_DIR/install.py" "$@"
+  fi
+done
+
+printf '%s\n' '未找到 Python 3.12+。请安装 python3.12，或将 BIORADAR_PYTHON 设为解释器的绝对路径。' >&2
+exit 1
