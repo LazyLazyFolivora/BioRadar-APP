@@ -21,16 +21,15 @@ bash backend/deploy/native/install.sh --config "$PWD/deploy.toml"
 bash backend/deploy/native/install.sh --config "$PWD/deploy.toml" --create-database
 ```
 
-此选项用配置中的账号连接 `postgres` 维护库，创建缺失的业务库，并以当前数据库账号为所有者。账号需要能连接维护库，创建时需要 `CREATEDB` 权限。已有业务库会直接跳过；账号和密码由现有 PostgreSQL 管理。建库完成后仍需单独执行数据库迁移。
+此选项用配置中的账号连接 `postgres` 维护库，创建缺失的业务库，并以当前数据库账号为所有者。账号需要能连接维护库，创建时需要 `CREATEDB` 权限。已有业务库会直接跳过；账号和密码由现有 PostgreSQL 管理。
 
-环境准备好后，从仓库根目录执行迁移、导入预置，再启动后端：
+环境准备好后，从仓库根目录启动后端：
 
 ```sh
-(cd backend && .venv/bin/python -m radar_backend.cli migrate && .venv/bin/python -m radar_backend.cli import-presets)
 bash backend/scripts/start-linux.sh
 ```
 
-启动脚本在前台运行 API 和 worker，按 `Ctrl+C` 会停止两个进程。在另一个终端执行 `curl -fsS http://127.0.0.1:18765/health/ready` 检查就绪状态。数据库迁移和预置导入在启动脚本之外单独执行。
+启动脚本读取 `.env` 的数据库连接，按需创建业务库并迁移到最新版本，之后才启动 API 和 worker。账号只有在需要创建库时才需要 `CREATEDB` 权限。前台按 `Ctrl+C` 会停止两个进程。在另一个终端执行 `curl -fsS http://127.0.0.1:18765/health/ready` 检查就绪状态。预置可按需执行 `cd backend && .venv/bin/python -m radar_backend.cli import-presets` 导入。
 
 ## 完整系统服务部署
 

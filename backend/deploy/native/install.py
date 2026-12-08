@@ -296,16 +296,14 @@ def prepare_environment(config, *, create_database=False):
     print("Python 环境已准备完成：" + str(environment))
 
 
-def create_postgres_database(db):
+def create_postgres_database(name, connection_args):
     import psycopg
     from psycopg import errors, sql
 
-    name = db["name"]
+    args = {**connection_args, "dbname": "postgres", "autocommit": True}
+    args.setdefault("connect_timeout", 10)
     try:
-        with psycopg.connect(
-            dbname="postgres", host=db["host"], port=db["port"], user=db["user"],
-            password=db["password"], sslmode=db["sslmode"], connect_timeout=10, autocommit=True,
-        ) as connection:
+        with psycopg.connect(**args) as connection:
             exists = connection.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone()
             if exists:
                 print(f"数据库 {name} 已存在。")
@@ -315,11 +313,31 @@ def create_postgres_database(db):
             except errors.DuplicateDatabase:
                 print(f"数据库 {name} 已存在。")
             else:
-                print(f"已创建数据库 {name}，所有者为 {db['user']}。")
+                print(f"已创建数据库 {name}。")
     except errors.InsufficientPrivilege as exc:
         raise DeployError("当前账号没有建库权限，请让数据库管理员创建目标库并将所有者设为应用账号。") from exc
     except psycopg.OperationalError as exc:
         raise DeployError("无法连接 PostgreSQL 的 postgres 维护库，请检查地址、账号密码、SSL 和 CONNECT 权限。") from exc
+
+
+def ensure_startup_database():
+    import psycopg
+    from sqlalchemy.engine import make_url
+
+    from radar_backend.config import Settings
+
+    url = make_url(Settings().database_url)
+    name = url.database
+    require(name and name not in {"postgres", "template0", "template1"}, "请在 RADAR_DATABASE_URL 中填写业务库名。")
+    _, args = url.get_dialect()().create_connect_args(url)
+    args.setdefault("connect_timeout", 10)
+    try:
+        with psycopg.connect(**args):
+            return
+    except psycopg.OperationalError:
+        # SQLSTATE is not always available for failures during connection startup.
+        # The maintenance connection checks pg_database before attempting DDL.
+        create_postgres_database(name, args)
 
 
 def service(c, worker=False):
@@ -786,7 +804,11 @@ def main():
         bootstrap_admin()
         return
     if sys.argv[1:] == ["--create-database-from-stdin"]:
-        create_postgres_database(json.load(sys.stdin))
+        db = json.load(sys.stdin)
+        create_postgres_database(db["name"], {key: db[key] for key in ("host", "port", "user", "password", "sslmode")})
+        return
+    if sys.argv[1:] == ["--ensure-startup-database"]:
+        ensure_startup_database()
         return
     require(sys.version_info >= (3, 12), "准备环境需要 Python 3.12+")
     parser = argparse.ArgumentParser(description="准备 BioRadar 后端 .env 和 Python 环境")

@@ -16,6 +16,9 @@ if [[ ! -x "$python" || ! -r .env ]]; then
   exit 1
 fi
 
+"$python" deploy/native/install.py --ensure-startup-database
+"$python" -m radar_backend.cli migrate
+
 pids=()
 stop_children() {
   if (( ${#pids[@]} )); then
