@@ -499,6 +499,7 @@ class ResearchExecutionTests(unittest.IsolatedAsyncioTestCase):
         for limit in (0, 18000):
             job = SimpleNamespace(
                 id="job",
+                attempt_count=1,
                 owner_user_id="user",
                 input_json={
                     "config": {
@@ -508,7 +509,10 @@ class ResearchExecutionTests(unittest.IsolatedAsyncioTestCase):
                     }
                 },
             )
-            jobs = SimpleNamespace(claim=lambda _: job, finish=lambda *args: None, renew=lambda _: True)
+            jobs = SimpleNamespace(
+                claim=lambda _: job, finish=lambda *args: None, renew=lambda _: True,
+                record_progress=lambda *args: None,
+            )
             pipeline = SimpleNamespace(run=AsyncMock(return_value={}))
             observed, original = [], asyncio.timeout
 

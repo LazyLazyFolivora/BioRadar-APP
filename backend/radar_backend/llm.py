@@ -7,6 +7,7 @@ from jsonschema import ValidationError, validate
 
 from .config import Settings
 from .errors import PipelineError
+from .job_progress import observe_call
 
 
 class Model:
@@ -37,11 +38,12 @@ class Model:
         if self.settings.llm_tokenize_url:
             try:
                 async with httpx.AsyncClient(timeout=8, trust_env=False) as client:
-                    response = await client.post(
-                        self.settings.llm_tokenize_url, json=payload, headers=self.headers()
-                    )
-                    response.raise_for_status()
-                    data = response.json()
+                    async with observe_call("model", "tokenize", track=False):
+                        response = await client.post(
+                            self.settings.llm_tokenize_url, json=payload, headers=self.headers()
+                        )
+                        response.raise_for_status()
+                        data = response.json()
                     count = data.get("count")
                     if count is None and isinstance(data.get("tokens"), list):
                         count = len(data["tokens"])
@@ -90,14 +92,15 @@ class Model:
                 timeout=httpx.Timeout(self.settings.llm_timeout_seconds or None, connect=30), trust_env=False
             ) as client:
                 while True:
-                    response = await client.post(
-                        self.settings.llm_base_url.rstrip("/") + "/chat/completions",
-                        json=payload,
-                        headers=self.headers(),
-                    )
-                    response.raise_for_status()
-                    result = response.json()
-                    choice = result["choices"][0]
+                    async with observe_call("model", "completion"):
+                        response = await client.post(
+                            self.settings.llm_base_url.rstrip("/") + "/chat/completions",
+                            json=payload,
+                            headers=self.headers(),
+                        )
+                        response.raise_for_status()
+                        result = response.json()
+                        choice = result["choices"][0]
                     self.usage.append(
                         {
                             "input_count": count,

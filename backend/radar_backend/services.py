@@ -26,7 +26,7 @@ def job_view(job: GenerationJob) -> JobView:
         status=job.status,
         attempt_count=job.attempt_count,
         result_id=job.result_content_id,
-        result=job.result_json,
+        result={key: value for key, value in job.result_json.items() if key != "progress"},
         error_code=job.error_code,
         error_message=job.error_message,
         created_at=job.created_at,

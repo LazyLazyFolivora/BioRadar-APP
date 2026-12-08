@@ -18,6 +18,7 @@ from .evidence_adapter import (
     structured_evidence,
     writing_material,
 )
+from .job_progress import progress_activity, report_progress, report_stage
 from .llm import Model, make_model
 from .research_memory import MEMORY_INSTRUCTION, READ_RESULT, READ_TOOL, ResearchMemory
 from .schemas import Draft, Recipe
@@ -85,7 +86,8 @@ async def query(model: Model, mcp: CachedMCP, task: dict, skill: Skill, budget: 
             while not budget.max_calls or calls < budget.max_calls:
                 await memory.compact(messages, tools)
                 try:
-                    reply = await model.complete(messages, tools=tools)
+                    with progress_activity("research_decision"):
+                        reply = await model.complete(messages, tools=tools)
                 except PipelineError as exc:
                     if exc.code != "context_budget":
                         raise
@@ -399,6 +401,7 @@ class Pipeline:
         }
         recipe = None
         if payload["kind"] == "compile":
+            await report_stage("planning", "正在整理研究问题和专题配方")
             recipe = Recipe.model_validate(
                 await model.json(
                     "把用户研究需求编成可反复运行的专题配方。保留用户的对象、时间窗口和范围。"
@@ -410,6 +413,7 @@ class Pipeline:
             recipe.preferred_tools = [t for t in recipe.preferred_tools if t in READ_TOOLS]
             task["recipe"] = recipe.model_dump()
         try:
+            await report_stage("research", "正在连接 MCP 并检索证据")
             async with self.transport_factory(settings) as transport:
                 mcp = CachedMCP(
                     transport, self.db, settings, principal, snapshot["policy"]["cache_ttl_seconds"]
@@ -428,6 +432,7 @@ class Pipeline:
             raise PipelineError(
                 "mcp_unavailable", "MCP 连接失败，请检查地址、认证和工具协议", retryable=True
             ) from exc
+        await report_stage("prepare", f"检索结束，已获得 {len(evidence.cards)} 份证据，正在整理")
         details = {
             "query": evidence.summary(),
             "usage": model.usage,
@@ -488,6 +493,7 @@ class Pipeline:
         attempts = snapshot["policy"].get("draft_attempts", 6)
         while not attempts or attempt < attempts:
             attempt += 1
+            await report_stage("draft", f"正在写第 {attempt} 版草稿")
             try:
                 draft = Draft.model_validate(
                     await model.json(
@@ -529,6 +535,7 @@ class Pipeline:
                         Draft.model_json_schema(),
                     )
                 )
+                await report_stage("review", f"第 {attempt} 版草稿已生成，正在检查引用和正文")
                 cleanup = remove_unfinished_tail(draft)
                 if cleanup:
                     revisions.append({"format_cleanup": cleanup})
@@ -577,6 +584,7 @@ class Pipeline:
                         "review": review,
                         "draft_revisions": revisions,
                     }
+                await report_progress(f"第 {attempt} 版需要修改，已收到 {len(review['issues'])} 条复核意见")
                 revisions.append({"draft": draft.model_dump(), "review": review})
                 writing_input["revision_request"] = {
                     "previous_draft": draft.model_dump(),

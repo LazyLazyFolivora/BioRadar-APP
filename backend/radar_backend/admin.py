@@ -28,6 +28,14 @@ from .storage import (
 from .workers import worker_status
 
 
+def admin_job_progress(job, *, include_events=False):
+    saved = job.result_json.get("progress") or {}
+    result = {key: value for key, value in saved.items() if include_events or key != "events"}
+    if job.status == "running" and job.lease_until and job.lease_until < now():
+        result.update(lease_expired=True, active_call=None, stage_finished_at=job.lease_until.isoformat())
+    return result
+
+
 class ModerationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["publish", "reject", "withdraw"]
@@ -412,12 +420,15 @@ def make_admin_router(db, config, jobs):
     def list_jobs(
         admin: Admin,
         status: Literal["all", "queued", "running", "succeeded", "failed"] = "all",
+        job_id: UUID | None = None,
         offset: int = Query(0, ge=0),
         limit: int = Query(20, ge=1, le=100),
     ):
         query = select(GenerationJob).where(GenerationJob.owner_user_id.is_(None))
         if status != "all":
             query = query.where(GenerationJob.status == status)
+        if job_id is not None:
+            query = query.where(GenerationJob.id == str(job_id))
         with db.session() as session:
             total = session.scalar(select(func.count()).select_from(query.subquery()))
             rows = session.scalars(
@@ -431,6 +442,7 @@ def make_admin_router(db, config, jobs):
                 "items": [
                     {
                         **job_view(j).model_dump(exclude={"result"}),
+                        "progress": admin_job_progress(j),
                         "preset_key": j.input_json.get("preset_key"),
                         "prompt": j.input_json["prompt"],
                     }
@@ -445,7 +457,10 @@ def make_admin_router(db, config, jobs):
             job = session.get(GenerationJob, str(job_id))
             if not job or job.owner_user_id is not None:
                 raise HTTPException(404, "平台任务不存在")
-            return Envelope(data={**job_view(job).model_dump(), "input": job.input_json})
+            return Envelope(data={
+                **job_view(job).model_dump(), "input": job.input_json,
+                "progress": admin_job_progress(job, include_events=True),
+            })
 
     @router.post("/jobs/{job_id}/retry", response_model=Envelope[dict], status_code=202)
     def retry(job_id: UUID, admin: Admin, request_key: Key):

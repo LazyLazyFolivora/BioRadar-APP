@@ -3,14 +3,17 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+from copy import deepcopy
 from datetime import timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func, or_, select, text
+from sqlalchemy import and_, func, or_, select, text, update
+from sqlalchemy.exc import SQLAlchemyError
 
 from .config import Configuration
 from .errors import PipelineError
 from .generation import Pipeline
+from .job_progress import JobProgress, close_progress, current_progress, report_stage
 from .storage import Content, ContentCitation, ContentRevision, Database, GenerationJob, new_id, now
 from .upstream import digest
 from .workers import TRANSIENT_DATABASE_ERRORS
@@ -111,6 +114,9 @@ class Jobs:
             if job.attempt_count >= policy["max_attempts"]:
                 job.status, job.error_code = "failed", "attempts_exhausted"
                 job.error_message, job.finished_at = "工作进程多次中断，重试次数已用尽", now()
+                job.result_json = {
+                    **job.result_json, **close_progress(job.result_json, job.error_message, "error", job.finished_at),
+                }
                 return None
             job.status = "running"
             job.attempt_count += 1
@@ -119,6 +125,18 @@ class Jobs:
             job.error_code = job.error_message = None
             session.flush()
             return job
+
+    def record_progress(self, job: GenerationJob, progress: dict):
+        try:
+            with self.db.session.begin() as session:
+                session.execute(
+                    update(GenerationJob)
+                    .where(GenerationJob.id == job.id, GenerationJob.status == "running",
+                           GenerationJob.lease_token == job.lease_token)
+                    .values(result_json={"progress": progress})
+                )
+        except SQLAlchemyError as exc:
+            logger.warning("job_id=%s event=progress_write_failed error_type=%s", job.id, type(exc).__name__)
 
     def renew(self, job: GenerationJob) -> bool:
         with self.db.session.begin() as session:
@@ -211,8 +229,10 @@ class Jobs:
 
                 session.flush()
                 notify_publication(session, content)
-            current.result_json = output
             current.status, current.finished_at = "succeeded", now()
+            current.result_json = {
+                **output, **close_progress(current.result_json, "结果已保存", "ok", current.finished_at),
+            }
             current.lease_token = current.lease_until = None
             return True
 
@@ -227,12 +247,15 @@ class Jobs:
             retry = exc.retryable and current.attempt_count < policy["max_attempts"]
             current.status = "queued" if retry else "failed"
             current.error_code, current.error_message = exc.code, exc.message
-            current.result_json = exc.details
-            current.available_at = now() + timedelta(
+            stopped_at = now()
+            message = "本次尝试失败，等待重试" if retry else "生成失败"
+            current.result_json = {**exc.details, **close_progress(current.result_json, message, "error", stopped_at)}
+            current.available_at = stopped_at + timedelta(
                 seconds=policy["retry_delay_seconds"] * current.attempt_count
             )
-            current.finished_at = None if retry else now()
+            current.finished_at = None if retry else stopped_at
             current.lease_token = current.lease_until = None
+            logger.info("job_id=%s event=job_finished status=%s error_code=%s", job.id, current.status, exc.code)
 
 
 async def run_one(jobs: Jobs, pipeline: Pipeline, job_id: str | None = None) -> bool:
@@ -249,8 +272,21 @@ async def run_one(jobs: Jobs, pipeline: Pipeline, job_id: str | None = None) -> 
     async def execute():
         # Overall execution is independent of search and individual request timeouts.
         deadline = job.input_json["config"]["policy"].get("task_timeout_seconds", 0)
-        async with asyncio.timeout(deadline or None):
-            return await pipeline.run(job.input_json, job.owner_user_id or "platform")
+
+        async def save(progress):
+            await asyncio.to_thread(jobs.record_progress, job, deepcopy(progress))
+
+        progress = JobProgress(job.id, job.attempt_count, save)
+        token = current_progress.set(progress)
+        try:
+            async with asyncio.timeout(deadline or None):
+                progress.log("job_claimed")
+                await progress.event("worker 已领取任务")
+                output = await pipeline.run(job.input_json, job.owner_user_id or "platform")
+                await report_stage("persist", "正在保存生成结果和引用")
+                return output
+        finally:
+            current_progress.reset(token)
 
     pulse = asyncio.create_task(heartbeat())
     work = asyncio.create_task(execute())
@@ -259,7 +295,8 @@ async def run_one(jobs: Jobs, pipeline: Pipeline, job_id: str | None = None) -> 
         if pulse in done:
             await pulse
         output = await work
-        await asyncio.to_thread(jobs.finish, job, output)
+        if await asyncio.to_thread(jobs.finish, job, output):
+            logger.info("job_id=%s event=job_finished status=succeeded", job.id)
     except PipelineError as exc:
         await asyncio.to_thread(jobs.fail, job, exc)
     except TimeoutError:

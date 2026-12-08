@@ -18,6 +18,7 @@ from sqlalchemy.dialects.postgresql import insert
 from .config import Settings
 from .errors import PipelineError
 from .evidence_adapter import card_fields, envelope
+from .job_progress import observe_call, report_progress
 from .storage import Database, MCPCache, now
 
 READ_TOOLS = frozenset(
@@ -239,7 +240,8 @@ async def connect_mcp(settings: Settings):
     ) as client:
         async with streamable_http_client(settings.mcp_url, http_client=client) as (read, write, _):
             async with ClientSession(read, write) as session:
-                await session.initialize()
+                async with observe_call("mcp", "initialize"):
+                    await session.initialize()
                 yield HTTPMCP(session)
 
 
@@ -256,7 +258,8 @@ class CachedMCP:
         self.tools: dict[str, dict] = {}
 
     async def list_tools(self):
-        tools = await self.transport.list_tools()
+        async with observe_call("mcp", "list_tools"):
+            tools = await self.transport.list_tools()
         self.tools = {t["function"]["name"]: t for t in tools if t["function"]["name"] in READ_TOOLS}
         if not self.tools:
             raise PipelineError("mcp_no_tools", "上游没有提供可用的只读查询工具")
@@ -276,8 +279,14 @@ class CachedMCP:
                 cached = session.get(MCPCache, key)
                 moment = now()
                 if cached and min(cached.expires_at, cached.fetched_at + timedelta(seconds=ttl)) > moment:
-                    return cached.response_json, True
-        result = await self.transport.call(name, arguments)
+                    result = cached.response_json
+                else:
+                    result = None
+            if result is not None:
+                await report_progress(f"已读取 MCP 缓存 · {name}")
+                return result, True
+        async with observe_call("mcp", name):
+            result = await self.transport.call(name, arguments)
         if ttl and normalized_status(result) in {"normal", "partial_coverage"}:
             values = dict(
                 cache_key=key,

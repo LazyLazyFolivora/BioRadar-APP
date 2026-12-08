@@ -166,8 +166,15 @@ function filterbar(kindFilter=false) {
     selectField("状态","status",statusOptions.map(v=>[v,v==="all"?"全部状态":labels[v]]),filters.status),
     kindFilter?selectField("内容类型","kind",[["all","全部类型"],["brief","快讯"],["topic_report","专题报告"]],filters.kind):null,
     kindFilter?el("label",{class:"search"},"按标题查找",el("input",{name:"q",value:filters.q,placeholder:"输入关键词",maxlength:200})):null,
+    page==="jobs"?el("label",{class:"search"},"任务 ID",el("input",{name:"job_id",value:filters.q,
+      placeholder:"粘贴完整任务 ID",maxlength:36,pattern:"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"})):null,
     el("button",{class:"secondary",type:"submit"},"筛选"));
-  form.onsubmit=event=>{event.preventDefault();filters.status=form.elements.status.value;if(kindFilter){filters.kind=form.elements.kind.value;filters.q=form.elements.q.value;}offset=0;renderPage();};
+  form.onsubmit=event=>{
+    event.preventDefault();filters.status=form.elements.status.value;
+    if(kindFilter){filters.kind=form.elements.kind.value;filters.q=form.elements.q.value;}
+    if(page==="jobs")filters.q=form.elements.job_id.value.trim();
+    offset=0;renderPage();
+  };
   return form;
 }
 async function contents() {
@@ -283,18 +290,64 @@ async function removePreset(p) {
   const doc=structuredClone(configState.document);doc.presets=doc.presets.filter(x=>x.key!==p.key);await saveConfig(doc);
   $("#modal").close();toast("规则已删除，历史内容保留");await renderPage();
 }
+const stageLabels = {
+  starting:"领取任务",planning:"制定研究配方",research:"检索证据",prepare:"整理证据",
+  draft:"撰写稿件",review:"审核稿件",persist:"保存结果"
+};
+const activityLabels = {research_decision:"研究决策",reading_material:"回读材料",context_compaction:"整理上下文"};
+const operationLabels = {initialize:"建立连接",list_tools:"加载工具",completion:"生成"};
+function duration(ms) {
+  if(!Number.isFinite(ms))return "—";
+  const seconds=Math.max(0,Math.floor(ms/1000));
+  const hours=Math.floor(seconds/3600),minutes=Math.floor(seconds%3600/60);
+  return `${hours?hours+" 小时 ":""}${minutes?minutes+" 分 ":""}${seconds%60} 秒`;
+}
+function stageName(job) {
+  if(job.progress?.lease_expired)return "等待 worker 接管";
+  if(job.status==="queued")return job.attempt_count?"等待重试":"等待领取";
+  return stageLabels[job.progress?.stage]||(job.status==="running"?"阶段暂未上报":"—");
+}
 async function jobs() {
-  const data=await api("/jobs?"+new URLSearchParams({status:filters.status,offset}));
+  const params=new URLSearchParams({status:filters.status,offset});
+  if(filters.q)params.set("job_id",filters.q);
+  const data=await api("/jobs?"+params);
   const rows=data.items.map(j=>[
     el("div",{},button(j.preset_key||j.job_id.slice(0,8),()=>showJob(j.job_id),"row-title"),el("div",{class:"sub"},j.prompt)),
-    kind(j.kind),badge(j.status),j.attempt_count,date(j.created_at),
+    kind(j.kind),badge(j.status),stageName(j),j.attempt_count,date(j.created_at),
     button("查看过程",()=>showJob(j.job_id),"text-button")
   ]);
   return panel("平台生成任务","任务详情保留查询轨迹、证据覆盖、失败原因和本次配置快照。",
-    el("div",{},filterbar(),rows.length?table(["研究规则 / 问题","类型","状态","尝试次数","创建时间","操作"],rows):empty("没有匹配的任务","从快讯与专题中提交一次生成任务。"),pagination(data.total)));
+    el("div",{},filterbar(),rows.length?table(["研究规则 / 问题","类型","状态","当前阶段","尝试次数","创建时间","操作"],rows):empty("没有匹配的任务","从快讯与专题中提交一次生成任务。"),pagination(data.total)));
+}
+function jobProgressView(job) {
+  const progress=job.progress||{}, active=progress.active_call;
+  const started=Date.parse(progress.stage_started_at);
+  const ended=progress.stage_finished_at?Date.parse(progress.stage_finished_at):Date.now();
+  const events=(progress.events||[]).slice().reverse();
+  const isPending=["queued","running"].includes(job.status);
+  const origin=active?.channel==="mcp"?"MCP":"模型";
+  const currentCall=active?`${origin} · ${operationLabels[active.operation]||active.operation}${active.activity?" · "+(activityLabels[active.activity]||active.activity):""} · 已等待 ${duration(Date.now()-Date.parse(active.started_at))}`:null;
+  const stageCaption=isPending?"当前阶段":"最后阶段";
+  return el("section",{class:"panel", "aria-label":"生成进度"},
+    el("h3",{},"生成进度"),
+    keyline(stageCaption,stageName(job)),
+    keyline("阶段耗时",job.status==="queued"?"—":duration(ended-started)),
+    keyline("最近进展",progress.last_progress||"暂无进展记录"),
+    keyline("进展时间",date(progress.last_progress_at)),
+    currentCall?keyline("当前调用",currentCall):null,
+    progress.calls?keyline("本次调用数",`MCP ${progress.calls.mcp||0} 次 · 模型 ${progress.calls.model||0} 次`):null,
+    progress.lease_expired?el("p",{class:"notice"},"上一次执行租约已到期，正在等待空闲 worker 接管。"):null,
+    events.length?el("details",{},el("summary",{},"最近调用和阶段记录"),
+      table(["时间","事件","耗时"],events.map(event=>[date(event.at),event.message,
+        event.duration_ms==null?"—":event.duration_ms<1000?`${event.duration_ms} 毫秒`:duration(event.duration_ms)]))):null
+  );
 }
 async function showJob(id) {
-  const j=await api("/jobs/"+id);const result=j.result||{};const query=result.query||{};
+  renderJob(await api("/jobs/"+id));
+}
+function renderJob(j) {
+  const id=j.job_id, result=j.result||{}, query=result.query||{};
+  const live=el("div",{},jobProgressView(j));
   const actions=el("div",{class:"dialog-actions"},button("刷新状态",()=>showJob(id)));
   if(j.result_id)actions.append(button("预览成稿",()=>showContent(j.result_id),"primary"));
   if(j.status==="failed")actions.append(button("按当前配置重试",async()=>{
@@ -305,13 +358,35 @@ async function showJob(id) {
     keyline("任务编号",j.job_id),keyline("创建时间",date(j.created_at)),keyline("完成时间",date(j.finished_at)),
     keyline("执行尝试",j.attempt_count),keyline("发布策略",j.input.publication_mode==="auto"?"自动发布":"人工审核"),
     j.error_message?el("div",{class:"notice"},j.error_code+" · "+j.error_message):null,
-    ["queued","running"].includes(j.status)?el("div",{class:"notice info"},"任务正在处理。点击“刷新状态”查看最新进度；查询轨迹会在任务完成或失败后展示。"):null,
+    live,
     el("h3",{},"查询路径"),
     (query.trace||[]).length?query.trace.map((step,index)=>el("div",{class:"trace"},
       el("strong",{},(index+1)+". "+step.tool),details("调用参数与返回信息",step))):
       el("p",{class:"muted"},"暂无查询轨迹。"),
     details("覆盖范围与缺口",{coverage:query.coverage,gaps:query.gaps,stop_reason:query.stop_reason}),
     details("自动核验与生成结果",result),details("本次任务配置快照",j.input),actions));
+  if(["queued","running"].includes(j.status))watchJob(id,live);
+}
+function watchJob(id,live) {
+  setTimeout(async()=>{
+    const attached=()=>live.isConnected&&$("#modal").open;
+    if(!attached())return;
+    try{
+      const latest=await api("/jobs/"+id);
+      if(!attached())return;
+      if(!["queued","running"].includes(latest.status)){renderJob(latest);return;}
+      const expanded=live.querySelector("details")?.open;
+      clear(live,jobProgressView(latest));
+      const recent=live.querySelector("details");
+      if(expanded&&recent)recent.open=true;
+    }catch(error){
+      if(!attached())return;
+      let note=live.querySelector(".error");
+      if(!note){note=el("p",{class:"error",role:"status"});live.append(note);}
+      note.textContent="进度刷新失败，正在重试。";
+    }
+    watchJob(id,live);
+  },4000);
 }
 async function skills() {
   const {document}=await loadConfig();
