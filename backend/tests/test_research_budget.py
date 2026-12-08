@@ -201,6 +201,8 @@ class ResearchExecutionTests(unittest.IsolatedAsyncioTestCase):
         writing_input = model.json.await_args_list[0].args[1]
         self.assertIn("往前 7 天", writing_input["task"]["prompt"])
         self.assertTrue(writing_input["task"]["as_of_date"])
+        self.assertEqual(len(writing_input["cards"]), 8)
+        self.assertEqual(len(result["query"]["cards"]), 16)
         self.assertTrue(result["review"]["supported"])
 
     async def test_successful_page_can_be_read_after_later_page_fails(self):

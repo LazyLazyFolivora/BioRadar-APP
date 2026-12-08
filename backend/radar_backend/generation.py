@@ -496,8 +496,8 @@ class Pipeline:
         writing_coverage = evidence.coverage
         writing_gaps = evidence.gaps
         material_view = writing_material
-        if payload["kind"] == "brief":
-            # A short brief needs a small set of usable references. Full results stay in the trace.
+        if payload["kind"] == "brief" or focused_weekly:
+            # These editorial formats use selected extracts. Full results stay in the trace.
             writing_cards = sorted(
                 writing_cards,
                 key=lambda card: (
