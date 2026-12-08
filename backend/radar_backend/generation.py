@@ -4,13 +4,14 @@ import asyncio
 import json
 import re
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 
 from pydantic import ValidationError
 
 from .config import Budget, Settings, Skill
 from .errors import PipelineError
 from .evidence_adapter import (
+    brief_writing_material,
     coverage,
     inspected_evidence,
     publication_blocked,
@@ -497,12 +498,32 @@ class Pipeline:
             if len(writing_cards) < len(evidence.cards):
                 evidence.gaps.append("部分材料未通过平台发布条件，未用于成稿")
                 details["query"] = evidence.summary()
+        writing_coverage = evidence.coverage
+        writing_gaps = evidence.gaps
+        material_view = writing_material
+        if payload["kind"] == "brief":
+            # A short brief needs a small set of usable references. Full results stay in the trace.
+            writing_cards = sorted(
+                writing_cards,
+                key=lambda card: (
+                    card.get("verification_status") in {"flagged", "insufficient", "blocked"},
+                    card.get("record_kind") not in {"upstream_card", "evidence_fragment"},
+                    card.get("result_nature") != "fact",
+                ),
+            )[: max(8, skill.min_cards)]
+            coverage_fields = ("status", "as_of_date", "coverage_statement", "guardrail_note", "rank_withheld_reason")
+            writing_coverage = [
+                {key: str(entry[key])[:500] for key in coverage_fields if entry.get(key)}
+                for entry in evidence.coverage[:8]
+            ]
+            writing_gaps = evidence.gaps[:8]
+            material_view = brief_writing_material
         writing_input = {
             "task": task,
             "skill": skill.model_dump(),
-            "cards": [writing_material(c) for c in writing_cards],
-            "coverage": evidence.coverage,
-            "gaps": evidence.gaps,
+            "cards": [material_view(c) for c in writing_cards],
+            "coverage": writing_coverage,
+            "gaps": writing_gaps,
             "platform": payload["source"] == "platform",
         }
         revisions = []
@@ -518,7 +539,9 @@ class Pipeline:
                         "以用户需求及 recipe.questions 为内容主线。Skill 的 sections 仅是选题参考，不能覆盖用户的问题；"
                         "没有相应内容的栏目不必出现。标题突出主题，避免以冗长编号作为开头；必要编号放正文。"
                         "summary 是简短导语，交代这篇文章的主题与核心信息，正文承接导语，不再重复整段背景。"
-                        "kind=brief 时紧扣一个主题，优先讲关键变化或特点，再交代必要背景与意义，使用2至4个简洁自然段。"
+                        "kind=brief 时聚焦一项关键变化，写2至3个短段，正文以300至500字为宜，材料少可更短。"
+                        "快讯简要交代谁在何时做了什么、当前阶段和证据缺口。卡片标记为摘录或部分记录时，只按可见材料陈述，"
+                        "不得把样本数量当作全量。快讯无需枚举各条记录。"
                         "kind=topic_report 时写成连贯深入的专题文章：导语引入问题，正文按研究问题设置足够的小标题逐步展开，"
                         "每节可用多个自然段（用换行分隔），结尾收束已有认识及具体观察点。"
                         "专题每节按论证需要写多个自然段，每段围绕一个意思，不为控制篇幅省略关键证据、比较和推理。"
@@ -554,7 +577,7 @@ class Pipeline:
                     revisions.append({"format_cleanup": cleanup})
                 citations = validate_draft(
                     draft,
-                    evidence,
+                    replace(evidence, cards=writing_cards),
                     skill,
                     platform=payload["source"] == "platform",
                 )
@@ -570,6 +593,7 @@ class Pipeline:
                         "不能仅凭有引用就通过。明确指出超出证据的说法；任何实质问题 supported=false。"
                         "合理的、注明不确定性的关注建议允许；合成数据仅按合成内容核对。"
                         "同时以编辑身份检查是否答全task.prompt及recipe.questions：材料已有却在稿中遗漏的核心要求必须退回。"
+                        "快讯聚焦一个事件，核对时间、阶段和来源，无需枚举其它记录。"
                         "cards提供本次写作可用的全部材料，不能把未引用的材料误判为没有取得；"
                         "同时每段事实必须由该段citation_ids指向的材料支持，不能用其他未标注的卡片代替。"
                         "重点核对名称译法和否定/例外的方向；上游只给英文机构名时不要接受自行创造的中文名。"
@@ -581,9 +605,9 @@ class Pipeline:
                         {
                             "draft": draft.model_dump(),
                             "task": task,
-                            "cards": [writing_material(c) for c in writing_cards],
+                            "cards": writing_input["cards"],
                             "cited_card_ids": [c["card_id"] for c in citations],
-                            "coverage": evidence.coverage,
+                            "coverage": writing_input["coverage"],
                             "rules": skill.publication_rules,
                         },
                         REVIEW_SCHEMA,

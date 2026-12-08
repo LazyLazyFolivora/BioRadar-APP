@@ -186,3 +186,39 @@ def writing_material(card: dict) -> dict:
         for k, v in card.items()
         if k not in {"raw_result", "verification_receipt", "commentary", "commentary_stats"}
     }
+
+
+def brief_writing_material(card: dict) -> dict:
+    """Project a short writing excerpt without modifying the full citation snapshot."""
+    fields = (
+        "card_id", "record_kind", "result_nature", "verification_status", "title", "source_name",
+        "event_date", "as_of_date", "evidence_version_id", "support_note", "guardrail_notice",
+    )
+    material = {name: card[name] for name in fields if card.get(name)}
+    raw = card.get("raw_result")
+    items = raw.get("items") if isinstance(raw, dict) else None
+    if isinstance(items, list) and items:
+        records, remaining = [], 2400
+        for item in items[:4]:
+            size = len(json.dumps(item, ensure_ascii=False))
+            if size <= remaining:
+                records.append(item)
+                remaining -= size
+        if records:
+            material["records"] = records
+            material["records_shown"] = len(records)
+            material["records_returned"] = len(items)
+            for name in ("total_count", "remaining_count", "truncated"):
+                if name in raw:
+                    material[name] = raw[name]
+            return material
+
+    original = card.get("original")
+    excerpt = original.get("excerpt") if isinstance(original, dict) else None
+    summary = excerpt or card.get("summary") or ""
+    if not isinstance(summary, str):
+        summary = json.dumps(summary, ensure_ascii=False)
+    material["excerpt"] = summary[:2400]
+    if len(summary) > 2400:
+        material["excerpt_truncated"] = True
+    return material

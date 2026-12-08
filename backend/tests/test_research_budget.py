@@ -8,10 +8,9 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import httpx
-
 from radar_backend.config import ROOT, Budget, Configuration, Settings
 from radar_backend.errors import PipelineError
-from radar_backend.generation import Pipeline, query
+from radar_backend.generation import Evidence, Pipeline, query
 from radar_backend.jobs import run_one
 from radar_backend.llm import Model
 from radar_backend.research_memory import READ_RESULT, ResearchMemory
@@ -253,6 +252,55 @@ class ResearchExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stages, ["write", "review"])
         self.assertEqual(len(result["draft"]["sections"]), 15)
         self.assertTrue(result["review"]["supported"])
+
+    async def test_brief_writer_and_reviewer_get_bounded_material_with_full_citation_snapshot(self):
+        base = Configuration(settings(llm_mode="openai"))
+        raw = {"items": [{"stage": "accepted", "source_id": str(n)} for n in range(60)], "total_count": 60}
+        cards = [
+            {"card_id": f"snapshot-{n}", "result_nature": "fact", "record_kind": "mcp_result",
+             "summary": "完整来源。" * 30_000, "raw_result": raw}
+            for n in range(12)
+        ]
+        cards.append({"card_id": "direct-source", "result_nature": "fact", "record_kind": "evidence_fragment",
+                      "summary": "公开受理记录。"})
+        evidence = Evidence(cards=cards, coverage=[{"status": "normal", "coverage": {"raw": "x" * 200_000}}])
+        observed = []
+
+        async def write_or_review(system, data, schema):
+            self.assertLess(len(json.dumps(data, ensure_ascii=False)), 10_000)
+            self.assertEqual(len(data["cards"]), 8)
+            self.assertEqual(data["cards"][0]["card_id"], "direct-source")
+            self.assertEqual(data["cards"][1]["records_shown"], 4)
+            self.assertEqual(data["cards"][1]["records_returned"], 60)
+            self.assertEqual(data["coverage"], [{"status": "normal"}])
+            observed.append(data["cards"])
+            if "supported" in schema["properties"]:
+                return {"supported": True, "issues": []}
+            return {
+                "title": "监管进展快讯", "summary": "受理记录提供了最新阶段信息。",
+                "sections": [{"heading": "关键变化", "text": "来源显示申请处于受理阶段。",
+                              "nature": "fact", "citation_ids": ["snapshot-0"]}],
+            }
+
+        model = SequenceModel(0)
+        model.json = write_or_review
+
+        @asynccontextmanager
+        async def transport(_):
+            yield MCP()
+
+        with (
+            patch.object(Configuration, "effective", return_value=base),
+            patch("radar_backend.generation.query", AsyncMock(return_value=evidence)),
+        ):
+            result = await Pipeline(base.settings, None, transport, lambda _: model).run(
+                {"kind": "brief", "source": "platform", "prompt": "监管进展",
+                 "config": base.snapshot("brief", "监管进展", "regulatory")},
+                "platform",
+            )
+        self.assertEqual(observed[0], observed[1])
+        self.assertEqual(result["citations"][0]["raw_result"], raw)
+        self.assertEqual(len(result["query"]["cards"]), 13)
 
     async def test_long_research_exceeds_old_call_and_material_caps(self):
         model, mcp = SequenceModel(75), MCP()
