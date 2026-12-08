@@ -40,6 +40,7 @@ def package(destination=None):
             "alembic.ini",
             "README.md",
             "scripts/backfill-reader-metadata.py",
+            "scripts/start-linux.sh",
         ):
             archive.write(ROOT / name, "backend/" + name)
     with ZipFile(config, "w", ZIP_DEFLATED) as archive:

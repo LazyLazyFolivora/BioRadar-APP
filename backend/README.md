@@ -8,6 +8,8 @@
 
 服务器使用已有的 PostgreSQL。复制并填写 [deploy.toml.example](deploy/native/deploy.toml.example)，在仓库根目录执行 `bash backend/deploy/native/install.sh --config "$PWD/deploy.toml"`，生成 `backend/.env` 并准备 Python 运行环境。启动步骤见 [原生部署](deploy/native/README.md)。下列 Docker 启动方式仅为现有本机开发环境保留。
 
+完成首次数据库迁移和预置导入后，从仓库根目录执行 `bash backend/scripts/start-linux.sh`，即可在同一个终端启动 API 和 worker。
+
 Python 3.12+，PostgreSQL 17。项目有独立 Python 环境，不修改 Anaconda base 环境。以下命令在 backend 目录执行。
 
 ~~~powershell

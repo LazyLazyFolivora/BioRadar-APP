@@ -21,6 +21,15 @@ bash backend/deploy/native/install.sh --config "$PWD/deploy.toml" --create-datab
 
 此选项用配置中的账号连接 `postgres` 维护库，创建缺失的业务库，并以当前数据库账号为所有者。账号需要能连接维护库，创建时需要 `CREATEDB` 权限。已有业务库会直接跳过；账号和密码由现有 PostgreSQL 管理。建库完成后仍需单独执行数据库迁移。
 
+环境准备好后，从仓库根目录执行迁移、导入预置，再启动后端：
+
+```sh
+(cd backend && .venv/bin/python -m radar_backend.cli migrate && .venv/bin/python -m radar_backend.cli import-presets)
+bash backend/scripts/start-linux.sh
+```
+
+启动脚本在前台运行 API 和 worker，按 `Ctrl+C` 会停止两个进程。在另一个终端执行 `curl -fsS http://127.0.0.1:18765/health/ready` 检查就绪状态。数据库迁移和预置导入在启动脚本之外单独执行。
+
 ## 完整系统服务部署
 
 你只填写一份 `deploy.toml`，脚本负责安装和启动。自动安装系统依赖支持 **Ubuntu 24.04 + systemd + 系统 Python 3.12**；其他 Linux 需先准备 Python 3.12+、venv/pip、systemd、runuser 及已有 PostgreSQL，并设 `install_packages=false`、`database.mode="existing"`。脚本不安装 Docker，也不部署远端 MCP 或模型。

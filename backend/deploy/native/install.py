@@ -604,6 +604,7 @@ class Installer:
             "pyproject.toml",
             "alembic.ini",
             "scripts/backfill-reader-metadata.py",
+            "scripts/start-linux.sh",
         ):
             destination = self.target / name
             destination.parent.mkdir(parents=True, exist_ok=True)

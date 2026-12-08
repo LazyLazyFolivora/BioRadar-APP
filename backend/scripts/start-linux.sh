@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+python="$PWD/.venv/bin/python"
+if [[ ! -x "$python" || ! -f .env ]]; then
+  printf '%s\n' '缺少 backend/.venv 或 backend/.env，请先执行 backend/deploy/native/install.sh 准备环境。' >&2
+  exit 1
+fi
+
+pids=()
+stop_children() {
+  if (( ${#pids[@]} )); then
+    kill -TERM "${pids[@]}" 2>/dev/null || true
+    wait "${pids[@]}" 2>/dev/null || true
+  fi
+}
+trap stop_children EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+"$python" -m radar_backend.cli serve &
+pids+=("$!")
+"$python" -m radar_backend.cli worker --schedule &
+pids+=("$!")
+
+if wait -n; then
+  status=1
+else
+  status=$?
+fi
+printf '%s\n' 'API 或 worker 已退出，正在停止另一个进程。' >&2
+exit "$status"
