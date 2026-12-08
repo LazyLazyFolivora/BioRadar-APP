@@ -6,6 +6,9 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_FILES = ("policy.toml", "skills.json", "presets.json")
 DEPLOY_FILES = (
+    "deploy.toml.example",
+    "install.sh",
+    "install.py",
     "server.env.example",
     "resources.conf.example",
     "bioradar-api.service",
@@ -41,6 +44,8 @@ def package(destination=None):
             archive.write(ROOT / name, "backend/" + name)
     with ZipFile(config, "w", ZIP_DEFLATED) as archive:
         for name in DEPLOY_FILES:
+            if name in {"install.py", "install.sh"}:
+                continue
             archive.write(ROOT / "deploy/native" / name, name)
         for name in CONFIG_FILES:
             archive.write(ROOT / "config" / name, "config/" + name)

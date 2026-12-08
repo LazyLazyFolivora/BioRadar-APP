@@ -2,7 +2,57 @@
 
 适用：Linux + systemd，Python 3.12+，原生或已有 PostgreSQL（项目验证版本 17）。不运行 Docker、Redis、Celery、浏览器或本地模型。尚未取得目标服务器配置，因此以下是可审核的起始配置，不是资源容量测试结论。
 
-## 你需要检查的配置
+## 一键部署（推荐）
+
+你只填写一份 `deploy.toml`，脚本负责安装和启动。自动安装系统依赖支持 **Ubuntu 24.04 + systemd + 系统 Python 3.12**；其他 Linux 需先准备 Python 3.12+、venv/pip、systemd、runuser 及已有 PostgreSQL，并设 `install_packages=false`、`database.mode="existing"`。脚本不安装 Docker，也不部署远端 MCP 或模型。
+
+将代码仓库或 `BioRadar-backend-native.zip` 放到服务器并解压，在包含 `backend/` 的目录操作：
+
+```sh
+cp backend/deploy/native/deploy.toml.example deploy.toml
+chmod 600 deploy.toml
+nano deploy.toml
+```
+
+填写数据库密码、App 内测账号、管理员账号、签名密钥和 MCP 口令；检查模型地址及资源额度。密码直接填写原值，不需要 URL 编码。模板中的 `CHANGE_` 占位值必须替换。私网 MCP 和模型地址需要服务器已有网络连通条件。
+
+填好后，一条命令完成部署：
+
+```sh
+sudo bash backend/deploy/native/install.sh --config "$PWD/deploy.toml"
+```
+
+脚本依次检查配置和运行环境、检查上游 TCP 连通、安装运行依赖、建立服务账号和 Python 虚拟环境、准备 PostgreSQL、迁移表、初始化管理员及平台研究配置，然后启动 API（含管理页面）、worker 和开机自启动，最后检查 API、数据库与 worker 就绪状态。不会自动生成文章；首次进入后台后配置并运行快讯/专题任务。TCP 检查不代表已验证 MCP 口令、模型请求或文章质量。
+
+也可以先只检查配置格式，不安装、不连接上游、不修改系统：
+
+```sh
+bash backend/deploy/native/install.sh --config "$PWD/deploy.toml" --check
+```
+
+| 配置分组 | 你决定的内容 |
+| --- | --- |
+| deployment | 安装路径、服务账号、是否安装系统依赖、是否检查上游网络 |
+| database | `local` 自动准备本机库；`existing` 连接已有库，不创建账号、不改数据库密码 |
+| app / login / admin | 运行环境、监听地址、稳定的签名密钥、内测 App 账号和初始管理员 |
+| mcp / llm | 上游地址、口令、模型与 token 预算 |
+| resources | API 并发、连接池、API/worker 的可选内存和 CPU 上限 |
+| https | 可选 Nginx HTTPS 入口，使用你提供的域名及已存在的证书文件 |
+
+默认使用 `development` 支持当前内测 App 密码登录，但连接真实 MCP 和模型；`production` 需要身份网关，详见下方登录说明。默认仅监听本机地址，安卓远程访问需要 HTTPS：可复用已有代理，或启用 `[https]` 并填写证书路径。脚本不申请证书、不配置 DNS。已有代理保持 `https.enabled=false`。
+
+修改部署配置后，执行同一条命令重新应用。脚本保留数据库、已有管理员密码及已有研究 policy/skills/presets；会备份旧 `.env`，同步文件中的 MCP/LLM 配置到后台数据库，避免旧的后台连接配置使文件修改失效。已有数据库用户的密码不会被重置，因此文件必须填写该用户当前密码。内测 App 登录配置会按文件更新；`auth_secret` 必须保持原值，脚本拒绝直接覆盖旧密钥。
+
+更新前备份数据库、密钥和当前代码。重新部署会短暂停止两个服务，失败时不会自动回滚数据库或恢复旧代码；修正报错后可再次运行。查看服务日志：
+
+```sh
+sudo systemctl status bioradar-api bioradar-worker
+sudo journalctl -u bioradar-api -u bioradar-worker -n 80 --no-pager
+```
+
+以下为手动部署的备用方式。一键脚本会生成 `.env` 和服务文件，无须再手动填写这些模板。
+
+## 手动部署的配置文件
 
 | 文件 | 用途 |
 | --- | --- |
@@ -16,9 +66,9 @@
 
 远程 Qwen 模型的上下文 131072、工作预算 48000、输出预算 8192 保持原值。这些是远端推理预算，不是后端服务器的模型显存分配。没有为了压低服务器资源而自动缩短专题证据范围。内存限制示例仅供你决定，PostgreSQL、操作系统和反向代理的资源需单独预留。
 
-配置优先级：进程环境变量 > backend/.env > 程序默认值。若数据库中已保存管理员配置，MCP/LLM、policy、skills、presets 会以该数据库版本为准；修改 .env 不会覆盖它。API/数据库连接池这些进程配置不受后台业务配置覆盖，修改后重启两服务。全新数据库使用文件中的初始业务配置。
+配置优先级：进程环境变量 > backend/.env > 程序默认值。若数据库中已保存管理员配置，MCP/LLM、policy、skills、presets 会以该数据库版本为准；手动修改 .env 不会覆盖它。一键脚本会额外同步 MCP/LLM 连接配置到数据库。API/数据库连接池这些进程配置不受后台业务配置覆盖，修改后重启两服务。全新数据库使用文件中的初始业务配置。
 
-## 首次部署
+## 手动首次部署
 
 1. 在服务器准备 Python 3.12+、venv/pip 和 PostgreSQL。可直接连接现有数据库实例；不要额外启动容器。新建专属数据库用户与空业务库，例如在已安装 PostgreSQL 的服务器执行：
 

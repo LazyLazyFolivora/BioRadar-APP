@@ -1,0 +1,76 @@
+# 复制为 deploy.toml 后填写。只执行这一条：
+# sudo bash backend/deploy/native/install.sh --config /绝对路径/deploy.toml
+# 仅检查配置：bash backend/deploy/native/install.sh --config /绝对路径/deploy.toml --check
+# 当前自动安装系统依赖支持 Ubuntu 24.04。其他 Linux 请先准备 Python 3.12+、systemd，
+# 设置 install_packages=false，数据库用 existing；脚本不会更换系统源。
+
+[deployment]
+install_dir = "/opt/bioradar"
+service_user = "bioradar"
+install_packages = true
+check_upstreams = true
+
+[database]
+# local：安装 Ubuntu 源 PostgreSQL，创建不存在的账号/库；existing：只连接，不创建、不改密码。
+mode = "local"
+host = "127.0.0.1"
+port = 5432
+name = "radar_app"
+user = "radar_app"
+password = "CHANGE_DATABASE_PASSWORD"
+# existing 模式可填 require / verify-full；证书等额外参数可通过服务器 PG 环境配置。
+sslmode = "prefer"
+
+[app]
+# development 用于当前受控内测的 App 密码登录，仍连接真实 MCP 和模型。
+# production 需要你已具备身份网关，本项目的开发账号登录在该模式关闭。
+environment = "development"
+host = "127.0.0.1"
+port = 18765
+# 自己生成并填写；部署后保持稳定：python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
+auth_secret = "CHANGE_AUTH_SECRET_AT_LEAST_32_CHARACTERS"
+cors_origins = []
+
+[login]
+username = "tester"
+password = "CHANGE_APP_LOGIN_PASSWORD"
+
+[admin]
+username = "admin"
+password = "CHANGE_ADMIN_PASSWORD"
+# 已有管理员不改密码；此密码只用于首次创建。密码不会写入日志或命令行参数。
+
+[mcp]
+url = "http://100.91.10.47:9996/mcp"
+token = "CHANGE_MCP_TOKEN"
+
+[llm]
+base_url = "http://100.121.201.73:60000/v1"
+model = "Qwen3.6-FP8"
+tokenize_url = "http://100.121.201.73:60000/tokenize"
+api_key = ""
+context_window = 131072
+work_tokens = 48000
+output_tokens = 8192
+timeout_seconds = 120
+json_mode = "json_schema"
+
+[resources]
+api_limit_concurrency = 32
+db_pool_size = 2
+db_max_overflow = 1
+db_pool_timeout_seconds = 30
+# 单 API + 单串行 worker。以下为空表示不设置 systemd 硬限制；内存示例 "768M"。
+api_memory_max = ""
+worker_memory_max = ""
+# 0 表示不限制，100 表示一个逻辑 CPU 的额度。数据库资源独立配置。
+api_cpu_percent = 0
+worker_cpu_percent = 0
+
+[https]
+# 已有 HTTPS 代理时保持 false；脚本不会修改你的现有代理。
+# true 则安装/配置 Nginx，使用你已准备好的域名和证书，不自动申请证书。
+enabled = false
+domain = ""
+certificate = ""
+certificate_key = ""

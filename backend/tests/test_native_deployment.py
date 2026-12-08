@@ -63,6 +63,8 @@ def test_archives_only_include_deployment_files(tmp_path):
         assert "backend/radar_backend/api.py" in names
         assert "backend/admin/index.html" in names
         assert "backend/admin/icon.svg" in names
+        assert "backend/deploy/native/install.sh" in names
+        assert "backend/deploy/native/install.py" in names
         assert "backend/migrations/env.py" in names
         assert "backend/requirements.runtime.lock" in names
         assert not any(
@@ -85,6 +87,7 @@ def test_archives_only_include_deployment_files(tmp_path):
         assert "playwright==" not in requirements and "pytest==" not in requirements
     with ZipFile(config) as archive:
         assert set(archive.namelist()) == {
+            "deploy.toml.example",
             "server.env.example",
             "resources.conf.example",
             "bioradar-api.service",
