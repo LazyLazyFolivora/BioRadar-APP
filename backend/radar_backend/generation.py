@@ -68,7 +68,9 @@ facts_fetch 的结构化事实可直接引用；evidence_inspect 用于按需补
 """
 
 
-async def query(model: Model, mcp: CachedMCP, task: dict, skill: Skill, budget: Budget) -> Evidence:
+async def query(
+    model: Model, mcp: CachedMCP, task: dict, skill: Skill, budget: Budget, *, focused_weekly=False
+) -> Evidence:
     result = Evidence()
     seen = set()
     known_cards: dict[str, dict] = {}
@@ -83,7 +85,13 @@ async def query(model: Model, mcp: CachedMCP, task: dict, skill: Skill, budget: 
     ]
     try:
         async with asyncio.timeout(budget.max_seconds or None):
-            tools = [*await mcp.list_tools(), READ_TOOL]
+            tools = await mcp.list_tools()
+            skip_scope_slice = focused_weekly and any(
+                tool["function"]["name"] in {"facts_fetch", "evidence_search"} for tool in tools
+            )
+            if skip_scope_slice:
+                tools = [tool for tool in tools if tool["function"]["name"] != "scope_slice"]
+            tools = [*tools, READ_TOOL]
             while not budget.max_calls or calls < budget.max_calls:
                 await memory.compact(messages, tools)
                 try:
@@ -127,6 +135,8 @@ async def query(model: Model, mcp: CachedMCP, task: dict, skill: Skill, budget: 
                         if not isinstance(arguments, dict):
                             raise ValueError("Arguments must be an object")
                         args = arguments
+                        if skip_scope_slice and name == "scope_slice":
+                            raise PipelineError("tool_not_allowed", "周报请按日期检索事实和证据卡")
                         if name == READ_RESULT:
                             payload = memory.read(args)
                             result.trace.append(
@@ -393,12 +403,13 @@ class Pipeline:
         skill = Skill.model_validate(snapshot["skill"])
         budget = Budget.model_validate(snapshot["budget"])
         task = {k: payload.get(k) for k in ("kind", "prompt", "scope", "as_of_date", "recipe", "window")}
-        if (
+        focused_weekly = (
             payload.get("preset_key") == "clinical-weekly"
             and payload["kind"] == "topic_report"
             and payload["source"] == "platform"
-            and not (task["scope"] or task["window"] or task["recipe"])
-        ):
+            and not (task["scope"] or task["window"])
+        )
+        if focused_weekly:
             task["as_of_date"] = task["as_of_date"] or date.today().isoformat()
             task["prompt"] += (
                 "\n从基准日往前 7 天内选取 2 至 3 项有来源的代表性进展，说明样本范围。"
@@ -434,11 +445,13 @@ class Pipeline:
             task["recipe"] = recipe.model_dump()
         try:
             await report_stage("research", "正在连接 MCP 并检索证据")
+            if focused_weekly:
+                await report_progress("按临床周报范围检索近 7 天的代表性进展")
             async with self.transport_factory(settings) as transport:
                 mcp = CachedMCP(
                     transport, self.db, settings, principal, snapshot["policy"]["cache_ttl_seconds"]
                 )
-                evidence = await query(model, mcp, task, skill, budget)
+                evidence = await query(model, mcp, task, skill, budget, focused_weekly=focused_weekly)
         except PipelineError:
             raise
         except Exception as exc:

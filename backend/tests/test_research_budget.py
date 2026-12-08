@@ -155,6 +155,15 @@ class ResearchExecutionTests(unittest.IsolatedAsyncioTestCase):
     async def test_weekly_preset_leaves_research_with_evidence_from_old_unbounded_snapshot(self):
         base = Configuration(settings())
         model, mcp = SequenceModel(75), MCP()
+        mcp.tools["scope_slice"] = {"function": {"parameters": {"type": "object"}}}
+        complete = model.complete
+
+        async def check_tools(messages, *, tools=None, **kwargs):
+            if tools:
+                self.assertNotIn("scope_slice", {tool["function"]["name"] for tool in tools})
+            return await complete(messages, tools=tools, **kwargs)
+
+        model.complete = check_tools
         model.json = AsyncMock(return_value={
             "title": "本周临床进展",
             "summary": "近期试验动态。",
@@ -181,6 +190,7 @@ class ResearchExecutionTests(unittest.IsolatedAsyncioTestCase):
                     "source": "platform",
                     "preset_key": "clinical-weekly",
                     "prompt": "跟踪临床进展",
+                    "recipe": {"questions": ["试验阶段是什么？"], "config_revision": 1},
                     "config": base.snapshot("topic_report", "跟踪临床进展", "clinical"),
                 },
                 "platform",
