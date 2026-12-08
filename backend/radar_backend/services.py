@@ -167,6 +167,9 @@ class ContentService:
         since: datetime | None = None,
         document_kind: str = "all",
         brief_only: bool = False,
+        column: str | None = None,
+        label: str | None = None,
+        entity_tag: str | None = None,
     ) -> ArticlePage:
         scope, interests = scope or {}, sorted(set(interests or []))[:20]
         policy = self.config.effective(self.db).policy
@@ -181,6 +184,9 @@ class ContentService:
                 since.isoformat() if since else None,
                 document_kind,
                 brief_only,
+                column,
+                label,
+                entity_tag,
                 policy.feed_days,
                 policy.freshness_weight,
                 policy.interest_weight,
@@ -221,7 +227,19 @@ class ContentService:
             base = base.where(False)
         if self.config.settings.environment == "production":
             base = base.where(Content.is_demo.is_(False))
-        if topic_id:
+        if column is not None:
+            base = base.where(ContentRevision.document_json.contains({"columns": [column]}))
+            if column not in {"regulatory", "industry", "clinical", "research", "frontline"}:
+                base = base.where(False)
+        if label is not None:
+            base = base.where(ContentRevision.document_json.contains({"upstream_labels": [label]}))
+        if entity_tag is not None:
+            base = base.where(
+                ContentRevision.document_json.contains({"entity_tags": [{"tag_id": entity_tag}]})
+            )
+        if entity_tag is not None:
+            base = base.where(visible(Content, owner))
+        elif topic_id:
             base = base.where(Content.topic_id == topic_id, visible(Content, owner))
         else:
             base = base.where(
@@ -231,13 +249,13 @@ class ContentService:
         if scope:
             base = base.where(Content.input_scope.contains(scope))
         days = policy.feed_days
-        if not mine and not topic_id:
+        if not mine and not topic_id and entity_tag is None:
             base = base.where(Content.published_at >= anchor - timedelta(days=days))
         moment = Content.requested_at if topic_id else Content.published_at
         # Fixed anchor makes scores stable while a client paginates. Sort and dedupe happen in PostgreSQL.
         score = (
             func.extract("epoch", moment)
-            if mine or topic_id
+            if mine or topic_id or entity_tag is not None or brief_only
             else (
                 policy.freshness_weight
                 * func.greatest(0, 1 - (anchor.timestamp() - func.extract("epoch", moment)) / (days * 86400))

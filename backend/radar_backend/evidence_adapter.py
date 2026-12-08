@@ -180,4 +180,9 @@ def structured_evidence(tool: str, arguments: dict, payload: dict) -> list[dict]
 
 def writing_material(card: dict) -> dict:
     # The full snapshot stays in PostgreSQL. Avoid sending duplicate raw JSON to the model.
-    return {k: v for k, v in card.items() if k not in {"raw_result", "verification_receipt"}}
+    # Opinions are rendered separately; do not let a fact card's attached opinions become prose facts.
+    return {
+        k: v
+        for k, v in card.items()
+        if k not in {"raw_result", "verification_receipt", "commentary", "commentary_stats"}
+    }

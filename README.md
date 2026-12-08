@@ -1,6 +1,6 @@
 # BioRadar 药研雷达 Android
 
-1.1.0 适配 v1.1 文稿接口，支持 9 类正文块、专题目录、来源说明、更正撤回、站内通知、专题关注、文稿反馈及 Markdown/DOCX 导出。保留个人历史、任务记录、专题编译和手动运行。启动与账号说明见 [backend/README.md](backend/README.md)，适配范围及验证见 [v1.1 适配记录](backend/V1_1_ADAPTATION.md)。后端一期覆盖快讯和专题，其他板块保留离线演示。
+1.2.0 适配最新 v1.1(1) 包中的 v1.2 增补：对象标签与同类流、栏目/药学标签筛选、专家评议、线索提示和本地标签概况。支持 11 类正文块，保留专题目录、来源、更正撤回、通知、关注、反馈和 Markdown/DOCX 导出。启动说明见 [backend/README.md](backend/README.md)，更新与验证见 [v1.2 适配记录](backend/V1_2_ADAPTATION.md)。后端一期覆盖快讯和专题，其他板块保留离线演示。
 
 安卓客户端遵循 v2.0 移动原型。打开应用即可用内置演示数据操作快讯、专题、问雷达、态势和日历。演示模式也支持搜索、三层对象档案、证据抽屉、原图样例、专题保存与置顶，以及本机关注日历节点。
 
@@ -17,7 +17,7 @@ $env:ANDROID_HOME = 'E:\SDKs'
 
 ## 连接交付包中的 Mock
 
-1. 运行「BioRadar-APP接口契约与Mock服务-v1.1」内的 `启动Mock服务.bat`。
+1. 运行「BioRadar-APP接口契约与Mock服务-v1.1(1)/BioRadar-APP接口契约与Mock服务-v1.1」内的 `启动Mock服务.bat`。
 2. 在 USB 调试设备或 Android Studio 模拟器上执行 `adb reverse tcp:8787 tcp:8787`。连接多台设备时用 `adb -s <序列号> reverse tcp:8787 tcp:8787`。
 3. 在 App 首页打开「连接设置」，填入 `http://127.0.0.1:8787`，使用演示账号登录。Mock 可使用任意非空用户名和密码。
 4. 正式联调时填写实现 `/api/v1/mobile/*` 的 HTTPS 网关根地址并重新登录。

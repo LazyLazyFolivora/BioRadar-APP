@@ -8,7 +8,7 @@ BioRadar APP Mock v1.1 自测脚本（零依赖，只用标准库）。
     MOCK_PORT   指定 v1.1 mock 用的端口（不设则 8787，被占用时自动换一个空闲端口）
     OLD_MOCK    v1.0 原件路径（做兼容性核对用，默认桌面上的原件；找不到就跳过这一步）
 
-做的事：
+做的事（v1.2 起另加标签、评议、线索卡、N10、N11 的断言，见“v1.2 增补”各节）：
   1. 在子进程里起 mock_server.py，逐个请求 v1.0 的 14 个接口和 v1.1 的 9 个新接口并断言；
   2. 检查文稿里每个引用的 version_id / media_sha256 都能调通 v1.0 的溯源和媒体接口；
   3. 检查已读、订阅、反馈会真的改状态，以及各种 404；
@@ -154,6 +154,7 @@ def env_ok(name, resp, status=200, expect_status="normal", code0=True):
 
 
 BLOCK_TYPES = {"heading", "paragraph", "bullet_list", "stat_row", "figure", "table", "callout", "coverage_note", "judgment_box"}
+BLOCK_TYPES_V12 = {"expert_commentary", "lead_notice"}
 DOC_KEYS = ["doc_id", "doc_type", "kind", "title", "lead", "cover_media_sha256", "published_at", "updated_at", "revision",
             "topic_ids", "tags", "object_refs", "nature_label", "verify", "confidence_parts", "blocks", "citations",
             "judgment", "corrections", "based_on", "exportable_formats", "my_mark"]
@@ -174,7 +175,8 @@ def check_doc(c, doc, label, is_report):
         SEEN["cp_parts"].setdefault(p["part"], set()).add(doc["doc_id"])
     check(doc["verify"].get("allow_auto_publish") is True and doc["verify"].get("mode"), f"{label}: verify 有 allow_auto_publish 和 mode")
     cids = {ct["id"] for ct in doc["citations"]}
-    check(len(cids) == len(doc["citations"]) and len(cids) > 0, f"{label}: 引用 id 唯一且非空")
+    # v1.2：线索卡可以没有任何官方引用（社媒独有的消息，还没有官方来源）
+    check(len(cids) == len(doc["citations"]) and (len(cids) > 0 or doc.get("card_kind") == "lead"), f"{label}: 引用 id 唯一且非空")
     bids = [b["block_id"] for b in doc["blocks"]]
     check(len(set(bids)) == len(bids) and all(bids), f"{label}: block_id 唯一")
     for ct in doc["citations"]:
@@ -199,7 +201,7 @@ def check_doc(c, doc, label, is_report):
 
     for blk in doc["blocks"]:
         SEEN["block_types"].add(blk["type"])
-        check(blk["type"] in BLOCK_TYPES, f"{label}: 块类型 {blk['type']} 已知")
+        check(blk["type"] in BLOCK_TYPES | BLOCK_TYPES_V12, f"{label}: 块类型 {blk['type']} 已知")
         t = blk["type"]
         if t == "paragraph":
             SEEN["natures"].add(blk["nature"])
@@ -431,7 +433,8 @@ def run_v11_tests(c):
     check(jj and jj["data"]["items"] and all(i["published_at"] > "2026-12-06" for i in jj["data"]["items"]), "feed since 筛选正确")
     jj = env_ok("N1 feed 分页", c.get(M + "feed?page=1&page_size=3"))
     check(jj and len(jj["data"]["items"]) == 3 and jj["data"]["next_page"] == 2, "feed 分页：第 1 页 3 条，next_page=2")
-    jj2 = env_ok("N1 feed 分页第 3 页", c.get(M + "feed?page=3&page_size=3"))
+    last_page = -(-jj["total"] // 3)  # v1.2 起流里多了线索卡，最后一页的页码按 total 算
+    jj2 = env_ok("N1 feed 分页最后一页", c.get(M + f"feed?page={last_page}&page_size=3"))
     check(jj2 and jj2["data"]["next_page"] is None, "feed 最后一页 next_page=null")
     states = {i["judgment_state"] for i in items if i["judgment_state"]}
     check(len(states) >= 3, "feed 里 judgment_state 至少 3 种", str(states))
@@ -606,10 +609,240 @@ def run_v11_tests(c):
     check({"channel_not_covered", "pending_quota_exhausted", "history_closed"} <= set(d.get("enums", {}).get("status", [])), "meta.enums.status 含第十节新值")
     check({"slot_empty", "not_built", "unreplayable", "pending_review"} <= set(d.get("enums", {}).get("status", [])), "meta.enums.status 含新增值")
 
+    section("v1.2 增补：标签、评议、线索卡")
+    ENUM_TAG_KINDS = {"org", "drug", "target", "indication", "modality", "event_type"}
+    COLUMNS = {"regulatory", "industry", "clinical", "research", "frontline"}
+    j = env_ok("v1.2 feed", c.get(M + "feed?page_size=50"))
+    fitems = j["data"]["items"] if j else []
+    check(len(fitems) >= 10, "v1.2 feed 至少 10 条（含 2 条线索卡）", str(len(fitems)))
+    need = ["doc_id", "doc_type", "kind", "title", "lead", "cover_media_sha256", "published_at", "revision", "has_correction",
+            "withdrawn", "nature_label", "verify_status", "tags", "topic_ids", "object_refs", "judgment_state"]
+    v12_need = ["entity_tags", "column_code", "commentary_count", "has_new_commentary", "card_kind"]
+    check(all(all(k in it for k in v12_need) for it in fitems), "v1.2 feed 每项带 5 个可选新字段")
+    check(all(isinstance(it["entity_tags"], list) and isinstance(it["commentary_count"], int)
+              and isinstance(it["has_new_commentary"], bool) for it in fitems), "v1.2 feed 新字段类型对")
+    check(all(it["column_code"] in COLUMNS for it in fitems), "v1.2 feed column_code 都在已知取值里")
+    check(all(it["card_kind"] in ("fact", "judgment", "lead") for it in fitems), "v1.2 feed card_kind 取值已知")
+    tagged = [it for it in fitems if it["entity_tags"]]
+    check(len(tagged) >= 8, "至少 8 条带 entity_tags", str(len(tagged)))
+    kinds_in = {t["kind"] for it in tagged for t in it["entity_tags"]}
+    check(kinds_in == ENUM_TAG_KINDS, "六类标签都出现过", str(kinds_in))
+    check(all(set(t) == {"tag_id", "kind", "label"} and all(isinstance(t[k], str) and t[k] for k in t)
+              for it in tagged for t in it["entity_tags"]), "entity_tags 每项是 {tag_id, kind, label} 三个非空字符串")
+    cnt_by_kind = {k: sum(1 for it in tagged for t in it["entity_tags"] if t["kind"] == k) for k in ENUM_TAG_KINDS}
+    check(min(cnt_by_kind["org"], cnt_by_kind["drug"], cnt_by_kind["target"]) >= max(cnt_by_kind["indication"], cnt_by_kind["modality"]),
+          "企业、药品、靶点标签多于适应症、技术路线", str(cnt_by_kind))
+    check(any(t["tag_id"].startswith("target:") for it in tagged for t in it["entity_tags"])
+          and any(t["tag_id"].startswith("indication:") for it in tagged for t in it["entity_tags"])
+          and any(t["tag_id"].startswith("modality:") for it in tagged for t in it["entity_tags"])
+          and any(t["tag_id"].startswith("event:") for it in tagged for t in it["entity_tags"]), "tag_id 前缀写法：target: indication: modality: event:")
+    check(sum(1 for it in fitems if it["card_kind"] == "lead") == 2, "feed 里有 2 条线索卡")
+    check(all(it["column_code"] == "frontline" for it in fitems if it["card_kind"] == "lead"), "线索卡都在 frontline 栏")
+    check(any(it["card_kind"] == "judgment" for it in fitems) and any(it["card_kind"] == "fact" for it in fitems), "feed 里有 fact 和 judgment 卡")
+    check(any(it["commentary_count"] >= 3 for it in fitems), "有带 3 条评议的卡")
+    check(any(it["has_new_commentary"] for it in fitems), "有 has_new_commentary=true 的卡")
+    check(all(isinstance(it.get("new_commentary_count", 0), int) and it.get("new_commentary_count", 0) >= 0 for it in fitems), "new_commentary_count 是非负整数（可不出现）")
+    check(all((it.get("new_commentary_count", 0) > 0) == it["has_new_commentary"] for it in fitems), "new_commentary_count>0 当且仅当 has_new_commentary=true")
+    check(all(it.get("new_commentary_count", 0) <= it["commentary_count"] for it in fitems), "new_commentary_count 不超过 commentary_count")
+    check([it for it in fitems if it["doc_id"] == "art_20261206_001"][0].get("new_commentary_count") == 2, "art_20261206_001 的 new_commentary_count 是 2")
+    # 旧字段仍在、没被动过
+    check(all(all(k in it for k in need) for it in fitems), "v1.2 feed 仍带 v1.1 的全部字段")
+
+    # feed 新参数
+    jj = env_ok("v1.2 feed column=frontline", c.get(M + "feed?column=frontline"))
+    check(jj and len(jj["data"]["items"]) == 2 and all(i["column_code"] == "frontline" for i in jj["data"]["items"]), "feed column 筛选正确")
+    jj = env_ok("v1.2 feed column=clinical", c.get(M + "feed?column=clinical"))
+    check(jj and jj["data"]["items"] and all(i["column_code"] == "clinical" for i in jj["data"]["items"]), "feed column=clinical 筛选正确")
+    jj = env_ok("v1.2 feed column 未知值", c.get(M + "feed?column=no_such_column"))
+    check(jj and jj["data"]["items"] == [] and jj["total"] == 0, "feed column 未知值：空列表，不报错")
+    jj = env_ok("v1.2 feed label=药学与质量", c.get(M + "feed?label=" + urllib.parse.quote("药学与质量")))
+    check(jj and jj["data"]["items"] and all("药学与质量" in i["tags"] for i in jj["data"]["items"]), "feed label 筛选正确（药学页签）")
+    check(jj and len(jj["data"]["items"]) < len(fitems), "feed label 确实筛掉了一部分")
+    jj = env_ok("v1.2 feed column+label", c.get(M + "feed?column=frontline&label=" + urllib.parse.quote("药学与质量")))
+    check(jj and all(i["column_code"] == "frontline" and "药学与质量" in i["tags"] for i in jj["data"]["items"]), "feed column 与 label 可叠加")
+    jj = env_ok("v1.2 feed label 无匹配", c.get(M + "feed?label=" + urllib.parse.quote("不存在的标签")))
+    check(jj and jj["data"]["items"] == [] and jj["total"] == 0, "feed label 无匹配：空列表")
+    # 原有 kind 筛选与新参数共存
+    jj = env_ok("v1.2 feed kind+column", c.get(M + "feed?kind=news&column=clinical"))
+    check(jj and all(i["kind"] == "news" and i["column_code"] == "clinical" for i in jj["data"]["items"]), "feed 旧参数 kind 与新参数 column 可叠加")
+
+    # 文章详情：评议块、线索块、新对象字段
+    lead_ids = [it["doc_id"] for it in fitems if it["card_kind"] == "lead"]
+    all_comm = []
+    stances_by_doc = {}
+    img_unread_docs, folded_docs, unlinked_docs = [], [], []
+    for it in fitems:
+        st, h, b, aj = c.get(M + "articles/" + it["doc_id"])
+        d = aj["data"] if aj else {}
+        for k in ("entity_tags", "unlinked_mentions", "commentary_stats"):
+            check(k in d, f"v1.2 文章 {it['doc_id']} 带 {k}")
+        check(d.get("entity_tags") == it["entity_tags"], f"v1.2 文章 {it['doc_id']}：详情与列表的 entity_tags 一致")
+        check(isinstance(d.get("unlinked_mentions"), list) and all(isinstance(x, str) for x in d["unlinked_mentions"]), f"v1.2 文章 {it['doc_id']}: unlinked_mentions 是字符串数组")
+        cs = d.get("commentary_stats", {})
+        check(set(cs) == {"primary_source_count", "commentator_count", "folded_mention_count"} and all(isinstance(v, int) and v >= 0 for v in cs.values()),
+              f"v1.2 文章 {it['doc_id']}: commentary_stats 三个非负整数")
+        comm_blocks = [bl for bl in d.get("blocks", []) if bl["type"] == "expert_commentary"]
+        check(len(comm_blocks) == it["commentary_count"], f"v1.2 文章 {it['doc_id']}: 评议块数 == 列表的 commentary_count")
+        check(cs.get("commentator_count", 0) >= len({bl["author_handle"] for bl in comm_blocks}) - 0 if comm_blocks else True,
+              f"v1.2 文章 {it['doc_id']}: commentator_count 不小于评议块的作者数")
+        if d.get("unlinked_mentions"):
+            unlinked_docs.append(it["doc_id"])
+        if cs.get("folded_mention_count", 0) > 0:
+            folded_docs.append(it["doc_id"])
+        stances_by_doc[it["doc_id"]] = {bl["stance"] for bl in comm_blocks}
+        for bl in comm_blocks:
+            all_comm.append(bl)
+            ck = ["commentary_id", "author_name", "author_handle", "platform", "account_tier", "posted_at", "source_url",
+                  "quote_original", "points_zh", "stance", "has_image_unread", "verify_status"]
+            check(all(k in bl for k in ck), f"v1.2 评议 {bl.get('commentary_id')}: 字段齐全", str([k for k in ck if k not in bl]))
+            check(bl["verify_status"] == "opinion_extracted_unverified", f"v1.2 评议 {bl['commentary_id']}: verify_status 固定")
+            check(isinstance(bl["points_zh"], list) and 2 <= len(bl["points_zh"]) <= 4 and all(isinstance(x, str) for x in bl["points_zh"]),
+                  f"v1.2 评议 {bl['commentary_id']}: points_zh 2 到 4 条字符串")
+            check(bl["platform"] in ("x", "bluesky") and bl["account_tier"] in ("official_fast", "media", "expert")
+                  and bl["stance"] in ("support", "question", "supplement"), f"v1.2 评议 {bl['commentary_id']}: 枚举取值已知")
+            check(isinstance(bl["has_image_unread"], bool), f"v1.2 评议 {bl['commentary_id']}: has_image_unread 是布尔")
+            check(bl["source_url"].startswith("https://example.org/") and bl["author_handle"].startswith("@example_"),
+                  f"v1.2 评议 {bl['commentary_id']}: 作者和链接是明显的虚构占位")
+            if bl["has_image_unread"]:
+                img_unread_docs.append(it["doc_id"])
+    check(len(unlinked_docs) >= 2, "至少 2 条带非空 unlinked_mentions", str(unlinked_docs))
+    check(len({d for d in stances_by_doc if len(stances_by_doc[d]) >= 3}) >= 1
+          and any(stances_by_doc[d] == {"support", "question", "supplement"} for d in stances_by_doc), "有一篇带 3 种不同立场的评议")
+    check(len([d for d in stances_by_doc if stances_by_doc[d]]) >= 3, "至少 3 篇带评议", str(stances_by_doc))
+    check(len(img_unread_docs) >= 1, "有 has_image_unread=true 的评议")
+    check(len(folded_docs) >= 1, "有 folded_mention_count>0 的卡")
+    check(len({bl["commentary_id"] for bl in all_comm}) == len(all_comm), "评议 commentary_id 全局唯一")
+    block_ids_ok = True
+    for it in fitems:
+        d = c.get(M + "articles/" + it["doc_id"])[3]["data"]
+        ids = [bl["block_id"] for bl in d["blocks"]]
+        block_ids_ok = block_ids_ok and len(set(ids)) == len(ids)
+    check(block_ids_ok, "加了评议块和线索块之后 block_id 仍然唯一")
+
+    # 线索卡
+    check(len(lead_ids) == 2, "两条线索卡")
+    promoted = 0
+    for lid in lead_ids:
+        d = c.get(M + "articles/" + lid)[3]["data"]
+        lb = [bl for bl in d["blocks"] if bl["type"] == "lead_notice"]
+        check(len(lb) == 1, f"线索卡 {lid}: 有且只有 1 个 lead_notice 块")
+        lead = lb[0] if lb else {}
+        lk = ["claim_zh", "claimed_by", "unverified_note", "alternatives", "confirm_if", "refute_if", "promoted_to_card_id", "lead_days"]
+        check(all(k in lead for k in lk), f"线索卡 {lid}: lead 字段齐全", str([k for k in lk if k not in lead]))
+        check(isinstance(lead.get("alternatives"), list) and lead["alternatives"], f"线索卡 {lid}: alternatives 非空数组")
+        check("未经官方证实" in lead.get("unverified_note", ""), f"线索卡 {lid}: unverified_note 含“未经官方证实”")
+        check(d["card_kind"] == "lead" and d["column_code"] == "frontline", f"线索卡 {lid}: card_kind=lead，column_code=frontline")
+        check("lead" in d and isinstance(d["lead"], str), f"线索卡 {lid}: 顶层 lead 仍是 v1.1 的导语字符串，没被覆盖")
+        check(any(bl["type"] == "expert_commentary" for bl in d["blocks"]), f"线索卡 {lid}: 带发帖人的评议块")
+        if lead.get("promoted_to_card_id"):
+            promoted += 1
+            check(isinstance(lead.get("lead_days"), int) and lead["lead_days"] > 0, f"线索卡 {lid}: 已并入时 lead_days 是正整数")
+            check(any(ct["card_id"] == lead["promoted_to_card_id"] for ct in d["citations"]), f"线索卡 {lid}: promoted_to_card_id 能在引用里对上")
+        else:
+            check(lead.get("promoted_to_card_id") is None and lead.get("lead_days") is None, f"线索卡 {lid}: 未并入时两项为 null")
+    check(promoted == 1, "两条线索卡里有且只有一条已并入事实卡")
+
+    # N10 标签同类流
+    section("N10 标签同类流")
+    all_tags = {}
+    for it in fitems:
+        for t in it["entity_tags"]:
+            all_tags.setdefault(t["tag_id"], t)
+    check(len(all_tags) >= 15, "Mock 里至少有 15 个不同标签", str(len(all_tags)))
+    for tid, t in all_tags.items():
+        enc = urllib.parse.quote(tid, safe="")
+        expect = [it["doc_id"] for it in fitems if any(x["tag_id"] == tid for x in it["entity_tags"])]
+        jj = env_ok(f"N10 {tid}", c.get(M + f"tags/{enc}/feed?page_size=50"))
+        if not jj:
+            continue
+        d = jj["data"]
+        got = [i["doc_id"] for i in d["items"]]
+        check(d["tag"] == t, f"N10 {tid}: data.tag 等于标签本身")
+        check(d["total"] == len(expect) == jj["total"], f"N10 {tid}: total 对（data.total 与信封 total 相同）", f"{d['total']} vs {len(expect)}")
+        check(sorted(got) == sorted(expect), f"N10 {tid}: 过滤结果正确")
+        check(all(any(x["tag_id"] == tid for x in i["entity_tags"]) for i in d["items"]), f"N10 {tid}: 每条都带这个标签")
+        check(all(k in d for k in ("items", "next_page", "unread_notices")), f"N10 {tid}: 结构与 feed 相同")
+        check(all(all(k in i for k in need + v12_need) for i in d["items"]), f"N10 {tid}: 每项字段与 feed 相同")
+        check([i["published_at"] for i in d["items"]] == sorted((i["published_at"] for i in d["items"]), reverse=True), f"N10 {tid}: 按发布时间倒序")
+    # URL 编码：编码和不编码的冒号都能用，结果相同
+    a1 = c.get(M + "tags/target%3ACD274/feed")[3]
+    a2 = c.get(M + "tags/target:CD274/feed")[3]
+    check(a1 and a2 and a1["data"] == a2["data"] and a1["data"]["total"] >= 1, "N10 冒号编码成 %3A 与不编码，结果一样")
+    a3 = c.get(M + "tags/org%3Ahkex%3A01801/feed")[3]
+    check(a3 and a3["data"]["tag"]["tag_id"] == "org:hkex:01801" and a3["data"]["total"] >= 1, "N10 多个冒号的 tag_id（org%3Ahkex%3A01801）能用")
+    a4 = c.get(M + "tags/indication%3AMONDO_0005148/feed")[3]
+    check(a4 and a4["data"]["tag"]["kind"] == "indication" and a4["data"]["total"] >= 1, "N10 适应症标签（indication%3AMONDO_0005148）能用")
+    # 分页和 column
+    big = max(all_tags, key=lambda x: sum(1 for it in fitems if any(y["tag_id"] == x for y in it["entity_tags"])))
+    bigenc = urllib.parse.quote(big, safe="")
+    p1 = c.get(M + f"tags/{bigenc}/feed?page=1&page_size=1")[3]
+    check(p1 and len(p1["data"]["items"]) == 1 and p1["data"]["next_page"] == 2 and p1["data"]["total"] >= 2, f"N10 分页：{big} 第 1 页 1 条，next_page=2")
+    pl = c.get(M + f"tags/{bigenc}/feed?page={p1['data']['total']}&page_size=1")[3] if p1 else None
+    check(pl and len(pl["data"]["items"]) == 1 and pl["data"]["next_page"] is None, "N10 分页：最后一页 next_page=null")
+    cc = c.get(M + "tags/target%3ABTK/feed?column=clinical")[3]
+    check(cc and cc["data"]["total"] >= 1 and all(i["column_code"] == "clinical" for i in cc["data"]["items"]), "N10 column 筛选")
+    cc = c.get(M + "tags/target%3ABTK/feed?column=frontline")[3]
+    check(cc and cc["data"]["total"] == 0 and cc["data"]["items"] == [], "N10 column 筛到空：total=0，不报错")
+    # 未知标签
+    st, h, b, jj = c.get(M + "tags/target%3ANO_SUCH_GENE/feed")
+    check(st == 200 and jj["code"] == 0 and jj["data"]["items"] == [] and jj["data"]["total"] == 0 and jj["total"] == 0, "N10 未知 tag_id：200、空列表、total=0")
+    check(jj["data"]["tag"]["tag_id"] == "target:NO_SUCH_GENE", "N10 未知 tag_id：tag.tag_id 原样带回")
+    st, h, b, jj = c.get(M + "tags/whatever/feed")
+    check(st == 200 and jj["data"]["total"] == 0, "N10 没有冒号的未知 tag_id 也不报错")
+    # 线索卡也能被标签找到
+    ln = c.get(M + "tags/event%3Anda_accepted/feed")[3]
+    check(ln and [i["card_kind"] for i in ln["data"]["items"]] == ["lead"], "N10 事件类型标签 event:nda_accepted 找到线索卡")
+
+    # N11 标签概况
+    section("N11 标签概况")
+    for tid in ("org:hkex:01801", "org:js:hengrui", "drug:L1:adebrelimab", "drug:L1:nimodipine", "target:CD274", "target:BTK", "target:GLP1R"):
+        enc = urllib.parse.quote(tid, safe="")
+        jj = env_ok(f"N11 {tid}", c.get(M + f"tags/{enc}/summary"))
+        if not jj:
+            continue
+        d = jj["data"]
+        check(d["tag"]["tag_id"] == tid and d["source"] == "deterministic", f"N11 {tid}: tag 对，source=deterministic")
+        check(isinstance(d["computed_at"], str) and d["computed_at"], f"N11 {tid}: computed_at 有值")
+        check(isinstance(d["blocks"], list) and d["blocks"], f"N11 {tid}: blocks 非空")
+        bt = {bl["type"] for bl in d["blocks"]}
+        check({"stat_row", "paragraph", "bullet_list"} <= bt, f"N11 {tid}: 用了数字行、段落、列表三种文稿块", str(bt))
+        check(all(bl["type"] in BLOCK_TYPES for bl in d["blocks"]), f"N11 {tid}: 只用 v1.1 已有的块类型")
+        check(len({bl["block_id"] for bl in d["blocks"]}) == len(d["blocks"]), f"N11 {tid}: block_id 唯一")
+        cbc = d["counts_by_column"]
+        check(isinstance(cbc, dict) and set(cbc) <= COLUMNS and all(isinstance(v, int) and v >= 0 for v in cbc.values()), f"N11 {tid}: counts_by_column 结构对")
+        feed_total = c.get(M + f"tags/{enc}/feed")[3]["data"]["total"]
+        check(sum(cbc.values()) == feed_total, f"N11 {tid}: 各栏条数之和 == N10 的 total", f"{sum(cbc.values())} vs {feed_total}")
+        stat = [bl for bl in d["blocks"] if bl["type"] == "stat_row"][0]
+        check(stat["items"][0]["value"] == str(feed_total), f"N11 {tid}: 数字行里的条数与 N10 的 total 一致")
+    for tid in ("indication:MONDO_0005148", "modality:adc", "modality:bispecific", "event:trial_terminated", "event:nda_accepted"):
+        enc = urllib.parse.quote(tid, safe="")
+        jj = env_ok(f"N11 {tid}", c.get(M + f"tags/{enc}/summary"), expect_status="summary_unavailable")
+        if not jj:
+            continue
+        d = jj["data"]
+        check(d["blocks"] == [] and d["source"] == "deterministic" and jj["coverage_statement"], f"N11 {tid}: summary_unavailable，blocks 为空，带 coverage_statement")
+        check(d["tag"]["tag_id"] == tid, f"N11 {tid}: tag 对")
+    jj = env_ok("N11 未知标签", c.get(M + "tags/target%3ANO_SUCH_GENE/summary"), expect_status="summary_unavailable")
+    check(jj and jj["data"]["blocks"] == [], "N11 未知 tag_id：summary_unavailable、blocks 为空，不报错")
+    # 概况不是现算：两次调用 computed_at 相同
+    s1 = c.get(M + "tags/target%3ACD274/summary")[3]["data"]["computed_at"]
+    s2 = c.get(M + "tags/target%3ACD274/summary")[3]["data"]["computed_at"]
+    check(s1 == s2, "N11 computed_at 是预算好的时间，不随请求变化")
+
+    # meta 增补
+    jm = c.get(M + "meta")[3]["data"]
+    check("summary_unavailable" in jm["enums"]["status"], "meta.enums.status 含 summary_unavailable")
+    check(set(jm["enums"].get("tag_kind", [])) == ENUM_TAG_KINDS and set(jm["enums"].get("column_code", [])) == COLUMNS, "meta.enums 含 tag_kind 和 column_code")
+    check("v1.2" in jm.get("addenda", []), "meta.addenda 含 v1.2")
+    check(c.get(M + "meta")[3]["contract_version"] == "v1.1", "信封 contract_version 仍是 v1.1（v1.1 的前端不会被它吓到）")
+    st, h, b = c.raw("GET", "/")
+    check("tags/target%3ABTK/feed" in b.decode("utf-8") and "v1.2" in b.decode("utf-8"), "首页说明页列出了 v1.2 的链接")
+
     section("覆盖面汇总检查")
     check(len(SEEN["cp_parts"].get("coverage_and_freshness", ())) >= 2, "至少两篇文稿有 coverage_and_freshness 段")
     check("unreplayed" in SEEN["cp_states"], "把握分段出现过 unreplayed")
-    check(SEEN["block_types"] == BLOCK_TYPES, "九种块类型都在文稿里出现过", str(BLOCK_TYPES - SEEN["block_types"]))
+    check(SEEN["block_types"] - BLOCK_TYPES_V12 == BLOCK_TYPES, "九种块类型都在文稿里出现过", str(BLOCK_TYPES - SEEN["block_types"]))
+    check(BLOCK_TYPES_V12 <= SEEN["block_types"], "v1.2 的两种新块类型也出现过", str(BLOCK_TYPES_V12 - SEEN["block_types"]))
     check({"fact", "clue", "judgment"} <= SEEN["natures"], "paragraph.nature 三种取值都出现过", str(SEEN["natures"]))
     check("stated_plan" in SEEN["support_levels"] and SEEN["stated_plan_note"], "有 stated_plan 引用且带 support_note")
     check({"missing", "partial"} <= SEEN["cp_states"], "把握分段里出现过 missing 和 partial", str(SEEN["cp_states"]))

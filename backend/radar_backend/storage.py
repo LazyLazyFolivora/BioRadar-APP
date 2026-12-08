@@ -100,6 +100,7 @@ class ContentRevision(Base):
     coverage_json: Mapped[dict] = mapped_column(JSONB, default=dict)
     document_json: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (Index("ix_content_revision_document", "document_json", postgresql_using="gin"),)
 
 
 class ContentCitation(Base):

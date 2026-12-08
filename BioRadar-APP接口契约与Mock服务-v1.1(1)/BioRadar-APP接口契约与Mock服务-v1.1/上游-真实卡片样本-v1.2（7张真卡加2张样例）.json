@@ -1,0 +1,1764 @@
+{
+  "generated_at": "2026-12-07",
+  "card_schema_ref": "upstream_card_schema_v1.2.json",
+  "v12_contract_ref": "/data/docs/设计/APP对接/v1.1/BioRadar-APP接口契约-v1.2增补（标签与社媒评议）.md",
+  "entity_tag_kinds_covered_in_real_cards": [
+    "drug",
+    "event_type",
+    "indication",
+    "modality",
+    "org",
+    "target"
+  ],
+  "note": "cards 为真实 news_home v2 卡片（全部通过 upstream_card_schema_v1.2.json 校验，完整覆盖 6 类 entity_tags、unlinked_mentions 与真线 BioCheck / 退回模板双态）；schema_extension_examples 为带 is_preview=true 标注的 v1.2 commentary/commentary_stats 与 lead_card(column_code=frontline) 契约联调样例，便于学生包校验。",
+  "cards": [
+    {
+      "seq": 362,
+      "tags": [],
+      "as_of": "2026-12-07",
+      "verify": {
+        "mode": "biocheck_live",
+        "reason": "BioCheck 线上逐句核查(supported)与硬事实校验双通过",
+        "receipt": {
+          "quote": "承办日期：2026-12-04",
+          "engine": "biocheck_v4_card",
+          "retried": false,
+          "verdict": "supported",
+          "checked_at": "2026-12-07T10:58:26.499867Z",
+          "claim_count": 1,
+          "hard_fact_passed": true
+        },
+        "label_zh": "已通过 BioCheck 逐句证据核查",
+        "biocheck_status": "supported",
+        "allow_auto_publish": true
+      },
+      "card_id": "crd_c9e1d13a2ce14046",
+      "metrics": {
+        "raw": {
+          "topic_id": "news_home",
+          "column_code": "regulatory",
+          "published_at": "2026-12-04",
+          "source_count": 1
+        },
+        "items": [
+          {
+            "key": "published_at",
+            "unit": "date",
+            "label": "发布日期",
+            "value": "2026-12-04",
+            "new_value": "2026-12-04",
+            "old_value": null
+          },
+          {
+            "key": "source_count",
+            "unit": "条",
+            "label": "多源印证数",
+            "value": 1,
+            "new_value": 1,
+            "old_value": null
+          }
+        ]
+      },
+      "priority": "medium",
+      "revision": 1,
+      "topic_id": "news_home",
+      "card_type": "fact_card",
+      "citations": [
+        {
+          "proposer": "topic_news_home",
+          "record_id": "e2d8cb68-cae8-5352-b5e7-2fb811c4cf7c",
+          "source_id": "cde_xxgk",
+          "source_url": "https://www.cde.org.cn/main/xxgk/listpage/9f9c74c73e0f8f56a8bfbc646055026d",
+          "version_id": "0430641dd674467c15b5471410173ae841d24402c65427bab535e023e82ee74c",
+          "observed_at": "2026-12-04T00:00:00Z",
+          "source_tier": "official_registry",
+          "media_sha256": [],
+          "support_note": "CDE 药品审评受理公示（2026-12-04）：受理品种信息：HSK57194片（CXHL2601519）",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "topic:news_home:cc8a449b9e5409de327456eb",
+      "event_time": "2026-12-04T00:00:00Z",
+      "is_preview": false,
+      "summary_zh": "2026年12月4日，CDE药品审评受理公示显示，海思科医药集团股份有限公司的化药HSK57194片（受理号CXHL2601519）获受理。",
+      "alert_level": "worth_watching_hint",
+      "column_code": "regulatory",
+      "corrections": [],
+      "detected_at": "2026-12-07T09:00:00Z",
+      "detector_id": "topic_news_home",
+      "entity_tags": [
+        {
+          "kind": "drug",
+          "label": "HSK57194",
+          "tag_id": "drug:dev_code:HSK57194"
+        },
+        {
+          "kind": "event_type",
+          "label": "1类新药临床受理/批准",
+          "tag_id": "event:reg_class1_ind"
+        }
+      ],
+      "subject_ids": [
+        "application:cde_accept:CXHL2601519",
+        "drug:dev_code:HSK57194"
+      ],
+      "rule_version": "news_home.v1",
+      "schema_stage": "v1-ga",
+      "topic_fields": {
+        "company": "海思科医药集团股份有限公司",
+        "journal": null,
+        "drug_name": null,
+        "source_id": "cde_xxgk",
+        "event_kind": "published",
+        "column_code": "regulatory",
+        "original_url": "https://www.cde.org.cn/main/xxgk/listpage/9f9c74c73e0f8f56a8bfbc646055026d",
+        "published_at": "2026-12-04",
+        "source_count": 1,
+        "linked_objects": [
+          {
+            "name": "HSK57194片",
+            "entity_type": "application",
+            "canonical_id": "application:cde_accept:CXHL2601519",
+            "match_method": "exact_accept_no"
+          },
+          {
+            "name": "HSK57194",
+            "entity_type": "drug",
+            "canonical_id": "drug:dev_code:HSK57194",
+            "match_method": "exact_dev_code"
+          }
+        ],
+        "attachment_count": 0,
+        "merged_source_count": 1
+      },
+      "result_nature": "fact",
+      "subject_names": [
+        "HSK57194片",
+        "HSK57194"
+      ],
+      "algorithm_kind": "TOPIC",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [],
+        "sponsor": {
+          "name": "海思科医药集团股份有限公司",
+          "object_id": "unresolved"
+        },
+        "conditions": [],
+        "brief_title": "受理品种信息：HSK57194片（CXHL2601519）",
+        "subject_kind": "application",
+        "interventions": [
+          {
+            "name": "HSK57194",
+            "object_id": "drug:dev_code:HSK57194"
+          }
+        ],
+        "related_targets_or_drugs": [
+          {
+            "name": "HSK57194",
+            "object_id": "drug:dev_code:HSK57194"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "专题规则确定性筛选与发布日门控可重放",
+          "status": "present",
+          "missing_reason": null
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "已通过 BioCheck 线上逐句证据核查与硬事实校验（source_tier=official_registry）",
+          "status": "present",
+          "missing_reason": null
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "已精确认准 2 个 Atlas 对象",
+          "status": "present",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "按真实发布日 published_at=2026-12-04 门控排序",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "单源原始发布记录",
+          "status": "present",
+          "missing_reason": null
+        }
+      },
+      "guardrail_notice": "严禁篡改原件数字或将未认准对象强行挂接为其他实体；科研文献卡不对外输出摘要正文，原文请点击 citations 链接核验。",
+      "methodology_note": "归入专题 news_home / 监管，发布日 2026-12-04。",
+      "headline_template": "受理品种信息：HSK57194片（CXHL2601519）",
+      "unlinked_mentions": [
+        "海思科医药集团股份有限公司"
+      ]
+    },
+    {
+      "seq": 393,
+      "tags": [],
+      "as_of": "2026-12-07",
+      "verify": {
+        "mode": "biocheck_live",
+        "reason": "BioCheck 线上逐句核查(supported)与硬事实校验双通过",
+        "receipt": {
+          "quote": "2026年5月19日,Altesa BioSciences公布了其一项随机、安慰剂对照的2期鼻病毒。",
+          "engine": "biocheck_v4_card",
+          "retried": false,
+          "verdict": "supported",
+          "checked_at": "2026-12-07T10:57:36.458295Z",
+          "claim_count": 1,
+          "hard_fact_passed": true
+        },
+        "label_zh": "已通过 BioCheck 逐句证据核查",
+        "biocheck_status": "supported",
+        "allow_auto_publish": true
+      },
+      "card_id": "crd_6e672701daa8402e",
+      "metrics": {
+        "raw": {
+          "topic_id": "news_home",
+          "column_code": "industry",
+          "published_at": "2026-12-05",
+          "source_count": 1
+        },
+        "items": [
+          {
+            "key": "published_at",
+            "unit": "date",
+            "label": "发布日期",
+            "value": "2026-12-05",
+            "new_value": "2026-12-05",
+            "old_value": null
+          },
+          {
+            "key": "source_count",
+            "unit": "条",
+            "label": "多源印证数",
+            "value": 1,
+            "new_value": 1,
+            "old_value": null
+          }
+        ]
+      },
+      "priority": "medium",
+      "revision": 1,
+      "topic_id": "news_home",
+      "card_type": "fact_card",
+      "citations": [
+        {
+          "proposer": "topic_news_home",
+          "record_id": "47424b34-5300-5ee9-96c9-953a3ca4801c",
+          "source_id": "bydrug_news",
+          "source_url": "https://bydrug.pharmcube.com/news/detail/6b904677211725cc96b3a83499ec904b",
+          "version_id": "e6303a95016b7ed039bc58271ccc9b9bcdf573b3408a4812bbdf47e1e13b6ae2",
+          "observed_at": "2026-12-05T00:00:00Z",
+          "source_tier": "industry_news",
+          "media_sha256": [],
+          "support_note": "药智新闻（2026-12-05）：Vapendavir",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "topic:news_home:fe39ba46c3cad2324686b1dc",
+      "event_time": "2026-12-05T00:00:00Z",
+      "is_preview": false,
+      "summary_zh": "2026年5月19日，Altesa BioSciences公布Vapendavir随机、安慰剂对照2期鼻病毒试验结果，称该药对包括RV-C在内的三种鼻病毒等具显著临床活性。",
+      "alert_level": "worth_watching_hint",
+      "column_code": "industry",
+      "corrections": [],
+      "detected_at": "2026-12-07T09:00:00Z",
+      "detector_id": "topic_news_home",
+      "entity_tags": [
+        {
+          "kind": "drug",
+          "label": "Vapendavir",
+          "tag_id": "drug:name:vapendavir"
+        },
+        {
+          "kind": "event_type",
+          "label": "获批/三期/上市申请",
+          "tag_id": "event:ind_approval_phase3_nda"
+        }
+      ],
+      "subject_ids": [
+        "drug:name:vapendavir"
+      ],
+      "rule_version": "news_home.v1",
+      "schema_stage": "v1-ga",
+      "topic_fields": {
+        "company": null,
+        "journal": null,
+        "drug_name": null,
+        "source_id": "bydrug_news",
+        "event_kind": "published",
+        "column_code": "industry",
+        "original_url": "https://bydrug.pharmcube.com/news/detail/6b904677211725cc96b3a83499ec904b",
+        "published_at": "2026-12-05",
+        "source_count": 1,
+        "linked_objects": [
+          {
+            "name": "Vapendavir",
+            "entity_type": "drug",
+            "canonical_id": "drug:name:vapendavir",
+            "match_method": "exact_atlas_drug_name"
+          }
+        ],
+        "attachment_count": 0,
+        "merged_source_count": 1
+      },
+      "result_nature": "fact",
+      "subject_names": [
+        "Vapendavir"
+      ],
+      "algorithm_kind": "TOPIC",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [],
+        "sponsor": null,
+        "conditions": [],
+        "brief_title": "Vapendavir",
+        "subject_kind": "drug",
+        "interventions": [
+          {
+            "name": "Vapendavir",
+            "object_id": "drug:name:vapendavir"
+          }
+        ],
+        "related_targets_or_drugs": [
+          {
+            "name": "Vapendavir",
+            "object_id": "drug:name:vapendavir"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "专题规则确定性筛选与发布日门控可重放",
+          "status": "present",
+          "missing_reason": null
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "已通过 BioCheck 线上逐句证据核查与硬事实校验（source_tier=industry_news）",
+          "status": "present",
+          "missing_reason": null
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "已精确认准 1 个 Atlas 对象",
+          "status": "present",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "按真实发布日 published_at=2026-12-05 门控排序",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "单源原始发布记录",
+          "status": "present",
+          "missing_reason": null
+        }
+      },
+      "guardrail_notice": "严禁篡改原件数字或将未认准对象强行挂接为其他实体；科研文献卡不对外输出摘要正文，原文请点击 citations 链接核验。",
+      "methodology_note": "归入专题 news_home / 产业，发布日 2026-12-05。",
+      "headline_template": "Vapendavir",
+      "unlinked_mentions": []
+    },
+    {
+      "seq": 422,
+      "tags": [],
+      "as_of": "2026-12-07",
+      "verify": {
+        "mode": "biocheck_live",
+        "reason": "BioCheck 线上逐句核查(supported)与硬事实校验双通过",
+        "receipt": {
+          "quote": "试验编号：NCT04562870",
+          "engine": "biocheck_v4_card",
+          "retried": true,
+          "verdict": "supported",
+          "checked_at": "2026-12-07T10:57:36.460630Z",
+          "claim_count": 1,
+          "hard_fact_passed": true
+        },
+        "label_zh": "已通过 BioCheck 逐句证据核查",
+        "biocheck_status": "supported",
+        "allow_auto_publish": true
+      },
+      "card_id": "crd_020817f09971436a",
+      "metrics": {
+        "raw": {
+          "topic_id": "news_home",
+          "column_code": "clinical",
+          "published_at": "2026-12-04",
+          "source_count": 1
+        },
+        "items": [
+          {
+            "key": "published_at",
+            "unit": "date",
+            "label": "发布日期",
+            "value": "2026-12-04",
+            "new_value": "2026-12-04",
+            "old_value": null
+          },
+          {
+            "key": "source_count",
+            "unit": "条",
+            "label": "多源印证数",
+            "value": 1,
+            "new_value": 1,
+            "old_value": null
+          }
+        ]
+      },
+      "priority": "medium",
+      "revision": 1,
+      "topic_id": "news_home",
+      "card_type": "fact_card",
+      "citations": [
+        {
+          "proposer": "topic_news_home",
+          "record_id": "NCT04562870",
+          "source_id": "clinicaltrials",
+          "source_url": "https://clinicaltrials.gov/study/NCT04562870",
+          "version_id": "b4f9792a203b9e928af6ad1f291d4777a65b6517ce0c158f280918f943569004",
+          "observed_at": "2026-12-04T00:00:00Z",
+          "source_tier": "official_registry",
+          "media_sha256": [],
+          "support_note": "ClinicalTrials.gov（2026-12-04）：A Study to Evaluate Single Agent Selinexor Versus Physician's Choice in Participants With Previously Treated Myelofibrosis",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "topic:news_home:04a7e5c194b17e717df8022f",
+      "event_time": "2026-12-04T00:00:00Z",
+      "is_preview": false,
+      "summary_zh": "NCT04562870的II期试验评估Selinexor与医生选择方案用于经治骨髓纤维化，记录状态为终止，实际入组24例。",
+      "alert_level": "worth_watching_hint",
+      "column_code": "clinical",
+      "corrections": [],
+      "detected_at": "2026-12-07T09:00:00Z",
+      "detector_id": "topic_news_home",
+      "entity_tags": [
+        {
+          "kind": "org",
+          "label": "Karyopharm Therapeutics Inc",
+          "tag_id": "org:registry_name:karyopharm therapeutics"
+        },
+        {
+          "kind": "drug",
+          "label": "Selinexor",
+          "tag_id": "drug:name:selinexor"
+        },
+        {
+          "kind": "target",
+          "label": "XPO1",
+          "tag_id": "target:XPO1"
+        },
+        {
+          "kind": "indication",
+          "label": "Myelofibrosis",
+          "tag_id": "indication:MONDO_0044903"
+        },
+        {
+          "kind": "event_type",
+          "label": "临床状态变更",
+          "tag_id": "event:clin_status_change"
+        }
+      ],
+      "subject_ids": [
+        "trial:nct:NCT04562870",
+        "org:registry_name:karyopharm therapeutics",
+        "drug:name:selinexor",
+        "target:XPO1"
+      ],
+      "rule_version": "news_home.v1",
+      "schema_stage": "v1-ga",
+      "topic_fields": {
+        "company": "Karyopharm Therapeutics Inc",
+        "journal": null,
+        "drug_name": "Selinexor",
+        "source_id": "clinicaltrials",
+        "event_kind": "ct_status_change_terminated",
+        "column_code": "clinical",
+        "original_url": "https://clinicaltrials.gov/study/NCT04562870",
+        "published_at": "2026-12-04",
+        "source_count": 1,
+        "linked_objects": [
+          {
+            "name": "A Phase 2, Randomized, Open-Label, Multicenter Study to Evaluate Safety and Efficacy of Single Agent Selinexor Versus Treatment of Physician's Choice in Patients With Previously Treated Myelofibrosis",
+            "entity_type": "trial",
+            "canonical_id": "trial:nct:NCT04562870",
+            "match_method": "exact_nct_id"
+          },
+          {
+            "name": "Karyopharm Therapeutics Inc",
+            "entity_type": "org",
+            "canonical_id": "org:registry_name:karyopharm therapeutics",
+            "match_method": "exact_org_company"
+          },
+          {
+            "name": "Selinexor",
+            "entity_type": "drug",
+            "canonical_id": "drug:name:selinexor",
+            "match_method": "exact_drug_drug_name"
+          },
+          {
+            "name": "XPO1",
+            "entity_type": "target",
+            "canonical_id": "target:XPO1",
+            "gene_node_id": "ENSG00000082898",
+            "match_method": "atlas_verified_drug_target_edge"
+          }
+        ],
+        "attachment_count": 0,
+        "first_posted_date": "2020-09-24",
+        "enrollment_display": "实际入组 24 例",
+        "ct_event_subtype_zh": "状态变更（ACTIVE_NOT_RECRUITING → TERMINATED）",
+        "merged_source_count": 1
+      },
+      "result_nature": "fact",
+      "subject_names": [
+        "A Phase 2, Randomized, Open-Label, Multicenter Study to Evaluate Safety and Efficacy of Single Agent Selinexor Versus Treatment of Physician's Choice in Patients With Previously Treated Myelofibrosis",
+        "Karyopharm Therapeutics Inc",
+        "Selinexor",
+        "XPO1"
+      ],
+      "algorithm_kind": "TOPIC",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [],
+        "sponsor": {
+          "name": "Karyopharm Therapeutics Inc",
+          "object_id": "org:registry_name:karyopharm therapeutics"
+        },
+        "conditions": [],
+        "brief_title": "A Study to Evaluate Single Agent Selinexor Versus Physician's Choice in Participants With Previously Treated Myelofibrosis",
+        "subject_kind": "trial",
+        "interventions": [
+          {
+            "name": "Selinexor",
+            "object_id": "drug:name:selinexor"
+          }
+        ],
+        "related_targets_or_drugs": [
+          {
+            "name": "Selinexor",
+            "object_id": "drug:name:selinexor"
+          },
+          {
+            "name": "XPO1",
+            "object_id": "target:XPO1"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "专题规则确定性筛选与发布日门控可重放",
+          "status": "present",
+          "missing_reason": null
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "已通过 BioCheck 线上逐句证据核查与硬事实校验（source_tier=official_registry）",
+          "status": "present",
+          "missing_reason": null
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "已精确认准 4 个 Atlas 对象",
+          "status": "present",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "按真实发布日 published_at=2026-12-04 门控排序",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "单源原始发布记录",
+          "status": "present",
+          "missing_reason": null
+        }
+      },
+      "guardrail_notice": "严禁篡改原件数字或将未认准对象强行挂接为其他实体；科研文献卡不对外输出摘要正文，原文请点击 citations 链接核验。",
+      "methodology_note": "归入专题 news_home / 临床，发布日 2026-12-04。",
+      "headline_template": "A Study to Evaluate Single Agent Selinexor Versus Physician's Choice in Participants With Previously Treated Myelofibrosis",
+      "unlinked_mentions": []
+    },
+    {
+      "seq": 473,
+      "tags": [
+        "顶刊"
+      ],
+      "as_of": "2026-12-07",
+      "verify": {
+        "mode": "biocheck_live",
+        "reason": "BioCheck 线上逐句核查(supported)与硬事实校验双通过",
+        "receipt": {
+          "quote": "COAST-1 and COAST-2 were pivotal phase 3, replicate trials evaluating the efficacy and safety of amlitelimab monotherapy in moderate-to-severe atopic derm",
+          "engine": "biocheck_v4_card",
+          "retried": true,
+          "verdict": "supported",
+          "checked_at": "2026-12-07T10:57:36.463539Z",
+          "claim_count": 1,
+          "hard_fact_passed": true
+        },
+        "label_zh": "已通过 BioCheck 逐句证据核查",
+        "biocheck_status": "supported",
+        "allow_auto_publish": true
+      },
+      "card_id": "crd_32197ad2398640ca",
+      "metrics": {
+        "raw": {
+          "topic_id": "news_home",
+          "column_code": "research",
+          "published_at": "2026-11-30",
+          "source_count": 2
+        },
+        "items": [
+          {
+            "key": "published_at",
+            "unit": "date",
+            "label": "发布日期",
+            "value": "2026-11-30",
+            "new_value": "2026-11-30",
+            "old_value": null
+          },
+          {
+            "key": "source_count",
+            "unit": "条",
+            "label": "多源印证数",
+            "value": 2,
+            "new_value": 2,
+            "old_value": null
+          }
+        ]
+      },
+      "priority": "high",
+      "revision": 1,
+      "topic_id": "news_home",
+      "card_type": "fact_card",
+      "citations": [
+        {
+          "proposer": "topic_news_home",
+          "record_id": "43112881",
+          "source_id": "pubmed",
+          "source_url": "https://pubmed.ncbi.nlm.nih.gov/43112881/",
+          "version_id": "38d4fcc3571cf252cba83b3f95ad0399402eab15530ebb1eb9e0be9ac8690f0e",
+          "observed_at": "2026-11-30T00:00:00Z",
+          "source_tier": "literature",
+          "media_sha256": [],
+          "support_note": "PubMed（2026-11-30）：Efficacy and safety of amlitelimab, a non-depleting anti-OX40 ligand antibody, as monotherapy in moderate-to-severe atopic dermatitis: results from the COAST-1 and COAST-2 randomis",
+          "support_level": "title_only"
+        },
+        {
+          "proposer": "topic_news_home",
+          "record_id": "MED:43112881",
+          "source_id": "europe_pmc",
+          "source_url": "https://europepmc.org/article/MED/43112881",
+          "version_id": "6a484f30e010dc7519cf589cfad1692ff4493b16046c48b07c5b22be63374c33",
+          "observed_at": "2026-11-30T00:00:00Z",
+          "source_tier": "literature",
+          "media_sha256": [],
+          "support_note": "Europe PMC（2026-11-30）：Efficacy and safety of amlitelimab, a non-depleting anti-OX40 ligand antibody, as monotherapy in moderate-to-severe atopic dermatitis: results from the COAST-1 and COAST-2 randomis",
+          "support_level": "title_only"
+        }
+      ],
+      "event_key": "topic:news_home:58e0846552432eb7028beca3",
+      "event_time": "2026-11-30T00:00:00Z",
+      "is_preview": false,
+      "summary_zh": "COAST-1和COAST-2是评估amlitelimab单药治疗中重度特应性皮炎有效性与安全性的关键性3期重复试验。",
+      "alert_level": "worth_watching_hint",
+      "column_code": "research",
+      "corrections": [],
+      "detected_at": "2026-12-07T09:00:00Z",
+      "detector_id": "topic_news_home",
+      "entity_tags": [
+        {
+          "kind": "drug",
+          "label": "Amlitelimab",
+          "tag_id": "drug:name:amlitelimab"
+        },
+        {
+          "kind": "target",
+          "label": "TNFSF4",
+          "tag_id": "target:TNFSF4"
+        },
+        {
+          "kind": "event_type",
+          "label": "顶刊且命中库内对象",
+          "tag_id": "event:res_top_journal_linked"
+        }
+      ],
+      "subject_ids": [
+        "drug:name:amlitelimab",
+        "target:TNFSF4"
+      ],
+      "rule_version": "news_home.v1",
+      "schema_stage": "v1-ga",
+      "topic_fields": {
+        "company": null,
+        "journal": "Lancet (London, England)",
+        "drug_name": null,
+        "source_id": "pubmed",
+        "event_kind": "pubmed_crdt",
+        "column_code": "research",
+        "original_url": "https://pubmed.ncbi.nlm.nih.gov/43112881/",
+        "published_at": "2026-11-30",
+        "source_count": 2,
+        "linked_objects": [
+          {
+            "name": "Amlitelimab",
+            "entity_type": "drug",
+            "canonical_id": "drug:name:amlitelimab",
+            "match_method": "exact_atlas_drug_name"
+          },
+          {
+            "name": "TNFSF4",
+            "entity_type": "target",
+            "canonical_id": "target:TNFSF4",
+            "gene_node_id": "ENSG00000117586",
+            "match_method": "atlas_verified_drug_target_edge"
+          }
+        ],
+        "attachment_count": 0,
+        "merged_source_count": 2
+      },
+      "result_nature": "fact",
+      "subject_names": [
+        "Amlitelimab",
+        "TNFSF4"
+      ],
+      "algorithm_kind": "TOPIC",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [],
+        "journal": "Lancet (London, England)",
+        "sponsor": null,
+        "conditions": [],
+        "brief_title": "Efficacy and safety of amlitelimab, a non-depleting anti-OX40 ligand antibody, as monotherapy in moderate-to-severe atopic dermatitis: results from the COAST-1 and COAST-2 randomised phase 3 trials.",
+        "subject_kind": "drug",
+        "interventions": [
+          {
+            "name": "Amlitelimab",
+            "object_id": "drug:name:amlitelimab"
+          }
+        ],
+        "related_targets_or_drugs": [
+          {
+            "name": "Amlitelimab",
+            "object_id": "drug:name:amlitelimab"
+          },
+          {
+            "name": "TNFSF4",
+            "object_id": "target:TNFSF4"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "专题规则确定性筛选与发布日门控可重放",
+          "status": "present",
+          "missing_reason": null
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "已通过 BioCheck 线上逐句证据核查与硬事实校验（source_tier=literature）",
+          "status": "present",
+          "missing_reason": null
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "已精确认准 2 个 Atlas 对象",
+          "status": "present",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "按真实发布日 published_at=2026-11-30 门控排序",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "聚合 2 条来源印证",
+          "status": "present",
+          "missing_reason": null
+        }
+      },
+      "guardrail_notice": "严禁篡改原件数字或将未认准对象强行挂接为其他实体；科研文献卡不对外输出摘要正文，原文请点击 citations 链接核验。",
+      "methodology_note": "归入专题 news_home / 科研，发布日 2026-11-30（已聚合 2 条多源印证）。",
+      "headline_template": "Efficacy and safety of amlitelimab, a non-depleting anti-OX40 ligand antibody, as monotherapy in moderate-to-severe atopic dermatitis: results from the COAST-1 and COAST-2 randomised phase 3 trials.",
+      "unlinked_mentions": []
+    },
+    {
+      "seq": 391,
+      "tags": [],
+      "as_of": "2026-12-07",
+      "verify": {
+        "mode": "biocheck_live",
+        "reason": "BioCheck 线上逐句核查(supported)与硬事实校验双通过",
+        "receipt": {
+          "quote": "Mabwell (688062.SH, 02493.HK), an innovation-driven biopharmaceutical company with a fully integrated industry chain, announced that",
+          "engine": "biocheck_v4_card",
+          "retried": true,
+          "verdict": "supported",
+          "checked_at": "2026-12-07T10:57:36.458015Z",
+          "claim_count": 1,
+          "hard_fact_passed": true
+        },
+        "label_zh": "已通过 BioCheck 逐句证据核查",
+        "biocheck_status": "supported",
+        "allow_auto_publish": true
+      },
+      "card_id": "crd_71b7c323421b4944",
+      "metrics": {
+        "raw": {
+          "topic_id": "news_home",
+          "column_code": "industry",
+          "published_at": "2026-12-07",
+          "source_count": 1
+        },
+        "items": [
+          {
+            "key": "published_at",
+            "unit": "date",
+            "label": "发布日期",
+            "value": "2026-12-07",
+            "new_value": "2026-12-07",
+            "old_value": null
+          },
+          {
+            "key": "source_count",
+            "unit": "条",
+            "label": "多源印证数",
+            "value": 1,
+            "new_value": 1,
+            "old_value": null
+          }
+        ]
+      },
+      "priority": "medium",
+      "revision": 1,
+      "topic_id": "news_home",
+      "card_type": "fact_card",
+      "citations": [
+        {
+          "proposer": "topic_news_home",
+          "record_id": "661ae14a-2722-551d-9df4-cbbfd148a429",
+          "source_id": "rss_press",
+          "source_url": "https://www.prnewswire.com/news-releases/mabwells-nectin-4-targeting-adc-9mw2821-meets-primary-endpoints-in-interim-analyses-of-two-phase-iii-clinical-trials-302958615.html",
+          "version_id": "26b81ff391d8d561bb46a7d9a46831677666a7dd8946b765395d4c1ba7a0b67f",
+          "observed_at": "2026-12-07T00:00:00Z",
+          "source_tier": "industry_news",
+          "media_sha256": [],
+          "support_note": "国际生物医药新闻稿 RSS（2026-12-07）：Mabwell's Nectin-4-Targeting ADC 9MW2821 Meets Primary Endpoints in Interim Analyses of Two Phase III Clinical Trials",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "topic:news_home:885f57d8ff521df41bcd4f93",
+      "event_time": "2026-12-07T00:00:00Z",
+      "is_preview": false,
+      "summary_zh": "Mabwell宣布，其Nectin-4靶向ADC 9MW2821在两项III期临床试验的中期分析中达到主要终点。",
+      "alert_level": "worth_watching_hint",
+      "column_code": "industry",
+      "corrections": [],
+      "detected_at": "2026-12-07T09:00:00Z",
+      "detector_id": "topic_news_home",
+      "entity_tags": [
+        {
+          "kind": "modality",
+          "label": "ADC",
+          "tag_id": "modality:adc"
+        },
+        {
+          "kind": "event_type",
+          "label": "获批/三期/上市申请",
+          "tag_id": "event:ind_approval_phase3_nda"
+        }
+      ],
+      "subject_ids": [
+        "raw:rss_press:661ae14a-2722-551d-9df4-cbbfd148a429"
+      ],
+      "rule_version": "news_home.v1",
+      "schema_stage": "v1-ga",
+      "topic_fields": {
+        "company": null,
+        "journal": null,
+        "drug_name": null,
+        "source_id": "rss_press",
+        "event_kind": "published",
+        "column_code": "industry",
+        "original_url": "https://www.prnewswire.com/news-releases/mabwells-nectin-4-targeting-adc-9mw2821-meets-primary-endpoints-in-interim-analyses-of-two-phase-iii-clinical-trials-302958615.html",
+        "published_at": "2026-12-07",
+        "source_count": 1,
+        "attachment_count": 0,
+        "merged_source_count": 1
+      },
+      "result_nature": "fact",
+      "subject_names": [
+        "Mabwell's Nectin-4-Targeting ADC 9MW2821 Meets Primary Endpoints in Interim Analyses of Two Phase III Clinical Trials"
+      ],
+      "algorithm_kind": "TOPIC",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [],
+        "sponsor": null,
+        "conditions": [],
+        "brief_title": "Mabwell's Nectin-4-Targeting ADC 9MW2821 Meets Primary Endpoints in Interim Analyses of Two Phase III Clinical Trials",
+        "subject_kind": "document",
+        "interventions": []
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "专题规则确定性筛选与发布日门控可重放",
+          "status": "present",
+          "missing_reason": null
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "已通过 BioCheck 线上逐句证据核查与硬事实校验（source_tier=industry_news）",
+          "status": "present",
+          "missing_reason": null
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "保留原始对象名不强行挂接",
+          "status": "not_applicable",
+          "missing_reason": "unlinked_kept_raw_name"
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "按真实发布日 published_at=2026-12-07 门控排序",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "单源原始发布记录",
+          "status": "present",
+          "missing_reason": null
+        }
+      },
+      "guardrail_notice": "严禁篡改原件数字或将未认准对象强行挂接为其他实体；科研文献卡不对外输出摘要正文，原文请点击 citations 链接核验。",
+      "methodology_note": "归入专题 news_home / 产业，发布日 2026-12-07。",
+      "headline_template": "Mabwell's Nectin-4-Targeting ADC 9MW2821 Meets Primary Endpoints in Interim Analyses of Two Phase III Clinical Trials",
+      "unlinked_mentions": []
+    },
+    {
+      "seq": 361,
+      "tags": [
+        "加快通道"
+      ],
+      "as_of": "2026-12-07",
+      "verify": {
+        "mode": "biocheck_live",
+        "reason": "BioCheck 线上逐句核查(supported)与硬事实校验双通过",
+        "receipt": {
+          "quote": "公示日期：2026-12-07",
+          "engine": "biocheck_v4_card",
+          "retried": true,
+          "verdict": "supported",
+          "checked_at": "2026-12-07T10:57:36.447293Z",
+          "claim_count": 1,
+          "hard_fact_passed": true
+        },
+        "label_zh": "已通过 BioCheck 逐句证据核查",
+        "biocheck_status": "supported",
+        "allow_auto_publish": true
+      },
+      "card_id": "crd_fd2a5fcd594443f5",
+      "metrics": {
+        "raw": {
+          "topic_id": "news_home",
+          "column_code": "regulatory",
+          "published_at": "2026-12-07",
+          "source_count": 1
+        },
+        "items": [
+          {
+            "key": "published_at",
+            "unit": "date",
+            "label": "发布日期",
+            "value": "2026-12-07",
+            "new_value": "2026-12-07",
+            "old_value": null
+          },
+          {
+            "key": "source_count",
+            "unit": "条",
+            "label": "多源印证数",
+            "value": 1,
+            "new_value": 1,
+            "old_value": null
+          }
+        ]
+      },
+      "priority": "high",
+      "revision": 1,
+      "topic_id": "news_home",
+      "card_type": "fact_card",
+      "citations": [
+        {
+          "proposer": "topic_news_home",
+          "record_id": "0951313a-bfcf-57bc-8356-2ce7a0b73ddd",
+          "source_id": "cde_gs",
+          "source_url": "https://www.cde.org.cn/main/xxgk/listpage/2f78f372d351c6851af7431c7710a731#拟公示",
+          "version_id": "a2f56b73f384e51376e5622ab9bdc5e10239538f870d3b5d07b8380ee0d94d40",
+          "observed_at": "2026-12-07T00:00:00Z",
+          "source_tier": "official_registry",
+          "media_sha256": [],
+          "support_note": "CDE 加快通道与公示（2026-12-07）：优先审评品种：利格列汀（无）",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "topic:news_home:9b11a69475df3a9b9120e540",
+      "event_time": "2026-12-07T00:00:00Z",
+      "is_preview": false,
+      "summary_zh": "2026年12月7日公示信息显示，上海勃林格殷格翰药业有限公司的利格列汀处于优先审评拟纳入（公示中）阶段。",
+      "alert_level": "worth_watching_hint",
+      "column_code": "regulatory",
+      "corrections": [],
+      "detected_at": "2026-12-07T09:00:00Z",
+      "detector_id": "topic_news_home",
+      "entity_tags": [
+        {
+          "kind": "event_type",
+          "label": "加快审评通道",
+          "tag_id": "event:reg_accelerated"
+        }
+      ],
+      "subject_ids": [
+        "raw:cde_gs:0951313a-bfcf-57bc-8356-2ce7a0b73ddd"
+      ],
+      "rule_version": "news_home.v1",
+      "schema_stage": "v1-ga",
+      "topic_fields": {
+        "company": "上海勃林格殷格翰药业有限公司",
+        "journal": null,
+        "drug_name": null,
+        "source_id": "cde_gs",
+        "event_kind": "published",
+        "column_code": "regulatory",
+        "original_url": "https://www.cde.org.cn/main/xxgk/listpage/2f78f372d351c6851af7431c7710a731#拟公示",
+        "published_at": "2026-12-07",
+        "source_count": 1,
+        "attachment_count": 0,
+        "merged_source_count": 1
+      },
+      "result_nature": "fact",
+      "subject_names": [
+        "上海勃林格殷格翰药业有限公司"
+      ],
+      "algorithm_kind": "TOPIC",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [],
+        "sponsor": {
+          "name": "上海勃林格殷格翰药业有限公司",
+          "object_id": "unresolved"
+        },
+        "conditions": [],
+        "brief_title": "优先审评品种：利格列汀（无）",
+        "subject_kind": "document",
+        "interventions": []
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "专题规则确定性筛选与发布日门控可重放",
+          "status": "present",
+          "missing_reason": null
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "已通过 BioCheck 线上逐句证据核查与硬事实校验（source_tier=official_registry）",
+          "status": "present",
+          "missing_reason": null
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "保留原始对象名不强行挂接",
+          "status": "not_applicable",
+          "missing_reason": "unlinked_kept_raw_name"
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "按真实发布日 published_at=2026-12-07 门控排序",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "单源原始发布记录",
+          "status": "present",
+          "missing_reason": null
+        }
+      },
+      "guardrail_notice": "严禁篡改原件数字或将未认准对象强行挂接为其他实体；科研文献卡不对外输出摘要正文，原文请点击 citations 链接核验。",
+      "methodology_note": "归入专题 news_home / 监管，发布日 2026-12-07。",
+      "headline_template": "优先审评品种：利格列汀（无）",
+      "unlinked_mentions": [
+        "上海勃林格殷格翰药业有限公司"
+      ]
+    },
+    {
+      "seq": 396,
+      "tags": [],
+      "as_of": "2026-12-07",
+      "verify": {
+        "mode": "rule_template_only",
+        "reason": "模型句未通过逐句核查（hard_fact=['ungrounded_phase:PHASE2']），已退回确定性模板句（未自动放行）",
+        "label_zh": "规则门通过，未做逐句核查",
+        "biocheck_status": "rule_gate_only_unverified",
+        "allow_auto_publish": false
+      },
+      "card_id": "crd_5f59bd400ef24f98",
+      "metrics": {
+        "raw": {
+          "topic_id": "news_home",
+          "column_code": "industry",
+          "published_at": "2026-12-04",
+          "source_count": 1
+        },
+        "items": [
+          {
+            "key": "published_at",
+            "unit": "date",
+            "label": "发布日期",
+            "value": "2026-12-04",
+            "new_value": "2026-12-04",
+            "old_value": null
+          },
+          {
+            "key": "source_count",
+            "unit": "条",
+            "label": "多源印证数",
+            "value": 1,
+            "new_value": 1,
+            "old_value": null
+          }
+        ]
+      },
+      "priority": "medium",
+      "revision": 1,
+      "topic_id": "news_home",
+      "card_type": "fact_card",
+      "citations": [
+        {
+          "proposer": "topic_news_home",
+          "record_id": "de21fa1c-5846-50af-b526-25146a4b2d35",
+          "source_id": "rss_press",
+          "source_url": "https://www.prnewswire.com/news-releases/caliway-announces-first-patient-dosed-in-second-global-phase-3-supreme-02-trial-of-cbl-514-oi-26-study-provides-first-validation-of-combination-potential-with-amylin-based-weight-loss-therapies-302957481.html",
+          "version_id": "fcbb593e001c78bed8726b391736084d8091ecbe4b312e7064650707fdffd584",
+          "observed_at": "2026-12-04T00:00:00Z",
+          "source_tier": "industry_news",
+          "media_sha256": [],
+          "support_note": "国际生物医药新闻稿 RSS（2026-12-04）：Caliway Announces First Patient Dosed in Second Global Phase 3 SUPREME-02 Trial of CBL-514; OI-26 Study Provides First Validation of Combination Potential with Amylin-Based Weight ",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "topic:news_home:47b052f60ffa04afd783f1ee",
+      "event_time": "2026-12-04T00:00:00Z",
+      "is_preview": false,
+      "summary_zh": "2026-12-04 国际生物医药新闻稿 RSS发布：Caliway Announces First Patient Dosed in Second Global Phase 3 SUPREME-02 Trial of CBL-51…。",
+      "alert_level": "worth_watching_hint",
+      "column_code": "industry",
+      "corrections": [],
+      "detected_at": "2026-12-07T09:00:00Z",
+      "detector_id": "topic_news_home",
+      "entity_tags": [
+        {
+          "kind": "drug",
+          "label": "CBL-514",
+          "tag_id": "drug:dev_code:CBL514"
+        },
+        {
+          "kind": "event_type",
+          "label": "获批/三期/上市申请",
+          "tag_id": "event:ind_approval_phase3_nda"
+        }
+      ],
+      "subject_ids": [
+        "drug:dev_code:CBL514"
+      ],
+      "rule_version": "news_home.v1",
+      "schema_stage": "v1-ga",
+      "topic_fields": {
+        "company": null,
+        "journal": null,
+        "drug_name": null,
+        "source_id": "rss_press",
+        "event_kind": "published",
+        "column_code": "industry",
+        "original_url": "https://www.prnewswire.com/news-releases/caliway-announces-first-patient-dosed-in-second-global-phase-3-supreme-02-trial-of-cbl-514-oi-26-study-provides-first-validation-of-combination-potential-with-amylin-based-weight-loss-therapies-302957481.html",
+        "published_at": "2026-12-04",
+        "source_count": 1,
+        "linked_objects": [
+          {
+            "name": "CBL-514",
+            "entity_type": "drug",
+            "canonical_id": "drug:dev_code:CBL514",
+            "match_method": "exact_dev_code"
+          }
+        ],
+        "attachment_count": 0,
+        "merged_source_count": 1
+      },
+      "result_nature": "fact",
+      "subject_names": [
+        "CBL-514"
+      ],
+      "algorithm_kind": "TOPIC",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [],
+        "sponsor": null,
+        "conditions": [],
+        "brief_title": "Caliway Announces First Patient Dosed in Second Global Phase 3 SUPREME-02 Trial of CBL-514; OI-26 Study Provides First Validation of Combination Potential with Amylin-Based Weight Loss Therapies",
+        "subject_kind": "drug",
+        "interventions": [
+          {
+            "name": "CBL-514",
+            "object_id": "drug:dev_code:CBL514"
+          }
+        ],
+        "related_targets_or_drugs": [
+          {
+            "name": "CBL-514",
+            "object_id": "drug:dev_code:CBL514"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "专题规则确定性筛选与发布日门控可重放",
+          "status": "present",
+          "missing_reason": null
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "仅通过规则与确定性模板门控，未做 BioCheck 逐句核查（source_tier=industry_news）",
+          "status": "missing",
+          "missing_reason": "rule_gate_only_unverified"
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "已精确认准 1 个 Atlas 对象",
+          "status": "present",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "按真实发布日 published_at=2026-12-04 门控排序",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "单源原始发布记录",
+          "status": "present",
+          "missing_reason": null
+        }
+      },
+      "guardrail_notice": "严禁篡改原件数字或将未认准对象强行挂接为其他实体；科研文献卡不对外输出摘要正文，原文请点击 citations 链接核验。",
+      "methodology_note": "归入专题 news_home / 产业，发布日 2026-12-04。",
+      "headline_template": "Caliway Announces First Patient Dosed in Second Global Phase 3 SUPREME-02 Trial of CBL-514; OI-26 Study Provides First Validation of Combination Potential with Amylin-Based Weight Loss Therapies",
+      "unlinked_mentions": []
+    }
+  ],
+  "schema_extension_examples": [
+    {
+      "seq": 473,
+      "tags": [
+        "顶刊"
+      ],
+      "as_of": "2026-12-07",
+      "verify": {
+        "mode": "biocheck_live",
+        "reason": "BioCheck 线上逐句核查(supported)与硬事实校验双通过",
+        "receipt": {
+          "quote": "COAST-1 and COAST-2 were pivotal phase 3, replicate trials evaluating the efficacy and safety of amlitelimab monotherapy in moderate-to-severe atopic derm",
+          "engine": "biocheck_v4_card",
+          "retried": true,
+          "verdict": "supported",
+          "checked_at": "2026-12-07T10:57:36.463539Z",
+          "claim_count": 1,
+          "hard_fact_passed": true
+        },
+        "label_zh": "已通过 BioCheck 逐句证据核查",
+        "biocheck_status": "supported",
+        "allow_auto_publish": true
+      },
+      "card_id": "crd_v12_example_commentary_01",
+      "metrics": {
+        "raw": {
+          "topic_id": "news_home",
+          "column_code": "research",
+          "published_at": "2026-11-30",
+          "source_count": 2
+        },
+        "items": [
+          {
+            "key": "published_at",
+            "unit": "date",
+            "label": "发布日期",
+            "value": "2026-11-30",
+            "new_value": "2026-11-30",
+            "old_value": null
+          },
+          {
+            "key": "source_count",
+            "unit": "条",
+            "label": "多源印证数",
+            "value": 2,
+            "new_value": 2,
+            "old_value": null
+          }
+        ]
+      },
+      "priority": "high",
+      "revision": 1,
+      "topic_id": "news_home",
+      "card_type": "fact_card",
+      "citations": [
+        {
+          "proposer": "topic_news_home",
+          "record_id": "43112881",
+          "source_id": "pubmed",
+          "source_url": "https://pubmed.ncbi.nlm.nih.gov/43112881/",
+          "version_id": "38d4fcc3571cf252cba83b3f95ad0399402eab15530ebb1eb9e0be9ac8690f0e",
+          "observed_at": "2026-11-30T00:00:00Z",
+          "source_tier": "literature",
+          "media_sha256": [],
+          "support_note": "PubMed（2026-11-30）：Efficacy and safety of amlitelimab, a non-depleting anti-OX40 ligand antibody, as monotherapy in moderate-to-severe atopic dermatitis: results from the COAST-1 and COAST-2 randomis",
+          "support_level": "title_only"
+        },
+        {
+          "proposer": "topic_news_home",
+          "record_id": "MED:43112881",
+          "source_id": "europe_pmc",
+          "source_url": "https://europepmc.org/article/MED/43112881",
+          "version_id": "6a484f30e010dc7519cf589cfad1692ff4493b16046c48b07c5b22be63374c33",
+          "observed_at": "2026-11-30T00:00:00Z",
+          "source_tier": "literature",
+          "media_sha256": [],
+          "support_note": "Europe PMC（2026-11-30）：Efficacy and safety of amlitelimab, a non-depleting anti-OX40 ligand antibody, as monotherapy in moderate-to-severe atopic dermatitis: results from the COAST-1 and COAST-2 randomis",
+          "support_level": "title_only"
+        }
+      ],
+      "event_key": "topic:news_home:58e0846552432eb7028beca3",
+      "event_time": "2026-11-30T00:00:00Z",
+      "is_preview": true,
+      "summary_zh": "COAST-1和COAST-2是评估amlitelimab单药治疗中重度特应性皮炎有效性与安全性的关键性3期重复试验。",
+      "alert_level": "worth_watching_hint",
+      "column_code": "research",
+      "corrections": [],
+      "detected_at": "2026-12-07T09:00:00Z",
+      "detector_id": "topic_news_home",
+      "entity_tags": [
+        {
+          "kind": "drug",
+          "label": "Amlitelimab",
+          "tag_id": "drug:name:amlitelimab"
+        },
+        {
+          "kind": "target",
+          "label": "TNFSF4",
+          "tag_id": "target:TNFSF4"
+        },
+        {
+          "kind": "event_type",
+          "label": "顶刊且命中库内对象",
+          "tag_id": "event:res_top_journal_linked"
+        }
+      ],
+      "subject_ids": [
+        "drug:name:amlitelimab",
+        "target:TNFSF4"
+      ],
+      "rule_version": "news_home.v1",
+      "schema_stage": "v1-ga",
+      "topic_fields": {
+        "company": null,
+        "journal": "Lancet (London, England)",
+        "drug_name": null,
+        "source_id": "pubmed",
+        "event_kind": "pubmed_crdt",
+        "column_code": "research",
+        "original_url": "https://pubmed.ncbi.nlm.nih.gov/43112881/",
+        "published_at": "2026-11-30",
+        "source_count": 2,
+        "linked_objects": [
+          {
+            "name": "Amlitelimab",
+            "entity_type": "drug",
+            "canonical_id": "drug:name:amlitelimab",
+            "match_method": "exact_atlas_drug_name"
+          },
+          {
+            "name": "TNFSF4",
+            "entity_type": "target",
+            "canonical_id": "target:TNFSF4",
+            "gene_node_id": "ENSG00000117586",
+            "match_method": "atlas_verified_drug_target_edge"
+          }
+        ],
+        "attachment_count": 0,
+        "merged_source_count": 2
+      },
+      "result_nature": "fact",
+      "subject_names": [
+        "Amlitelimab",
+        "TNFSF4"
+      ],
+      "algorithm_kind": "TOPIC",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [],
+        "journal": "Lancet (London, England)",
+        "sponsor": null,
+        "conditions": [],
+        "brief_title": "Efficacy and safety of amlitelimab, a non-depleting anti-OX40 ligand antibody, as monotherapy in moderate-to-severe atopic dermatitis: results from the COAST-1 and COAST-2 randomised phase 3 trials.",
+        "subject_kind": "drug",
+        "interventions": [
+          {
+            "name": "Amlitelimab",
+            "object_id": "drug:name:amlitelimab"
+          }
+        ],
+        "related_targets_or_drugs": [
+          {
+            "name": "Amlitelimab",
+            "object_id": "drug:name:amlitelimab"
+          },
+          {
+            "name": "TNFSF4",
+            "object_id": "target:TNFSF4"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "专题规则确定性筛选与发布日门控可重放",
+          "status": "present",
+          "missing_reason": null
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "已通过 BioCheck 线上逐句证据核查与硬事实校验（source_tier=literature）",
+          "status": "present",
+          "missing_reason": null
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "已精确认准 2 个 Atlas 对象",
+          "status": "present",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "按真实发布日 published_at=2026-11-30 门控排序",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "聚合 2 条来源印证",
+          "status": "present",
+          "missing_reason": null
+        }
+      },
+      "guardrail_notice": "严禁篡改原件数字或将未认准对象强行挂接为其他实体；科研文献卡不对外输出摘要正文，原文请点击 citations 链接核验。",
+      "methodology_note": "归入专题 news_home / 科研，发布日 2026-11-30（已聚合 2 条多源印证）。",
+      "headline_template": "Efficacy and safety of amlitelimab, a non-depleting anti-OX40 ligand antibody, as monotherapy in moderate-to-severe atopic dermatitis: results from the COAST-1 and COAST-2 randomised phase 3 trials.",
+      "unlinked_mentions": [],
+      "commentary": [
+        {
+          "commentary_id": "x:1999000000000000001",
+          "author_name": "示例临床研究者甲",
+          "author_handle": "@example_clinician_a",
+          "platform": "x",
+          "account_tier": "expert",
+          "posted_at": "2026-12-06 10:15",
+          "source_url": "https://example.org/x/status/1999000000000000001",
+          "quote_original": "(Illustrative v1.2 schema sample) COAST-1 data support OX40L targeting.",
+          "points_zh": [
+            "认为 OX40L 靶向路径在特应性皮炎三期达到主要终点",
+            "提示需关注更长随访期的持续应答与安全性"
+          ],
+          "stance": "support",
+          "has_image_unread": false,
+          "verify_status": "opinion_extracted_unverified"
+        },
+        {
+          "commentary_id": "bsky:3lbexample00001",
+          "author_name": "示例行业观察员乙",
+          "author_handle": "@example_media_b.bsky.social",
+          "platform": "bluesky",
+          "account_tier": "media",
+          "posted_at": "2026-12-06 11:40",
+          "source_url": "https://example.org/bsky/post/3lbexample00001",
+          "quote_original": "(Illustrative v1.2 schema sample) Compare dosing interval in attached chart.",
+          "points_zh": [
+            "补充指出给药间隔差异需结合原图数据复核（含图，未读图）"
+          ],
+          "stance": "supplement",
+          "has_image_unread": true,
+          "verify_status": "opinion_extracted_unverified"
+        }
+      ],
+      "commentary_stats": {
+        "primary_source_count": 2,
+        "commentator_count": 2,
+        "folded_mention_count": 3
+      }
+    },
+    {
+      "seq": 422,
+      "tags": [
+        "社媒线索",
+        "未证实"
+      ],
+      "as_of": "2026-12-07",
+      "verify": {
+        "biocheck_status": "opinion_extracted_unverified",
+        "allow_auto_publish": false,
+        "mode": "social_opinion_only",
+        "label_zh": "观点摘录，未核实",
+        "reason": "社媒独有线索卡（v1.2 schema 示例），未经官方来源证实，不自动放行"
+      },
+      "card_id": "crd_v12_example_lead_01",
+      "metrics": {
+        "raw": {
+          "topic_id": "news_home",
+          "column_code": "clinical",
+          "published_at": "2026-12-04",
+          "source_count": 1
+        },
+        "items": [
+          {
+            "key": "published_at",
+            "unit": "date",
+            "label": "发布日期",
+            "value": "2026-12-04",
+            "new_value": "2026-12-04",
+            "old_value": null
+          },
+          {
+            "key": "source_count",
+            "unit": "条",
+            "label": "多源印证数",
+            "value": 1,
+            "new_value": 1,
+            "old_value": null
+          }
+        ]
+      },
+      "priority": "medium",
+      "revision": 1,
+      "topic_id": "news_home",
+      "card_type": "lead_card",
+      "citations": [
+        {
+          "proposer": "topic_news_home",
+          "record_id": "NCT04562870",
+          "source_id": "clinicaltrials",
+          "source_url": "https://clinicaltrials.gov/study/NCT04562870",
+          "version_id": "b4f9792a203b9e928af6ad1f291d4777a65b6517ce0c158f280918f943569004",
+          "observed_at": "2026-12-04T00:00:00Z",
+          "source_tier": "official_registry",
+          "media_sha256": [],
+          "support_note": "ClinicalTrials.gov（2026-12-04）：A Study to Evaluate Single Agent Selinexor Versus Physician's Choice in Participants With Previously Treated Myelofibrosis",
+          "support_level": "structured_field"
+        }
+      ],
+      "event_key": "topic:news_home:04a7e5c194b17e717df8022f",
+      "event_time": "2026-12-04T00:00:00Z",
+      "is_preview": true,
+      "summary_zh": "NCT04562870的II期试验评估Selinexor与医生选择方案用于经治骨髓纤维化，记录状态为终止，实际入组24例。",
+      "alert_level": "worth_watching_hint",
+      "column_code": "frontline",
+      "corrections": [],
+      "detected_at": "2026-12-07T09:00:00Z",
+      "detector_id": "topic_news_home",
+      "entity_tags": [
+        {
+          "kind": "org",
+          "label": "Karyopharm Therapeutics Inc",
+          "tag_id": "org:registry_name:karyopharm therapeutics"
+        },
+        {
+          "kind": "drug",
+          "label": "Selinexor",
+          "tag_id": "drug:name:selinexor"
+        },
+        {
+          "kind": "target",
+          "label": "XPO1",
+          "tag_id": "target:XPO1"
+        },
+        {
+          "kind": "indication",
+          "label": "Myelofibrosis",
+          "tag_id": "indication:MONDO_0044903"
+        },
+        {
+          "tag_id": "event:frontline_clue",
+          "kind": "event_type",
+          "label": "一线社媒线索"
+        }
+      ],
+      "subject_ids": [
+        "trial:nct:NCT04562870",
+        "org:registry_name:karyopharm therapeutics",
+        "drug:name:selinexor",
+        "target:XPO1"
+      ],
+      "rule_version": "news_home.v1",
+      "schema_stage": "v1-ga",
+      "topic_fields": {
+        "company": "Karyopharm Therapeutics Inc",
+        "journal": null,
+        "drug_name": "Selinexor",
+        "source_id": "clinicaltrials",
+        "event_kind": "ct_status_change_terminated",
+        "column_code": "clinical",
+        "original_url": "https://clinicaltrials.gov/study/NCT04562870",
+        "published_at": "2026-12-04",
+        "source_count": 1,
+        "linked_objects": [
+          {
+            "name": "A Phase 2, Randomized, Open-Label, Multicenter Study to Evaluate Safety and Efficacy of Single Agent Selinexor Versus Treatment of Physician's Choice in Patients With Previously Treated Myelofibrosis",
+            "entity_type": "trial",
+            "canonical_id": "trial:nct:NCT04562870",
+            "match_method": "exact_nct_id"
+          },
+          {
+            "name": "Karyopharm Therapeutics Inc",
+            "entity_type": "org",
+            "canonical_id": "org:registry_name:karyopharm therapeutics",
+            "match_method": "exact_org_company"
+          },
+          {
+            "name": "Selinexor",
+            "entity_type": "drug",
+            "canonical_id": "drug:name:selinexor",
+            "match_method": "exact_drug_drug_name"
+          },
+          {
+            "name": "XPO1",
+            "entity_type": "target",
+            "canonical_id": "target:XPO1",
+            "gene_node_id": "ENSG00000082898",
+            "match_method": "atlas_verified_drug_target_edge"
+          }
+        ],
+        "attachment_count": 0,
+        "first_posted_date": "2020-09-24",
+        "enrollment_display": "实际入组 24 例",
+        "ct_event_subtype_zh": "状态变更（ACTIVE_NOT_RECRUITING → TERMINATED）",
+        "merged_source_count": 1
+      },
+      "result_nature": "lead",
+      "subject_names": [
+        "A Phase 2, Randomized, Open-Label, Multicenter Study to Evaluate Safety and Efficacy of Single Agent Selinexor Versus Treatment of Physician's Choice in Patients With Previously Treated Myelofibrosis",
+        "Karyopharm Therapeutics Inc",
+        "Selinexor",
+        "XPO1"
+      ],
+      "algorithm_kind": "TOPIC",
+      "schema_version": "bioradar.upstream_card.v1",
+      "subject_context": {
+        "phase": [],
+        "sponsor": {
+          "name": "Karyopharm Therapeutics Inc",
+          "object_id": "org:registry_name:karyopharm therapeutics"
+        },
+        "conditions": [],
+        "brief_title": "A Study to Evaluate Single Agent Selinexor Versus Physician's Choice in Participants With Previously Treated Myelofibrosis",
+        "subject_kind": "trial",
+        "interventions": [
+          {
+            "name": "Selinexor",
+            "object_id": "drug:name:selinexor"
+          }
+        ],
+        "related_targets_or_drugs": [
+          {
+            "name": "Selinexor",
+            "object_id": "drug:name:selinexor"
+          },
+          {
+            "name": "XPO1",
+            "object_id": "target:XPO1"
+          }
+        ]
+      },
+      "confidence_parts": {
+        "algorithm_replay": {
+          "slot": "algorithm_replay",
+          "detail": "专题规则确定性筛选与发布日门控可重放",
+          "status": "present",
+          "missing_reason": null
+        },
+        "fact_verification": {
+          "slot": "fact_verification",
+          "detail": "已通过 BioCheck 线上逐句证据核查与硬事实校验（source_tier=official_registry）",
+          "status": "present",
+          "missing_reason": null
+        },
+        "graph_hop_coverage": {
+          "slot": "graph_hop_coverage",
+          "detail": "已精确认准 4 个 Atlas 对象",
+          "status": "present",
+          "missing_reason": null
+        },
+        "coverage_and_freshness": {
+          "slot": "coverage_and_freshness",
+          "detail": "按真实发布日 published_at=2026-12-04 门控排序",
+          "status": "present",
+          "missing_reason": null
+        },
+        "corroboration_or_isolation": {
+          "slot": "corroboration_or_isolation",
+          "detail": "单源原始发布记录",
+          "status": "present",
+          "missing_reason": null
+        }
+      },
+      "guardrail_notice": "严禁篡改原件数字或将未认准对象强行挂接为其他实体；科研文献卡不对外输出摘要正文，原文请点击 citations 链接核验。",
+      "methodology_note": "归入专题 news_home / 临床，发布日 2026-12-04。",
+      "headline_template": "A Study to Evaluate Single Agent Selinexor Versus Physician's Choice in Participants With Previously Treated Myelofibrosis",
+      "unlinked_mentions": [],
+      "lead": {
+        "claim_zh": "社媒线索称某双抗三期研究已在官方平台启动登记（v1.2 schema 示例）",
+        "claimed_by": "示例行业观察员乙 (@example_media_b.bsky.social)",
+        "unverified_note": "示例行业观察员乙的说法，未经官方证实",
+        "alternatives": [
+          "可能为二期扩展队列或早期方案披露"
+        ],
+        "confirm_if": "CDE 或 ClinicalTrials 出现对应官方登记号",
+        "refute_if": "复核日前官方平台未出现对应登记",
+        "promoted_to_card_id": "crd_020817f09971436a",
+        "lead_days": 3
+      }
+    }
+  ]
+}

@@ -109,6 +109,21 @@ async function main() {
       fs.writeFileSync('artifacts/android-v11-acceptance.json', JSON.stringify({nativeDocxExport:exported,notifications:opened}));
       await evaluate(`openGeneratedArticle(${JSON.stringify(state.jobs.report.result_id)},true)`);
     }
+    if (process.argv.includes('--v12')) {
+      const tags = await evaluate(`(async()=>{
+        await openTagPage('unknown:android tag/roundtrip');
+        const text=document.querySelector('#contentBody').textContent;
+        return {unavailable:text.includes('暂无概况'),empty:text.includes('暂无可见内容')};
+      })()`);
+      if (!tags.unavailable || !tags.empty) throw new Error('Android tag routing failed');
+      const filters = await evaluate(`(async()=>{
+        const result=await mobileApi.request('/feed',{params:{column:'clinical',page:1,page_size:2}});
+        return {items:Array.isArray(result.data.items),visible:getComputedStyle(document.querySelector('#pulseSubTabs')).display!=='none'};
+      })()`);
+      if (!filters.items || !filters.visible) throw new Error('Android column filter failed');
+      fs.writeFileSync('artifacts/android-v12-acceptance.json',JSON.stringify({tags,filters}));
+      await evaluate(`openGeneratedArticle(${JSON.stringify(state.jobs.report.result_id)},true)`);
+    }
     console.log(JSON.stringify({ connected, results }, null, 2));
   } finally {
     ws.close();

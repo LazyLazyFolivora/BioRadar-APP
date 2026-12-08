@@ -9,6 +9,7 @@ from .storage import (
     AdminAudit,
     Content,
     ContentCitation,
+    ContentRevision,
     UpstreamCardState,
     UpstreamCursor,
     UpstreamEvent,
@@ -17,6 +18,25 @@ from .storage import (
 from .upstream import digest, normalized_status
 
 PUBLICATION_LOCK = 48131621
+
+
+def metadata_only(old, new):
+    """Only reader annotations may change without rewriting the supported article."""
+    ignored = {
+        "seq",
+        "revision",
+        "card_revision",
+        "upstream_namespace",
+        "commentary",
+        "commentary_stats",
+        "entity_tags",
+        "unlinked_mentions",
+        "tags",
+        "column_code",
+    }
+    return {k: v for k, v in old.items() if k not in ignored} == {
+        k: v for k, v in new.items() if k not in ignored
+    }
 
 
 def upstream_namespace(settings):
@@ -63,7 +83,7 @@ def ingest_page(db, namespace, consumer_id, since_seq, payload):
             or not card["card_id"]
             or card.get("is_preview", preview) is not preview
             or card.get("schema_version") != "bioradar.upstream_card.v1"
-            or card.get("card_type") not in {"fact_card", "judgment_card", "update_notice_card"}
+            or card.get("card_type") not in {"fact_card", "judgment_card", "update_notice_card", "lead_card"}
         ):
             raise PipelineError("sync_schema_error", "增量卡片格式或顺序异常，未确认消费")
         if card["card_type"] == "update_notice_card" and (
@@ -136,10 +156,35 @@ def ingest_page(db, namespace, consumer_id, since_seq, payload):
                 content = session.get(Content, citation.content_id, with_for_update=True)
                 if content.current_revision != citation.revision or content.status == "withdrawn":
                     continue
+                from .documents import record_change
+                from .reader_metadata import project_cards
+                from .upstream import extract_cards
+
+                updated_card = extract_cards({"cards": [card]})[0]
+                updated_card["upstream_namespace"] = namespace
+                if not state.blocked and metadata_only(citation.snapshot_json, updated_card):
+                    record_change(session, content, "correction", "评议或标签已更新，正文内容未改变。")
+                    session.flush()
+                    current_citations = session.scalars(
+                        select(ContentCitation)
+                        .where(
+                            ContentCitation.content_id == content.id,
+                            ContentCitation.revision == content.current_revision,
+                        )
+                        .order_by(ContentCitation.citation_no)
+                    ).all()
+                    for current_citation in current_citations:
+                        if current_citation.upstream_card_id == target:
+                            current_citation.snapshot_json = updated_card
+                            current_citation.upstream_card_revision = state.revision
+                    revision = session.get(ContentRevision, (content.id, content.current_revision))
+                    revision.document_json = {
+                        **(revision.document_json or {}),
+                        **project_cards([c.snapshot_json for c in current_citations]),
+                    }
+                    continue
                 content.status = "withdrawn"
                 content.moderation_revision += 1
-                from .documents import record_change
-
                 record_change(
                     session,
                     content,

@@ -56,14 +56,34 @@ def summary_v11(item):
     }
 
 
-def decorate_summaries(session, items):
+def decorate_summaries(session, items, owner=None):
     result = [summary_v11(item) for item in items]
     ids = [item["doc_id"] for item in result]
     contents = {c.id: c for c in session.scalars(select(Content).where(Content.id.in_(ids)))}
+    revisions = {
+        (r.content_id, r.revision): r
+        for r in session.scalars(select(ContentRevision).where(ContentRevision.content_id.in_(ids)))
+    }
+    receipts = (
+        {
+            r.content_id: r.read_at
+            for r in session.scalars(
+                select(DocumentReceipt).where(
+                    DocumentReceipt.content_id.in_(ids), DocumentReceipt.user_id == owner
+                )
+            )
+        }
+        if owner
+        else {}
+    )
     changed = set(
         session.scalars(select(DocumentChange.content_id).where(DocumentChange.content_id.in_(ids)))
     )
     for item in result:
+        from .reader_metadata import public_metadata
+
+        revision = revisions[(item["doc_id"], contents[item["doc_id"]].current_revision)]
+        item.update(public_metadata(revision.document_json or {}, receipts.get(item["doc_id"])))
         item["withdrawn"] = contents[item["doc_id"]].status == "withdrawn"
         item["has_correction"] = item["doc_id"] in changed
     return result
@@ -196,6 +216,13 @@ def document_v11(session, article, owner):
     content = session.get(Content, article.id)
     revision = session.get(ContentRevision, (article.id, article.revision))
     additions = revision.document_json or {}
+    from .reader_metadata import public_metadata, social_blocks
+
+    doc.update(public_metadata(additions))
+    doc["unlinked_mentions"] = additions.get("unlinked_mentions", [])
+    doc["commentary_stats"] = additions.get(
+        "commentary_stats", {"primary_source_count": 0, "commentator_count": 0, "folded_mention_count": 0}
+    )
     citations = []
     reference_ids = {}
     for citation in article.citations:
@@ -226,7 +253,7 @@ def document_v11(session, article, owner):
                 "citation_no": citation.citation_no,
             }
         )
-    blocks = additions.get("blocks") or []
+    blocks = list(additions.get("blocks") or [])
     if not blocks:
         for index, section in enumerate(article.sections):
             if doc["doc_type"] == "report" and section.get("heading"):
@@ -248,6 +275,7 @@ def document_v11(session, article, owner):
                             ],
                         }
                     )
+    blocks.extend(social_blocks(additions))
     changes = session.scalars(
         select(DocumentChange)
         .where(DocumentChange.content_id == article.id)
@@ -356,6 +384,25 @@ def document_lines(doc):
             )
         elif kind == "figure":
             lines.append(block.get("caption", "图示") + refs(block))
+        elif kind == "expert_commentary":
+            lines.append("观点摘录，未核实 · " + block.get("author_name", ""))
+            lines.append(block.get("quote_original", ""))
+            lines.extend(block.get("points_zh", []))
+            if block.get("has_image_unread"):
+                lines.append("原帖带图，以上要点未包含图片内容。")
+            lines.append(block.get("source_url", ""))
+        elif kind == "lead_notice":
+            lines.extend(
+                [
+                    block.get("unverified_note") or "未经官方证实",
+                    block.get("claim_zh", ""),
+                    block.get("claimed_by", ""),
+                ]
+            )
+            lines.extend("其他解释：" + v for v in block.get("alternatives", []))
+            lines.extend(
+                ["证实条件：" + block.get("confirm_if", ""), "证伪条件：" + block.get("refute_if", "")]
+            )
         elif kind == "judgment_box" and doc.get("judgment"):
             judgment = doc["judgment"]
             lines.append("研判：" + judgment.get("claim", ""))

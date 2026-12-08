@@ -170,6 +170,7 @@ class Jobs:
                     for s in draft["sections"]
                 )
                 dates = [str(c["as_of_date"]) for c in cards if c.get("as_of_date")]
+                from .reader_metadata import project_cards
                 session.add(
                     ContentRevision(
                         content_id=content.id,
@@ -179,6 +180,7 @@ class Jobs:
                         body=body,
                         sections_json=draft["sections"],
                         subject_tags=draft["tags"],
+                        document_json=project_cards(cards),
                         as_of_date=min(dates) if dates else None,
                         coverage_json={
                             "sources": output["query"]["coverage"],

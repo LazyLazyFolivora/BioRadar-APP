@@ -48,6 +48,125 @@ def mobile_router(db, config, contents, topics):
 
     User = Annotated[str, Depends(user)]
 
+    def tag_query(tag_id, owner):
+        query = (
+            select(Content, ContentRevision)
+            .join(
+                ContentRevision,
+                (ContentRevision.content_id == Content.id)
+                & (ContentRevision.revision == Content.current_revision),
+            )
+            .where(
+                visible(Content, owner),
+                Content.kind == "brief",
+                Content.status.in_(["published", "withdrawn"]),
+                Content.published_at.is_not(None),
+                ContentRevision.document_json.contains({"entity_tags": [{"tag_id": tag_id}]}),
+            )
+        )
+        if config.settings.environment == "production":
+            query = query.where(Content.is_demo.is_(False))
+        return query
+
+    @router.get("/tags/{tag_id:path}/feed", response_model=Envelope[dict])
+    def tag_feed(
+        tag_id: str,
+        owner: User,
+        page: int = Query(1, ge=1, le=10000),
+        page_size: int = Query(20, ge=1, le=100),
+        column: str | None = None,
+    ):
+        from .documents import decorate_summaries
+
+        selected = contents.page(
+            owner,
+            entity_tag=tag_id,
+            column=column,
+            page_number=page,
+            limit=page_size,
+            include_withdrawn=True,
+            brief_only=True,
+        )
+        with db.session.begin() as session:
+            row = session.execute(
+                tag_query(tag_id, owner).order_by(Content.published_at.desc(), Content.id).limit(1)
+            ).first()
+            tag = (
+                next((t for t in row[1].document_json.get("entity_tags", []) if t["tag_id"] == tag_id), None)
+                if row
+                else None
+            )
+            for item in sorted(selected.items, key=lambda item: item.id):
+                receive(session, owner, item.id)
+            items = decorate_summaries(session, selected.items, owner)
+            unread = session.scalar(
+                select(func.count())
+                .select_from(Notification)
+                .where(Notification.user_id == owner, Notification.read.is_(False))
+            )
+        return Envelope(
+            total=selected.total,
+            mock=any(i["is_demo"] for i in items),
+            data={
+                "tag": tag or {"tag_id": tag_id, "kind": "unknown", "label": None},
+                "items": items,
+                "total": selected.total,
+                "next_page": selected.next_page,
+                "unread_notices": unread,
+            },
+        )
+
+    @router.get("/tags/{tag_id:path}/summary", response_model=Envelope[dict])
+    def tag_summary(tag_id: str, owner: User):
+        from .storage import now
+
+        with db.session() as session:
+            query = tag_query(tag_id, owner)
+            row = session.execute(query.order_by(Content.published_at.desc(), Content.id).limit(1)).first()
+            tag = (
+                next((t for t in row[1].document_json.get("entity_tags", []) if t["tag_id"] == tag_id), None)
+                if row
+                else None
+            )
+            total = session.scalar(select(func.count()).select_from(query.subquery()))
+            counts = {
+                column: session.scalar(
+                    select(func.count()).select_from(
+                        query.where(ContentRevision.document_json.contains({"columns": [column]})).subquery()
+                    )
+                )
+                for column in ("regulatory", "industry", "clinical", "research", "frontline")
+            }
+            demo = (
+                session.scalar(
+                    select(func.count()).select_from(query.where(Content.is_demo.is_(True)).subquery())
+                )
+                > 0
+            )
+        available = tag and tag["kind"] in {"org", "drug", "target"}
+        return Envelope(
+            status="normal" if available else "summary_unavailable",
+            mock=demo,
+            coverage_statement="仅统计你可访问的本地已生成文章，包含撤回记录；不代表行业总量。"
+            if available
+            else "该标签暂无概况，可继续查看下方同类内容。",
+            data={
+                "tag": tag or {"tag_id": tag_id, "kind": "unknown", "label": None},
+                "blocks": [
+                    {
+                        "block_id": "tag-overview",
+                        "type": "paragraph",
+                        "text": f"本地共有 {total} 篇涉及{tag['label']}的文章，包含撤回记录。",
+                    }
+                ]
+                if available
+                else [],
+                "counts_by_column": counts,
+                "computed_at": local_time(now()),
+                "source": "deterministic",
+            },
+        )
+
     def document(content_id, owner, kind=None):
         article = contents.detail(str(content_id), owner, kind, include_withdrawn=True)
         with db.session.begin() as session:
@@ -265,6 +384,7 @@ def mobile_router(db, config, contents, topics):
             sources_fresh_to=fresh,
             data={
                 "contract_version": "v1.1",
+                "addenda": ["v1.2"],
                 "sources": sources,
                 "not_connected": missing,
                 "capabilities": {
@@ -275,6 +395,9 @@ def mobile_router(db, config, contents, topics):
                     "judgment_generation": False,
                 },
                 "enums": {
+                    "tag_kind": ["org", "drug", "target", "indication", "modality", "event_type"],
+                    "column_code": ["regulatory", "industry", "clinical", "research", "frontline"],
+                    "card_kind": ["fact", "judgment", "lead"],
                     "status": [
                         "normal",
                         "partial_coverage",
@@ -284,7 +407,8 @@ def mobile_router(db, config, contents, topics):
                         "not_built",
                         "unreplayable",
                         "pending_review",
-                    ]
+                        "summary_unavailable",
+                    ],
                 },
             },
         )

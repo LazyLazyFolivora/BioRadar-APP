@@ -1,13 +1,16 @@
 openapi: 3.0.3
 info:
   title: BioRadar 药研雷达 Mobile APP BFF API
-  version: 1.1.0
+  version: 1.2.0
   description: |
     BioRadar 移动 APP 接口契约 v1.1（在 v1.0 上只加不改：v1.0 的 14 个接口、路径、字段一个不删、一个不改名；
     新增 9 个接口 N1-N9，给老接口加可选字段）。
     所有枚举都是开放枚举，后端以后可能增加新值：前端遇到不认识的值不许报错，按文档里的兜底显示；
     代码生成器请把这些字段当普通字符串，不要生成严格枚举。
     Mock 服务返回的信封里 mock=true，页面角落请显示“演示数据”。
+    v1.2 增补（卡片标签与社媒评议）同样只加不改：给推文流和文章加可选字段（entity_tags、column_code、commentary_*、card_kind、
+    unlinked_mentions、commentary_stats），给正文块加两个新类型（expert_commentary、lead_notice），推文流加两个可选查询参数（column、label），
+    新增两个接口 N10（标签同类流）和 N11（标签概况）。信封的 contract_version 仍写 v1.1，要判断 Mock 或后端是否支持 v1.2，看 N9 meta 的 addenda。
     以下为 v1.0 原说明：
     BioRadar 移动 APP 前端冻结版接口契约（v1.0）。
     严格对齐后端《09-本体函数》6固定入参/5固定输出与四态防假零规范，支持直接导入 Apifox / Postman / Swagger。
@@ -41,6 +44,8 @@ tags:
     description: v1.1 通知与已读（更正、撤回置顶）
   - name: Meta
     description: v1.1 数据说明
+  - name: Tags
+    description: v1.2 标签点击页：同类流（N10）和概况卡（N11）
 
 components:
   parameters:
@@ -122,6 +127,7 @@ components:
             开放枚举，可能增加新值。已知 normal partial_coverage unresolved ambiguous，
             v1.1 加 slot_empty（这个来源还没接）、not_built（这类汇总还没建）、unreplayable（这段历史回放不了）、pending_review（等人工核对），
             以及 channel_not_covered（这个渠道没覆盖到）、pending_quota_exhausted（核查名额用完，还在排队）、history_closed（历史只开放到某一天）。
+            v1.2 加 summary_unavailable（这个标签暂时没有概况卡，前端按“暂无概况”显示，下面的同类流照常）。
             四态防假零：仅 normal 下的空列表允许展示 0；不认识的值按 partial_coverage 处理，显示 coverage_statement，不显示 0。
           example: normal
         message:
@@ -267,6 +273,64 @@ components:
           example: stated_done
         support_note: { type: string, nullable: true }
 
+    EntityTag:
+      type: object
+      description: |
+        v1.2 可点击的对象标签。tag_id 当不透明字符串用，只做相等比较和建索引，APP 不自己造标签。
+        企业和药品的 tag_id 是上游库里的规范编号（entity_resolve 返回的那个，原样使用）；
+        靶点是 target: 加标准基因符号；适应症是 indication: 加标准疾病编号（只在上游对得上时才有）；
+        技术路线是受控短码（如 modality:adc）；事件类型如 event:approval。
+      required: [tag_id, kind, label]
+      properties:
+        tag_id: { type: string, example: "target:ERBB2" }
+        kind:
+          type: string
+          description: 开放枚举。已知 org 企业、drug 药品、target 靶点、indication 适应症、modality 技术路线、event_type 事件类型。不认识的值当普通标签显示
+          example: target
+        label: { type: string, nullable: true, description: 显示名；未知标签时可能为 null, example: HER2 }
+
+    CommentaryStats:
+      type: object
+      description: v1.2 评议统计。评议人数多不代表事实更可靠，不要把它算进把握度。
+      properties:
+        primary_source_count: { type: integer, description: 原始信源数 }
+        commentator_count: { type: integer, description: 评议人数 }
+        folded_mention_count: { type: integer, description: 被折叠的“另有 N 位提及” }
+
+    Commentary:
+      type: object
+      description: |
+        v1.2 专家评议（挂在事实卡或线索卡上）。放在文章 blocks 里时 type=expert_commentary，这些字段平铺在块上。
+        一律是“观点摘录，未核实”，用琥珀色标记。
+      properties:
+        commentary_id: { type: string }
+        author_name: { type: string }
+        author_handle: { type: string }
+        platform: { type: string, description: 开放枚举。已知 x bluesky, example: x }
+        account_tier: { type: string, description: 开放枚举。已知 official_fast 官方快讯、media 媒体、expert 专家, example: expert }
+        posted_at: { type: string, example: "2026-12-06 10:05" }
+        source_url: { type: string }
+        quote_original: { type: string, description: 原帖里的一两句原文 }
+        points_zh: { type: array, items: { type: string }, description: 2 到 4 条中文要点 }
+        stance: { type: string, description: 开放枚举。已知 support 支持、question 质疑、supplement 补充, example: support }
+        has_image_unread: { type: boolean, description: 帖子带图，但要点没有读图 }
+        verify_status: { type: string, description: 固定为 opinion_extracted_unverified（观点摘录，未核实）, example: opinion_extracted_unverified }
+
+    LeadObject:
+      type: object
+      description: |
+        v1.2 线索卡的 lead 对象（社媒独有、还没有官方来源证实的消息）。放在文章 blocks 里时 type=lead_notice，这些字段平铺在块上。
+        注意：文章顶层的 lead 仍是 v1.1 的导语字符串，不是这个对象。
+      properties:
+        claim_zh: { type: string, description: 说了什么 }
+        claimed_by: { type: string, description: 谁说的 }
+        unverified_note: { type: string, description: "固定文案类，如“某某的说法，未经官方证实”" }
+        alternatives: { type: array, items: { type: string }, description: 别的解释 }
+        confirm_if: { type: string, description: 看到什么算证实 }
+        refute_if: { type: string, description: 看到什么算证伪 }
+        promoted_to_card_id: { type: string, nullable: true, description: 日后被官方证实并入某张事实卡时填 }
+        lead_days: { type: integer, nullable: true, description: 比官方早了几天 }
+
     StatItem:
       type: object
       description: 数字原样显示，前端不许自己算、不许四舍五入。
@@ -288,7 +352,8 @@ components:
       type: object
       required: [block_id, type]
       description: |
-        正文块。type 是开放枚举，已知 heading paragraph bullet_list stat_row figure table callout coverage_note judgment_box；
+        正文块。type 是开放枚举，已知 heading paragraph bullet_list stat_row figure table callout coverage_note judgment_box，
+        v1.2 加 expert_commentary（专家评议，字段见 Commentary，平铺在块上）和 lead_notice（线索卡提示，字段见 LeadObject，平铺在块上）；
         遇到不认识的 type 直接跳过。各 type 用到的字段：
         heading(level,text)；paragraph(text,nature,citation_ids)；bullet_list(items)；stat_row(items)；
         figure(media_sha256,caption,citation_id)；table(columns,rows,caption,citation_ids)；
@@ -311,6 +376,28 @@ components:
         rows: { type: array, items: { type: array, items: { type: string } } }
         tone: { type: string, description: "开放枚举：info warn", example: info }
         judgment_id: { type: string }
+        # v1.2：expert_commentary 的字段
+        commentary_id: { type: string }
+        author_name: { type: string }
+        author_handle: { type: string }
+        platform: { type: string }
+        account_tier: { type: string }
+        posted_at: { type: string }
+        source_url: { type: string }
+        quote_original: { type: string }
+        points_zh: { type: array, items: { type: string } }
+        stance: { type: string }
+        has_image_unread: { type: boolean }
+        verify_status: { type: string }
+        # v1.2：lead_notice 的字段
+        claim_zh: { type: string }
+        claimed_by: { type: string }
+        unverified_note: { type: string }
+        alternatives: { type: array, items: { type: string } }
+        confirm_if: { type: string }
+        refute_if: { type: string }
+        promoted_to_card_id: { type: string, nullable: true }
+        lead_days: { type: integer, nullable: true }
 
     JudgmentStateStep:
       type: object
@@ -386,6 +473,11 @@ components:
         exportable_formats: { type: array, items: { type: string } }
         my_mark: { type: string, nullable: true, description: 开放枚举。已知 useful useless known；没有反馈为 null, example: useful }
         withdrawn: { type: boolean, description: Mock 在推文详情里额外给的，等价于 corrections 里有 withdrawal }
+        entity_tags: { type: array, items: { $ref: "#/components/schemas/EntityTag" }, description: v1.2 可选。可点击的对象标签；点开走 N10 }
+        unlinked_mentions: { type: array, items: { type: string }, description: v1.2 可选。原文提到但上游认不上库里对象的名字，只展示，不可点 }
+        commentary_stats: { $ref: "#/components/schemas/CommentaryStats" }
+        column_code: { type: string, description: "v1.2 可选。开放枚举：regulatory 监管、industry 产业、clinical 临床、research 科研、frontline 一线（社媒独有的线索卡在这一栏）", example: clinical }
+        card_kind: { type: string, description: "v1.2 可选。开放枚举：fact、judgment、lead（线索卡）", example: fact }
 
     ReportDoc:
       allOf:
@@ -421,6 +513,12 @@ components:
         topic_ids: { type: array, items: { type: string } }
         object_refs: { type: array, items: { $ref: "#/components/schemas/ObjectRef" } }
         judgment_state: { type: string, nullable: true, example: tracking }
+        entity_tags: { type: array, items: { $ref: "#/components/schemas/EntityTag" }, description: v1.2 可选 }
+        column_code: { type: string, description: "v1.2 可选。开放枚举：regulatory industry clinical research frontline", example: clinical }
+        commentary_count: { type: integer, description: v1.2 可选。评议条数；只显示数字，不要显示成“可信度” }
+        has_new_commentary: { type: boolean, description: v1.2 可选。有新增评议；只在列表项上提示，不把卡顶到最前 }
+        new_commentary_count: { type: integer, description: "v1.2 可选。用户上次看这张卡之后新增的评议条数，由 APP 后端算；has_new_commentary=false 时为 0 或不出现。显示“新增 N 条评议”", example: 2 }
+        card_kind: { type: string, description: "v1.2 可选。开放枚举：fact judgment lead", example: fact }
 
     NoticeItem:
       type: object
@@ -561,6 +659,7 @@ components:
       type: object
       properties:
         contract_version: { type: string, example: v1.1 }
+        addenda: { type: array, items: { type: string }, description: "v1.2 可选。已支持的增补版本，如 [v1.2]", example: ["v1.2"] }
         sources:
           type: array
           items:
@@ -942,6 +1041,16 @@ paths:
           in: query
           description: 只要这个时间之后的（YYYY-MM-DD 或 YYYY-MM-DD HH:mm）
           schema: { type: string }
+        - name: column
+          in: query
+          required: false
+          description: "v1.2 可选。按栏目筛，开放枚举：regulatory industry clinical research frontline。不认识的值返回空列表"
+          schema: { type: string }
+        - name: label
+          in: query
+          required: false
+          description: "v1.2 可选。按文字标签筛（卡上原有的 tags，如 药学与质量）。首页“药学”页签就是 label=药学与质量 的视图"
+          schema: { type: string, example: 药学与质量 }
         - $ref: "#/components/parameters/Page"
         - $ref: "#/components/parameters/PageSize"
       responses:
@@ -1245,6 +1354,82 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  # ===================== v1.2 增补：标签与社媒评议 =====================
+  /api/v1/mobile/tags/{tag_id}/feed:
+    get:
+      tags: [Tags]
+      summary: N10 标签同类流（v1.2）。返回结构与 feed 相同，另加 data.tag 和 data.total
+      description: |
+        tag_id 里有冒号，放进路径时要做 URL 编码，例如 target:ERBB2 写成 /api/v1/mobile/tags/target%3AERBB2/feed，
+        org:hkex:01801 写成 org%3Ahkex%3A01801。后端也接受没编码的冒号。tag_id 当不透明字符串用。
+        这是本地索引查出来的，应当很快。未知 tag_id 返回空列表和 total=0，不报错。
+      parameters:
+        - name: tag_id
+          in: path
+          required: true
+          description: 标签编号，要 URL 编码
+          schema: { type: string, example: "target:ERBB2" }
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+        - name: column
+          in: query
+          description: 可选。按栏目筛，取值同 column_code
+          schema: { type: string }
+      responses:
+        "200":
+          description: 同类推文列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/EnvelopeBase"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          tag: { $ref: "#/components/schemas/EntityTag" }
+                          total: { type: integer }
+                          items: { type: array, items: { $ref: "#/components/schemas/FeedItem" } }
+                          unread_notices: { type: integer }
+                          next_page: { type: integer, nullable: true }
+
+  /api/v1/mobile/tags/{tag_id}/summary:
+    get:
+      tags: [Tags]
+      summary: N11 标签概况卡（v1.2）
+      description: |
+        标签页顶上的概况卡。内容是定时预先算好的，不是点开时现算的，也不是大模型写的（source 固定 deterministic）。
+        企业、药品、靶点有概况；适应症、技术路线、事件类型初期没有：信封 status 为 summary_unavailable，
+        blocks 为空，带一句 coverage_statement，前端按“暂无概况”显示，下面的同类流照常。
+        tag_id 要 URL 编码，同 N10。
+      parameters:
+        - name: tag_id
+          in: path
+          required: true
+          schema: { type: string, example: "org:hkex:01801" }
+      responses:
+        "200":
+          description: 概况卡，或 summary_unavailable
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/EnvelopeBase"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          tag: { $ref: "#/components/schemas/EntityTag" }
+                          blocks: { type: array, items: { $ref: "#/components/schemas/Block" }, description: 复用文稿块：数字行、段落、列表等 }
+                          counts_by_column:
+                            type: object
+                            description: 各栏条数，键是 column_code
+                            additionalProperties: { type: integer }
+                          computed_at: { type: string, example: "2026-12-07 06:00" }
+                          source: { type: string, description: 固定 deterministic, example: deterministic }
 
   /api/v1/mobile/meta:
     get:

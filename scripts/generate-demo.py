@@ -7,7 +7,7 @@ from threading import Thread
 from urllib.request import Request, urlopen
 
 root = Path(__file__).resolve().parents[1]
-mock = run_path(str(next(root.glob("*/mock_server.py"))))
+mock = run_path(str(root / "BioRadar-APP接口契约与Mock服务-v1.1(1)/BioRadar-APP接口契约与Mock服务-v1.1/mock_server.py"))
 
 
 class QuietHandler(mock["MockHandler"]):

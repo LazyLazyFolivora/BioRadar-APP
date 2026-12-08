@@ -640,7 +640,7 @@ button:enabled:active {
   .touch-feedback { display: none; }
 }
 /* Generated-content backend. Legacy ontology filters remain available in offline/old-gateway mode. */
-.content-backend #pulseSubTabs, .content-backend .live-filter-strip,
+.content-backend .live-filter-strip,
 .content-backend #scopeTriggerBtn + .search-pill, .content-backend .icon-btn-light,
 .content-backend #pulseTickerBar { display: none !important; }
 .content-backend #scopeTriggerBtn { pointer-events: none; }
@@ -689,3 +689,12 @@ button:enabled:active {
 .important-notice > strong { color: #98352e; }
 .content-actions [aria-pressed=true] { background: #e4f4ef; color: #0b695d; }
 @media (prefers-reduced-motion: reduce) { .reader-article * { scroll-behavior: auto !important; } }
+.entity-tags { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.entity-tag { border: 1px solid #c9dfda; background: #f1f8f6; color: #27665b; border-radius: 18px; padding: 8px 12px; min-height: 40px; font: inherit; font-size: 13px; cursor: pointer; }
+.entity-tag[aria-pressed=true] { background: #176c5e; color: #fff; }
+.entity-tag:focus-visible { outline: 2px solid #176c5e; outline-offset: 3px; }
+.expert-commentary, .lead-notice { padding: 18px; margin: 22px 0; border: 1px solid #e8d6ad; border-radius: 12px; background: #fffaf0; color: #654d22; line-height: 1.8; }
+.expert-commentary blockquote { margin: 12px 0; padding-left: 12px; border-left: 2px solid #caa15d; }
+.expert-commentary small { display: block; overflow-wrap: anywhere; }
+.expert-commentary ul { padding-left: 20px; }
+.commentary-count { font-size: 12px; color: #846024; }

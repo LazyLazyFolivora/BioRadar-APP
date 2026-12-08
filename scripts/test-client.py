@@ -147,7 +147,7 @@ def connected(page, api):
 
 
 def main():
-    mock = run_path(str(next(ROOT.glob("*/mock_server.py"))))
+    mock = run_path(str(ROOT / "BioRadar-APP接口契约与Mock服务-v1.1(1)/BioRadar-APP接口契约与Mock服务-v1.1/mock_server.py"))
     assets = functools.partial(SimpleHTTPRequestHandler, directory=ASSETS)
     with serve(assets) as origin, serve(mock["MockHandler"]) as api, sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="msedge")

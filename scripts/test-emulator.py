@@ -18,7 +18,7 @@ APP = "cn.bioradar.mobile"
 
 @contextlib.contextmanager
 def serve_mock():
-    mock = run_path(str(next(ROOT.glob("*/mock_server.py"))))
+    mock = run_path(str(ROOT / "BioRadar-APP接口契约与Mock服务-v1.1(1)/BioRadar-APP接口契约与Mock服务-v1.1/mock_server.py"))
     with ThreadingHTTPServer(("127.0.0.1", 0), mock["MockHandler"]) as server:
         Thread(target=server.serve_forever, daemon=True).start()
         try:

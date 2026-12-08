@@ -178,6 +178,8 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
         since: str | None = None,
         category: str = "all",
         track: str = "all",
+        column: str | None = None,
+        label: str | None = None,
     ):
         from datetime import datetime
 
@@ -201,12 +203,14 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
             since=since_date,
             document_kind=kind,
             brief_only=True,
+            column=column,
+            label=label,
         )
         state, message = contents.empty_state() if not selected.items else ("ready", "ok")
         with db.session.begin() as session:
             for item in sorted(selected.items, key=lambda item: item.id):
                 receive(session, owner, item.id)
-            items = decorate_summaries(session, selected.items)
+            items = decorate_summaries(session, selected.items, owner)
             unread = session.scalar(
                 select(func.count())
                 .select_from(Notification)

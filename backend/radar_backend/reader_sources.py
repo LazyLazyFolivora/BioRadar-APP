@@ -59,11 +59,25 @@ def source_metadata(payload):
         fresh = {}
     health = payload.get("sources_latest_fetched_at") or {}
     sources = []
+    retired = (
+        payload.get("retired_sources") or (payload.get("coverage_ledger") or {}).get("retired_sources") or []
+    )
+    retired_codes = (
+        set(retired)
+        if isinstance(retired, dict)
+        else {
+            value if isinstance(value, str) else value.get("source_id") or value.get("code")
+            for value in retired
+            if isinstance(value, (str, dict))
+        }
+    )
     for code, value in fresh.items():
         if not isinstance(value, str):
             continue
         name = SOURCE_NAMES.get(code) or SOURCE_NAMES.get(code.split("_")[0]) or "其他公开资料"
         state = (health.get(code) or {}).get("health_status") if isinstance(health.get(code), dict) else None
+        if code in retired_codes:
+            state = "retired"
         sources.append(
             {
                 "code": code,

@@ -6,6 +6,8 @@ BioRadar 药研雷达 Mobile APP — 零依赖本地 Mock Server (v1.1)
 默认监听：http://127.0.0.1:8787  (支持完整 CORS 跨域，方便前端 H5 / uni-app / React / Flutter 联调)
 端口被占用时可换端口：环境变量 MOCK_PORT=8788，或命令行参数 python mock_server.py 8788
 
+v1.2 增补 = 只加可选字段、开放枚举新值和两个新接口（N10 标签同类流、N11 标签概况），v1.0、v1.1 的一切照旧。
+
 v1.1 = v1.0 的 14 个接口原样保留（只加可选字段）+ 9 个新接口（推文流、推文/研报详情、导出、研判、通知、订阅、反馈、数据说明）。
 所有数据都是演示数据（信封里 mock=true），重启服务后内存状态（已读、订阅、反馈）恢复初始。
 """
@@ -877,6 +879,254 @@ _add_article(_make_doc(
     verify_status="verified_template",
 ))
 
+# ===================== v1.2 增补：标签与社媒评议（只加可选字段，不动已有的） =====================
+# 说明：下面所有社媒作者、账号、帖子链接、原文都是明显虚构的占位，不是真实的人或帖子。
+def _tag(tag_id, kind, label):
+    return {"tag_id": tag_id, "kind": kind, "label": label}
+
+
+T_HENGRUI = _tag("org:js:hengrui", "org", "江苏恒瑞医药")
+T_INNO = _tag("org:hkex:01801", "org", "信达生物")
+T_FRONT = _tag("org:js:frontier", "org", "前沿生物（南京）")
+T_PHARMA_A = _tag("org:demo:pharma_a", "org", "示例药业A")
+T_ADE = _tag("drug:L1:adebrelimab", "drug", "阿得贝利单抗")
+T_SEMA = _tag("drug:L1:semaglutide", "drug", "司美格鲁肽")
+T_NIM = _tag("drug:L1:nimodipine", "drug", "尼莫地平")
+T_PDL1 = _tag("target:CD274", "target", "PD-L1")
+T_PD1 = _tag("target:PDCD1", "target", "PD-1")
+T_CLDN = _tag("target:CLDN18", "target", "CLDN18.2")
+T_GLP1R = _tag("target:GLP1R", "target", "GLP-1R")
+T_BTK = _tag("target:BTK", "target", "BTK")
+T_IND_T2D = _tag("indication:MONDO_0005148", "indication", "2 型糖尿病")
+T_MOD_ADC = _tag("modality:adc", "modality", "抗体偶联药物")
+T_MOD_BI = _tag("modality:bispecific", "modality", "双特异性抗体")
+T_MOD_SIRNA = _tag("modality:sirna", "modality", "小核酸")
+T_EV_REG = _tag("event:trial_registered", "event_type", "试验登记")
+T_EV_SAFE = _tag("event:safety_communication", "event_type", "安全通讯")
+T_EV_TERM = _tag("event:trial_terminated", "event_type", "试验终止")
+T_EV_READ = _tag("event:clinical_readout", "event_type", "临床数据披露")
+T_EV_NDA = _tag("event:nda_accepted", "event_type", "上市申请受理")
+
+
+def _comm(cid, name, handle, platform, tier, posted_at, url, quote, points, stance, image=False):
+    return {"commentary_id": cid, "author_name": name, "author_handle": handle, "platform": platform,
+            "account_tier": tier, "posted_at": posted_at, "source_url": url, "quote_original": quote,
+            "points_zh": points, "stance": stance, "has_image_unread": image,
+            "verify_status": "opinion_extracted_unverified"}
+
+
+def _comm_block(c):
+    b = {"type": "expert_commentary"}
+    b.update(c)
+    return b
+
+
+def _lead_block(lead):
+    b = {"type": "lead_notice"}
+    b.update(lead)
+    return b
+
+
+def _append_blocks(doc, blocks):
+    n = len(doc["blocks"])
+    for i, b in enumerate(blocks, 1):
+        nb = {"block_id": f"b{n + i}"}
+        nb.update(b)
+        doc["blocks"].append(nb)
+
+
+# 每篇推文的标签、栏目、卡片类型（已有 8 篇）
+_V12_META = {
+    "art_20261206_001": dict(column="clinical", card="fact", unlinked=["SHR-8068", "晚期胆道癌"],
+                             tags=[T_HENGRUI, T_ADE, T_PDL1, T_EV_REG]),
+    "art_20261206_002": dict(column="industry", card="fact", unlinked=["IBI363", "IBI343"],
+                             tags=[T_INNO, T_PD1, T_CLDN, T_MOD_ADC, T_MOD_BI]),
+    "art_20261205_003": dict(column="regulatory", card="fact", unlinked=[],
+                             tags=[T_SEMA, T_GLP1R, T_IND_T2D, T_EV_SAFE]),
+    "art_20261206_004": dict(column="regulatory", card="judgment", unlinked=[],
+                             tags=[T_PHARMA_A, T_NIM]),
+    "art_20261204_005": dict(column="clinical", card="fact", unlinked=[],
+                             tags=[T_BTK, T_EV_TERM]),
+    "art_20261203_006": dict(column="research", card="fact", unlinked=["FB7023"],
+                             tags=[T_FRONT, T_MOD_SIRNA, T_EV_READ]),
+    "art_20261204_007": dict(column="clinical", card="fact", unlinked=[], tags=[T_NIM]),
+    "art_20261206_008": dict(column="clinical", card="fact", unlinked=[], tags=[T_BTK, T_EV_TERM]),
+}
+
+# 文字标签：“药学与质量”视图（首页“药学”页签用）
+ARTICLES["art_20261206_004"]["tags"].append("药学与质量")
+ARTICLES["art_20261204_007"]["tags"].append("药学与质量")
+
+_V12_COMMENTARY = {
+    "art_20261206_001": [
+        _comm("cmt_001_1", "示例专家甲", "@example_expert_a", "x", "expert", "2026-12-06 10:05",
+              "https://example.org/post/1", "（示例原文）登记信息和公司此前披露的方向是吻合的。",
+              ["认为登记内容与此前披露的方向一致", "提醒这只是登记，不是结果"], "support"),
+        _comm("cmt_001_2", "示例媒体乙", "@example_media_b", "bluesky", "media", "2026-12-06 11:20",
+              "https://example.org/post/2", "（示例原文）预计完成时间只是计划，后面可能改。",
+              ["指出预计完成时间只是登记时的计划", "建议等登记更新后再判断进度"], "question"),
+        _comm("cmt_001_3", "示例专家丙", "@example_expert_c", "x", "expert", "2026-12-06 13:40",
+              "https://example.org/post/3", "（示例原文）同类联合方案在别的瘤种里也有登记，可以对照。",
+              ["补充说同类联合方案在其他瘤种也有登记", "可作对照，但不能直接外推"], "supplement"),
+    ],
+    "art_20261205_003": [
+        _comm("cmt_003_1", "示例官方快讯号", "@example_official_fast", "x", "official_fast", "2026-12-05 18:30",
+              "https://example.org/post/4", "（示例原文）安全通讯已发布，说明书同步更新。",
+              ["快讯转述通讯已发布", "提到说明书风险提示同步更新"], "supplement"),
+    ],
+    "art_20261204_005": [
+        _comm("cmt_005_1", "示例专家丁", "@example_expert_d", "bluesky", "expert", "2026-12-04 12:10",
+              "https://example.org/post/5", "（示例原文）见图：终止原因栏写的是申办方决定。",
+              ["帖子配图里提到终止原因是申办方决定（要点没有读图，只据正文）", "认为不宜读成机制失败"], "supplement", True),
+        _comm("cmt_005_2", "示例媒体戊", "@example_media_e", "x", "media", "2026-12-04 14:00",
+              "https://example.org/post/6", "（示例原文）终止原因登记里没写清楚，还要等公告。",
+              ["指出登记里终止原因写得不清楚", "建议等企业公告"], "question"),
+    ],
+}
+_V12_COMM_STATS = {
+    "art_20261206_001": (1, 3, 0),
+    "art_20261205_003": (1, 1, 4),
+    "art_20261204_005": (1, 2, 0),
+}
+_V12_NEW_COMM = {"art_20261206_001": 2, "art_20261205_003": 1}  # 用户上次看之后新增的评议条数
+
+for _id, _m in _V12_META.items():
+    _a = ARTICLES[_id]
+    _a["entity_tags"] = _m["tags"]
+    _a["unlinked_mentions"] = _m["unlinked"]
+    _a["column_code"] = _m["column"]
+    _a["card_kind"] = _m["card"]
+    _cm = _V12_COMMENTARY.get(_id, [])
+    if _cm:
+        _append_blocks(_a, [_comm_block(c) for c in _cm])
+    _pc, _nc, _fc = _V12_COMM_STATS.get(_id, (_a["based_on"]["originals"], 0, 0))
+    _a["commentary_stats"] = {"primary_source_count": _pc, "commentator_count": _nc, "folded_mention_count": _fc}
+
+# --- 两条线索卡（社媒独有，还没有官方来源证实） ---
+_LEAD1_COMM = _comm("cmt_009_1", "示例专家甲", "@example_expert_a", "x", "expert", "2026-12-03 18:10",
+                    "https://example.org/post/7", "（示例原文）听说这个联合方案的三期已经在药审中心挂出来了。",
+                    ["称这个联合方案的三期已在药审中心挂出", "没有给出登记号"], "support")
+_LEAD1 = {
+    "claim_zh": "社媒称恒瑞 SHR-8068 联合阿得贝利单抗胆道癌三期已在药审中心登记",
+    "claimed_by": "示例专家甲（@example_expert_a）",
+    "unverified_note": "示例专家甲的说法，发出时未经官方证实",
+    "alternatives": ["可能是把另一项登记记错了", "可能说的是计划，不是已经登记"],
+    "confirm_if": "药审中心登记平台出现对应登记号，状态为进行中",
+    "refute_if": "复看日前登记平台查不到，且企业没有任何公告",
+    "promoted_to_card_id": SIGNALS[0]["event_id"],
+    "lead_days": 3,
+}
+_add_article(_make_doc(
+    "art_20261203_009", "article", "news",
+    "社媒线索：恒瑞联合方案胆道癌三期或已登记（12-06 官方登记已证实）",
+    "12 月 3 日有社媒说这项三期已登记，当时没有官方来源；12 月 6 日药审中心登记出现，比官方早 3 天。",
+    "2026-12-03 18:20", ["topic_frontier"], ["线索", "三期"], [_OBJ_ADE], "judgment_note",
+    [
+        _callout("warn", "这是社媒上的说法，发出时未经官方证实。"),
+        _p("12 月 3 日，示例专家甲在社媒上称，苏州盛迪亚的 SHR-8068 联合阿得贝利单抗胆道癌三期已在药审中心登记，没有给出登记号。",
+           "clue", []),
+        _p("12 月 6 日，药审中心登记平台出现登记号 CTR20254313，状态为进行中，与这条说法相符。", "fact", ["c1"]),
+    ],
+    [_cit("c1", "ctr")],
+    _cp(original=("ok", "1 份官方登记原件，可点开；社媒说法本身没有官方来源"),
+        verification=("pending", "社媒部分是观点摘录，未核实"),
+        corroboration=("ok", "后来被官方登记证实"),
+        replay=("missing", "这类线索还没做过历史回放")),
+    verify_status="pending",
+))
+_add_article(_make_doc(
+    "art_20261206_010", "article", "news",
+    "社媒线索：示例药业A 尼莫地平改良制剂或已递交上市申请（未经官方证实）",
+    "有社媒称示例药业A 已递交上市申请，药审中心登记平台暂时查不到，目前只是线索。",
+    "2026-12-06 21:40", ["topic_pharm7"], ["线索", "药学与质量"], [_OBJ_NIM], "judgment_note",
+    [
+        _callout("warn", "这是社媒上的说法，目前没有官方来源证实。"),
+        _p("12 月 6 日晚，示例媒体乙在社媒上称，示例药业A 的尼莫地平改良制剂已向药审中心递交上市申请。药审中心登记平台目前查不到对应受理记录。",
+           "clue", []),
+    ],
+    [],
+    _cp(original=("missing", "没有官方原件"),
+        verification=("pending", "社媒说法是观点摘录，未核实"),
+        corroboration=("missing", "没有第二处印证")),
+    verify_status="pending",
+))
+_LEAD2_COMM = _comm("cmt_010_1", "示例媒体乙", "@example_media_b", "bluesky", "media", "2026-12-06 21:30",
+                    "https://example.org/post/8", "（示例原文）据说改良制剂的上市申请已经递上去了。",
+                    ["称改良制剂的上市申请已递交", "没有给出受理号"], "support")
+_LEAD2 = {
+    "claim_zh": "社媒称示例药业A 的尼莫地平改良制剂已向药审中心递交上市申请",
+    "claimed_by": "示例媒体乙（@example_media_b）",
+    "unverified_note": "示例媒体乙的说法，未经官方证实",
+    "alternatives": ["可能只是递交了沟通交流申请，不是上市申请", "可能已递交但受理号还没公示"],
+    "confirm_if": "药审中心登记平台出现该品种的上市申请受理记录",
+    "refute_if": "复看日前查不到受理记录，且企业公告否认",
+    "promoted_to_card_id": None,
+    "lead_days": None,
+}
+for _id, _lead, _cm, _tags, _col in (
+        ("art_20261203_009", _LEAD1, _LEAD1_COMM, [T_HENGRUI, T_ADE, T_PDL1, T_EV_REG], "frontline"),
+        ("art_20261206_010", _LEAD2, _LEAD2_COMM, [T_PHARMA_A, T_NIM, T_EV_NDA], "frontline")):
+    _a = ARTICLES[_id]
+    _append_blocks(_a, [_lead_block(_lead), _comm_block(_cm)])
+    _a["entity_tags"] = _tags
+    _a["unlinked_mentions"] = ["晚期胆道癌"] if _id == "art_20261203_009" else []
+    _a["column_code"] = _col
+    _a["card_kind"] = "lead"
+    _a["commentary_stats"] = {"primary_source_count": 1 if _id == "art_20261203_009" else 0,
+                              "commentator_count": 1, "folded_mention_count": 0}
+
+def _commentary_count(a):
+    return sum(1 for b in a["blocks"] if b["type"] == "expert_commentary")
+
+
+# 标签注册表：tag_id -> 标签（从卡上收集，N10、N11 用）。tag_id 只当不透明字符串。
+TAG_REG = {}
+for _a in ARTICLES.values():
+    for _t in _a.get("entity_tags", []):
+        TAG_REG.setdefault(_t["tag_id"], _t)
+COLUMN_CODES = ["regulatory", "industry", "clinical", "research", "frontline"]
+TAG_KIND_BY_PREFIX = {"org": "org", "drug": "drug", "target": "target", "indication": "indication",
+                      "modality": "modality", "event": "event_type"}
+
+
+def _tag_arts(tag_id, column=None):
+    arts = [a for a in ARTICLES.values() if any(t["tag_id"] == tag_id for t in a.get("entity_tags", []))
+            and (not column or a.get("column_code") == column)]
+    return sorted(arts, key=lambda a: a["published_at"], reverse=True)
+
+
+def _tag_obj(tag_id):
+    t = TAG_REG.get(tag_id)
+    if t:
+        return dict(t)
+    return {"tag_id": tag_id, "kind": TAG_KIND_BY_PREFIX.get(tag_id.split(":", 1)[0]), "label": None}
+
+
+def build_tag_summary(tag_id):
+    tag = _tag_obj(tag_id)
+    arts = _tag_arts(tag_id)
+    counts = {c: 0 for c in COLUMN_CODES}
+    for a in arts:
+        counts[a["column_code"]] = counts.get(a["column_code"], 0) + 1
+    data = {"tag": tag, "blocks": [], "counts_by_column": counts, "computed_at": "2026-12-07 06:00",
+            "source": "deterministic"}
+    if tag["kind"] not in ("org", "drug", "target") or not arts:
+        return data, "summary_unavailable", "这类标签暂时没有概况卡，按“暂无概况”显示；下面的同类流照常。"
+    src = {"org": "上游 facts_fetch(mode=profile) 的企业档案", "drug": "上游 facts_fetch(mode=profile) 的药品档案",
+           "target": "上游 scope_slice(entity_type=target) 的圈选结果"}[tag["kind"]]
+    ncols = sum(1 for v in counts.values() if v)
+    blocks = [
+        _stat(("相关内容", str(len(arts)), "条", "本地同类卡", []),
+              ("最近一条", arts[0]["published_at"][:10], "", "发布日期", []),
+              ("涉及栏目", str(ncols), "个", "分布见 counts_by_column", [])),
+        _p(f"{tag['label']}：本地共有 {len(arts)} 条相关内容。概况取自{src}（Mock 里用本地示例代替）。", "fact", []),
+        _ul(*[(a["title"], "fact" if a["card_kind"] != "lead" else "clue", []) for a in arts[:3]]),
+        _cov("概况由程序按定时任务预先算好，不是大模型写的，也不是点开时现算的；数字原样显示。"),
+    ]
+    data["blocks"] = _number(blocks)
+    return data, "normal", "概况每天早上预先算好一次，只统计本地已入库的卡。"
+
+
 # 文稿 ID -> 对应 v1.0 SIGNALS 事件（用于 pulse 里补 doc_id/headline/lead）
 EVENT_DOC = {
     SIGNALS[0]["event_id"]: "art_20261206_001",
@@ -1053,6 +1303,11 @@ def _feed_item(a):
         "nature_label": a["nature_label"], "verify_status": a["verify"]["status"],
         "tags": a["tags"], "topic_ids": a["topic_ids"], "object_refs": a["object_refs"],
         "judgment_state": j["state"] if j else None,
+        # v1.2 可选字段
+        "entity_tags": a.get("entity_tags", []), "column_code": a.get("column_code"),
+        "commentary_count": _commentary_count(a), "has_new_commentary": a["doc_id"] in _V12_NEW_COMM,
+        "new_commentary_count": _V12_NEW_COMM.get(a["doc_id"], 0),
+        "card_kind": a.get("card_kind", "fact"),
     }
 
 
@@ -1251,6 +1506,16 @@ INDEX_LINKS_V11 = [
     ("/api/v1/mobile/objects/event:evt_btk_term_01", "GET /api/v1/mobile/objects/event:evt_btk_term_01", "06 事件对象（header + sections）"),
     ("/api/v1/mobile/objects/site:demo:plant_b", "GET /api/v1/mobile/objects/site:demo:plant_b", "06 场地对象（header + sections）"),
 ]
+INDEX_LINKS_V12 = [
+    ("/api/v1/mobile/feed?column=frontline", "GET /api/v1/mobile/feed?column=frontline", "v1.2 推文流按栏目筛（线索卡在“一线”栏）"),
+    ("/api/v1/mobile/feed?label=药学与质量", "GET /api/v1/mobile/feed?label=药学与质量", "v1.2 推文流按文字标签筛（药学页签）"),
+    ("/api/v1/mobile/articles/art_20261206_001", "GET /api/v1/mobile/articles/art_20261206_001", "v1.2 带 3 条评议的推文（支持、质疑、补充各一）"),
+    ("/api/v1/mobile/articles/art_20261203_009", "GET /api/v1/mobile/articles/art_20261203_009", "v1.2 线索卡（已被官方证实，lead_days=3）"),
+    ("/api/v1/mobile/articles/art_20261206_010", "GET /api/v1/mobile/articles/art_20261206_010", "v1.2 线索卡（未证实）"),
+    ("/api/v1/mobile/tags/target%3ABTK/feed", "GET /api/v1/mobile/tags/target%3ABTK/feed", "N10 标签同类流（tag_id 里的冒号编码成 %3A）"),
+    ("/api/v1/mobile/tags/org%3Ahkex%3A01801/summary", "GET /api/v1/mobile/tags/org%3Ahkex%3A01801/summary", "N11 标签概况（企业）"),
+    ("/api/v1/mobile/tags/modality%3Aadc/summary", "GET /api/v1/mobile/tags/modality%3Aadc/summary", "N11 summary_unavailable 示例（技术路线）"),
+]
 INDEX_POSTS_V11 = [
     "POST /api/v1/mobile/notifications/read  {\"notice_ids\":[\"ntc_001\"]} 或 {\"all\":true}",
     "POST /api/v1/mobile/topics/{topic_id}/subscribe  {\"push\":true}",
@@ -1263,6 +1528,7 @@ def build_index_html(port):
         return "\n".join(f'<li><a href="{u}" target="_blank">{t}</a> — {d}</li>' for u, t, d in items)
 
     posts = "\n".join(f"<li><code>{p}</code></li>" for p in INDEX_POSTS_V11)
+    v12 = li(INDEX_LINKS_V12)
     return f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>BioRadar APP Mock Server v1.1</title>
 <style>body{{font-family:-apple-system,sans-serif;max-width:860px;margin:32px auto;padding:0 18px;color:#0F172A;background:#F5F7FA}}
@@ -1278,6 +1544,9 @@ a{{color:#0D9488;text-decoration:none;font-weight:600}} li{{margin:8px 0}}</styl
 </ul></div>
 <div class="card"><h3>v1.1 新接口：一键点击测试 GET</h3><ul>
 {li(INDEX_LINKS_V11)}
+</ul></div>
+<div class="card"><h3>v1.2 增补（标签与社媒评议）：一键点击测试 GET</h3><ul>
+{v12}
 </ul></div>
 <div class="card"><h3>v1.1 新接口：POST（用 curl 或前端发请求）</h3><ul>
 {posts}
@@ -1681,14 +1950,34 @@ class MockHandler(BaseHTTPRequestHandler):
             kind = qs.get("kind", "all")
             topic = qs.get("topic_id")
             since = qs.get("since")
+            column = qs.get("column")
+            label = qs.get("label")
             arts = sorted(ARTICLES.values(), key=lambda a: a["published_at"], reverse=True)
             items = [_feed_item(a) for a in arts
                      if kind in ("all", "") or a["kind"] == kind
                      if not topic or topic in a["topic_ids"]
-                     if not since or a["published_at"] > since]
+                     if not since or a["published_at"] > since
+                     if not column or a.get("column_code") == column
+                     if not label or label in a["tags"]]
             chunk, nxt = _page(items, qs)
             return self._send_json(envelope({"items": chunk, "unread_notices": unread_notices(), "next_page": nxt},
                                             total=len(items), cov=_coverage(31, 43)))
+
+        # v1.2 N10 标签同类流、N11 标签概况（tag_id 里有冒号，路径里要 URL 编码，这里先解码再用）
+        if path.startswith(M + "tags/") and path.endswith("/feed"):
+            tag_id = urllib.parse.unquote(path[len(M + "tags/"):-len("/feed")])
+            arts = _tag_arts(tag_id, qs.get("column") or None)
+            items = [_feed_item(a) for a in arts]
+            chunk, nxt = _page(items, qs)
+            tag = _tag_obj(tag_id)
+            return self._send_json(envelope({"tag": tag, "items": chunk, "total": len(items),
+                                             "unread_notices": unread_notices(), "next_page": nxt},
+                                            total=len(items), cov=_coverage(31, 43)))
+
+        if path.startswith(M + "tags/") and path.endswith("/summary"):
+            tag_id = urllib.parse.unquote(path[len(M + "tags/"):-len("/summary")])
+            data, st, cov_text = build_tag_summary(tag_id)
+            return self._send_json(envelope(data, status=st, coverage=cov_text))
 
         # N2 推文详情
         if path.startswith(M + "articles/"):
@@ -1775,7 +2064,7 @@ class MockHandler(BaseHTTPRequestHandler):
                 ],
                 "enums": {
                     "status": ["normal", "partial_coverage", "unresolved", "ambiguous", "slot_empty", "not_built", "unreplayable", "pending_review",
-                               "channel_not_covered", "pending_quota_exhausted", "history_closed"],
+                               "channel_not_covered", "pending_quota_exhausted", "history_closed", "summary_unavailable"],
                     "result_nature": ["fact", "clue", "judgment"],
                     "biocheck_status": ["passed", "pending", "flagged", "insufficient", "not_applicable", "verified_template", "pending_quota_exhausted"],
                     "object_layer": ["L1", "L2", "L3", "org", "target", "event", "site", "disease", "modality", "literature", "regulatory_doc"],
@@ -1784,7 +2073,16 @@ class MockHandler(BaseHTTPRequestHandler):
                     "notice_type": ["new_doc", "correction", "withdrawal", "judgment_update", "topic_update", "terminal_closure"],
                     "confidence_state": ["ok", "partial", "missing", "pending", "unreplayed"],
                     "support_level": ["stated_done", "stated_plan", "reported_at_meeting", "inferred"],
+                    # v1.2 增补
+                    "tag_kind": ["org", "drug", "target", "indication", "modality", "event_type"],
+                    "column_code": ["regulatory", "industry", "clinical", "research", "frontline"],
+                    "card_kind": ["fact", "judgment", "lead"],
+                    "block_type_v12": ["expert_commentary", "lead_notice"],
+                    "commentary_platform": ["x", "bluesky"],
+                    "commentary_account_tier": ["official_fast", "media", "expert"],
+                    "commentary_stance": ["support", "question", "supplement"],
                 },
+                "addenda": ["v1.2"],
             }))
 
         # 2. Scope options

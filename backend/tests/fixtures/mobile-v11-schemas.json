@@ -1,7 +1,870 @@
 {
-  "source": "BioRadar-APP接口契约与Mock服务-v1.1\\openapi.yaml",
   "components": {
+    "parameters": {
+      "SpaceCode": {
+        "name": "space_code",
+        "in": "query",
+        "description": "空间视域：GLOBAL / CN / 320000(江苏动态) / YRD / GBA / BTH",
+        "schema": {
+          "type": "string",
+          "default": "320000"
+        }
+      },
+      "ParkName": {
+        "name": "park_name",
+        "in": "query",
+        "description": "江苏园区下钻：全省 / 南京 / 苏州 BioBAY / 泰州医药城 / 连云港",
+        "schema": {
+          "type": "string",
+          "default": "全省"
+        }
+      },
+      "PoolId": {
+        "name": "pool_id",
+        "in": "query",
+        "description": "监测对象池：js_focus_43 / listed_600 / univ_coop",
+        "schema": {
+          "type": "string",
+          "default": "js_focus_43"
+        }
+      },
+      "GroupMode": {
+        "name": "group_mode",
+        "in": "query",
+        "description": "企业归并口径：group(含集团子公司) / legal_entity(仅单法人)",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "group",
+            "legal_entity"
+          ],
+          "default": "group"
+        }
+      },
+      "BusinessDate": {
+        "name": "business_date",
+        "in": "query",
+        "description": "业务日 YYYY-MM-DD（阶段1默认今日）",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "AsOfDate": {
+        "name": "as_of_date",
+        "in": "query",
+        "description": "所知日 YYYY-MM-DD（防穿越回放口径）",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Page": {
+        "name": "page",
+        "in": "query",
+        "description": "页码，从 1 起",
+        "schema": {
+          "type": "integer",
+          "default": 1
+        }
+      },
+      "PageSize": {
+        "name": "page_size",
+        "in": "query",
+        "description": "每页条数，默认 10（通知默认 20），最大 50",
+        "schema": {
+          "type": "integer",
+          "default": 10
+        }
+      }
+    },
+    "responses": {
+      "NotFound": {
+        "description": "找不到对象。HTTP 404，信封 code 非 0，status 为 unresolved",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/EnvelopeBase"
+            }
+          }
+        }
+      },
+      "BadRequest": {
+        "description": "参数不合法。HTTP 400，信封 code 非 0，status 为 unresolved",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/EnvelopeBase"
+            }
+          }
+        }
+      }
+    },
     "schemas": {
+      "EnvelopeBase": {
+        "type": "object",
+        "required": [
+          "code",
+          "status",
+          "message",
+          "contract_version",
+          "coverage_statement",
+          "data"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 0
+          },
+          "status": {
+            "type": "string",
+            "description": "开放枚举，可能增加新值。已知 normal partial_coverage unresolved ambiguous，\nv1.1 加 slot_empty（这个来源还没接）、not_built（这类汇总还没建）、unreplayable（这段历史回放不了）、pending_review（等人工核对），\n以及 channel_not_covered（这个渠道没覆盖到）、pending_quota_exhausted（核查名额用完，还在排队）、history_closed（历史只开放到某一天）。\nv1.2 加 summary_unavailable（这个标签暂时没有概况卡，前端按“暂无概况”显示，下面的同类流照常）。\n四态防假零：仅 normal 下的空列表允许展示 0；不认识的值按 partial_coverage 处理，显示 coverage_statement，不显示 0。\n",
+            "example": "normal"
+          },
+          "message": {
+            "type": "string",
+            "example": "ok"
+          },
+          "contract_version": {
+            "type": "string",
+            "example": "v1.1"
+          },
+          "coverage_statement": {
+            "type": "string",
+            "example": "按已核江苏省重点标杆企集团口径及官方结构化源统计；未核属地单列。"
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/Coverage"
+          },
+          "sources_fresh_to": {
+            "type": "object",
+            "description": "各来源采到哪一天，只在“数据说明”页或长按时显示",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "example": {
+              "cde": "2026-12-05",
+              "clinicaltrials": "2026-12-05"
+            }
+          },
+          "mock": {
+            "type": "boolean",
+            "description": "Mock 服务返回 true，真服务不返回或返回 false。mock=true 时页面角落显示“演示数据”"
+          },
+          "total": {
+            "type": "integer",
+            "example": 5
+          },
+          "data": {
+            "type": "object"
+          }
+        }
+      },
+      "SignalItem": {
+        "type": "object",
+        "required": [
+          "rank",
+          "event_id",
+          "title",
+          "result_nature",
+          "source_tier",
+          "biocheck_status"
+        ],
+        "properties": {
+          "rank": {
+            "type": "integer",
+            "example": 1
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "object_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "object_layer": {
+            "type": "string",
+            "description": "开放枚举，可能增加新值。已知 L1 L2 L3 org target event site disease modality literature regulatory_doc；不认识的值用通用对象页。",
+            "example": "L1"
+          },
+          "company_group": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "example": "cde_ctr"
+          },
+          "source_tier": {
+            "type": "string",
+            "description": "开放枚举，显示原字符串。已知 human_verified licensed_db official_structured public_kg model_or_media_clue。",
+            "example": "official_structured"
+          },
+          "result_nature": {
+            "type": "string",
+            "description": "开放枚举，可能增加新值。已知 fact clue judgment；上游叫 lead 的线索由 APP 后端转成 clue，前端若收到 lead 也当 clue 画；不认识的值按 clue 处理（琥珀虚线）。",
+            "example": "fact"
+          },
+          "biocheck_status": {
+            "type": "string",
+            "description": "开放枚举，可能增加新值。已知 passed pending flagged insufficient not_applicable verified_template（按固定模板生成的确定事实，当 passed）pending_quota_exhausted（当 pending）；不认识的值按 pending 处理。",
+            "example": "passed"
+          },
+          "version_id": {
+            "type": "string"
+          },
+          "disclosed_date_cst": {
+            "type": "string"
+          },
+          "late_arrival_note": {
+            "type": "string",
+            "nullable": true
+          },
+          "evidence_kind": {
+            "type": "string",
+            "description": "开放枚举。已知 text table image",
+            "example": "text"
+          },
+          "related_media": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "media_sha256": {
+                  "type": "string"
+                },
+                "page_no": {
+                  "type": "integer"
+                },
+                "caption": {
+                  "type": "string"
+                },
+                "preview_url": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "guardrail_note": {
+            "type": "string",
+            "nullable": true
+          },
+          "cross_domain_clues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "result_nature": {
+                  "type": "string",
+                  "example": "clue"
+                },
+                "algorithm_trigger": {
+                  "type": "string",
+                  "example": "M8_graph_ripple"
+                },
+                "summary": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "doc_id": {
+            "type": "string",
+            "description": "v1.1 可选。有对应推文时给出，点列表项进 N2"
+          },
+          "headline": {
+            "type": "string",
+            "description": "v1.1 可选"
+          },
+          "lead": {
+            "type": "string",
+            "description": "v1.1 可选"
+          }
+        }
+      },
+      "Coverage": {
+        "type": "object",
+        "description": "覆盖的分子分母。有就显示成“31/43 家已认准属地”，没有就不显示。",
+        "properties": {
+          "numerator": {
+            "type": "integer",
+            "example": 31
+          },
+          "denominator": {
+            "type": "integer",
+            "example": 43
+          },
+          "unit": {
+            "type": "string",
+            "example": "家企业已认准属地"
+          },
+          "as_of": {
+            "type": "string",
+            "example": "2026-12-06"
+          }
+        }
+      },
+      "ObjectRef": {
+        "type": "object",
+        "properties": {
+          "object_id": {
+            "type": "string",
+            "example": "drug:L1:adebrelimab"
+          },
+          "name": {
+            "type": "string"
+          },
+          "object_layer": {
+            "type": "string",
+            "description": "开放枚举，可能增加新值。已知 L1 L2 L3 org target event site disease modality literature regulatory_doc；不认识的值用通用对象页（header + sections）。",
+            "example": "L1"
+          }
+        }
+      },
+      "Verify": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "开放枚举，可能增加新值。已知 passed pending flagged insufficient not_applicable verified_template（按固定模板生成的确定事实，当 passed）pending_quota_exhausted（当 pending）；不认识的值按 pending 处理。",
+            "example": "passed"
+          },
+          "checked_at": {
+            "type": "string",
+            "example": "2026-12-06 08:28"
+          },
+          "checked_sentences": {
+            "type": "integer"
+          },
+          "unsupported_sentences": {
+            "type": "integer"
+          },
+          "allow_auto_publish": {
+            "type": "boolean",
+            "description": "v1.1 可选。false 的文稿不应出现在推文流里，若出现按“待核”标"
+          },
+          "mode": {
+            "type": "string",
+            "description": "v1.1 可选，不用显示。Mock 取 llm_polished_checked 或 template"
+          }
+        }
+      },
+      "ConfidencePart": {
+        "type": "object",
+        "description": "把握分段。不打总分，前端不许合成分数、星级或百分比。",
+        "properties": {
+          "part": {
+            "type": "string",
+            "description": "开放枚举，可能增加新值。已知 original verification mechanism graph corroboration replay coverage_and_freshness（覆盖和新鲜度：涉及的来源采到哪天、覆盖了多少）。",
+            "example": "original"
+          },
+          "label": {
+            "type": "string",
+            "example": "原件"
+          },
+          "state": {
+            "type": "string",
+            "description": "开放枚举，可能增加新值。已知 ok partial missing pending unreplayed；ok 绿、partial 和 pending 琥珀、missing 灰；unreplayed 琥珀色显示“未回放”，和灰色的 missing 区分；不认识的值按 pending 画。",
+            "example": "ok"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "Citation": {
+        "type": "object",
+        "description": "引用。version_id 有值时点角标调溯源接口弹抽屉。",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "c1"
+          },
+          "label": {
+            "type": "string",
+            "example": "CDE CTR20254313"
+          },
+          "tier": {
+            "type": "string",
+            "example": "官方登记"
+          },
+          "source_tier": {
+            "type": "string",
+            "description": "开放枚举，显示原字符串。已知 human_verified licensed_db official_structured public_kg model_or_media_clue。"
+          },
+          "version_id": {
+            "type": "string",
+            "nullable": true,
+            "example": "vid_ctr20254313"
+          },
+          "media_sha256": {
+            "type": "string",
+            "nullable": true
+          },
+          "card_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "support_level": {
+            "type": "string",
+            "description": "开放枚举，可能增加新值。原文到底支撑到哪一步：stated_done 原文说已经发生；stated_plan 原文只说了打算；reported_at_meeting 会议上报告的、还没正式发表；inferred 推出来的。不是 stated_done 的，角标旁显示 support_note。",
+            "example": "stated_done"
+          },
+          "support_note": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "EntityTag": {
+        "type": "object",
+        "description": "v1.2 可点击的对象标签。tag_id 当不透明字符串用，只做相等比较和建索引，APP 不自己造标签。\n企业和药品的 tag_id 是上游库里的规范编号（entity_resolve 返回的那个，原样使用）；\n靶点是 target: 加标准基因符号；适应症是 indication: 加标准疾病编号（只在上游对得上时才有）；\n技术路线是受控短码（如 modality:adc）；事件类型如 event:approval。\n",
+        "required": [
+          "tag_id",
+          "kind",
+          "label"
+        ],
+        "properties": {
+          "tag_id": {
+            "type": "string",
+            "example": "target:ERBB2"
+          },
+          "kind": {
+            "type": "string",
+            "description": "开放枚举。已知 org 企业、drug 药品、target 靶点、indication 适应症、modality 技术路线、event_type 事件类型。不认识的值当普通标签显示",
+            "example": "target"
+          },
+          "label": {
+            "type": "string",
+            "nullable": true,
+            "description": "显示名；未知标签时可能为 null",
+            "example": "HER2"
+          }
+        }
+      },
+      "CommentaryStats": {
+        "type": "object",
+        "description": "v1.2 评议统计。评议人数多不代表事实更可靠，不要把它算进把握度。",
+        "properties": {
+          "primary_source_count": {
+            "type": "integer",
+            "description": "原始信源数"
+          },
+          "commentator_count": {
+            "type": "integer",
+            "description": "评议人数"
+          },
+          "folded_mention_count": {
+            "type": "integer",
+            "description": "被折叠的“另有 N 位提及”"
+          }
+        }
+      },
+      "Commentary": {
+        "type": "object",
+        "description": "v1.2 专家评议（挂在事实卡或线索卡上）。放在文章 blocks 里时 type=expert_commentary，这些字段平铺在块上。\n一律是“观点摘录，未核实”，用琥珀色标记。\n",
+        "properties": {
+          "commentary_id": {
+            "type": "string"
+          },
+          "author_name": {
+            "type": "string"
+          },
+          "author_handle": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string",
+            "description": "开放枚举。已知 x bluesky",
+            "example": "x"
+          },
+          "account_tier": {
+            "type": "string",
+            "description": "开放枚举。已知 official_fast 官方快讯、media 媒体、expert 专家",
+            "example": "expert"
+          },
+          "posted_at": {
+            "type": "string",
+            "example": "2026-12-06 10:05"
+          },
+          "source_url": {
+            "type": "string"
+          },
+          "quote_original": {
+            "type": "string",
+            "description": "原帖里的一两句原文"
+          },
+          "points_zh": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "2 到 4 条中文要点"
+          },
+          "stance": {
+            "type": "string",
+            "description": "开放枚举。已知 support 支持、question 质疑、supplement 补充",
+            "example": "support"
+          },
+          "has_image_unread": {
+            "type": "boolean",
+            "description": "帖子带图，但要点没有读图"
+          },
+          "verify_status": {
+            "type": "string",
+            "description": "固定为 opinion_extracted_unverified（观点摘录，未核实）",
+            "example": "opinion_extracted_unverified"
+          }
+        }
+      },
+      "LeadObject": {
+        "type": "object",
+        "description": "v1.2 线索卡的 lead 对象（社媒独有、还没有官方来源证实的消息）。放在文章 blocks 里时 type=lead_notice，这些字段平铺在块上。\n注意：文章顶层的 lead 仍是 v1.1 的导语字符串，不是这个对象。\n",
+        "properties": {
+          "claim_zh": {
+            "type": "string",
+            "description": "说了什么"
+          },
+          "claimed_by": {
+            "type": "string",
+            "description": "谁说的"
+          },
+          "unverified_note": {
+            "type": "string",
+            "description": "固定文案类，如“某某的说法，未经官方证实”"
+          },
+          "alternatives": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "别的解释"
+          },
+          "confirm_if": {
+            "type": "string",
+            "description": "看到什么算证实"
+          },
+          "refute_if": {
+            "type": "string",
+            "description": "看到什么算证伪"
+          },
+          "promoted_to_card_id": {
+            "type": "string",
+            "nullable": true,
+            "description": "日后被官方证实并入某张事实卡时填"
+          },
+          "lead_days": {
+            "type": "integer",
+            "nullable": true,
+            "description": "比官方早了几天"
+          }
+        }
+      },
+      "StatItem": {
+        "type": "object",
+        "description": "数字原样显示，前端不许自己算、不许四舍五入。",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "subtext": {
+            "type": "string"
+          },
+          "citation_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "BlockItem": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "nature": {
+            "type": "string",
+            "description": "开放枚举：fact clue judgment；不认识的值按 clue 处理（琥珀）",
+            "example": "fact"
+          },
+          "citation_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Block": {
+        "type": "object",
+        "required": [
+          "block_id",
+          "type"
+        ],
+        "description": "正文块。type 是开放枚举，已知 heading paragraph bullet_list stat_row figure table callout coverage_note judgment_box，\nv1.2 加 expert_commentary（专家评议，字段见 Commentary，平铺在块上）和 lead_notice（线索卡提示，字段见 LeadObject，平铺在块上）；\n遇到不认识的 type 直接跳过。各 type 用到的字段：\nheading(level,text)；paragraph(text,nature,citation_ids)；bullet_list(items)；stat_row(items)；\nfigure(media_sha256,caption,citation_id)；table(columns,rows,caption,citation_ids)；\ncallout(tone,text)；coverage_note(text)；judgment_box(judgment_id)。\n",
+        "properties": {
+          "block_id": {
+            "type": "string",
+            "example": "b1"
+          },
+          "type": {
+            "type": "string",
+            "example": "paragraph"
+          },
+          "level": {
+            "type": "integer",
+            "description": "heading 的级别 1-3"
+          },
+          "text": {
+            "type": "string"
+          },
+          "nature": {
+            "type": "string",
+            "description": "开放枚举：fact clue judgment；不认识的值按 clue 处理",
+            "example": "fact"
+          },
+          "citation_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "citation_id": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "description": "bullet_list 用 BlockItem；stat_row 用 StatItem",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "media_sha256": {
+            "type": "string"
+          },
+          "caption": {
+            "type": "string"
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "tone": {
+            "type": "string",
+            "description": "开放枚举：info warn",
+            "example": "info"
+          },
+          "judgment_id": {
+            "type": "string"
+          },
+          "commentary_id": {
+            "type": "string"
+          },
+          "author_name": {
+            "type": "string"
+          },
+          "author_handle": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "account_tier": {
+            "type": "string"
+          },
+          "posted_at": {
+            "type": "string"
+          },
+          "source_url": {
+            "type": "string"
+          },
+          "quote_original": {
+            "type": "string"
+          },
+          "points_zh": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "stance": {
+            "type": "string"
+          },
+          "has_image_unread": {
+            "type": "boolean"
+          },
+          "verify_status": {
+            "type": "string"
+          },
+          "claim_zh": {
+            "type": "string"
+          },
+          "claimed_by": {
+            "type": "string"
+          },
+          "unverified_note": {
+            "type": "string"
+          },
+          "alternatives": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "confirm_if": {
+            "type": "string"
+          },
+          "refute_if": {
+            "type": "string"
+          },
+          "promoted_to_card_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "lead_days": {
+            "type": "integer",
+            "nullable": true
+          }
+        }
+      },
+      "JudgmentStateStep": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "example": "tracking"
+          },
+          "at": {
+            "type": "string",
+            "example": "2026-12-06 08:31"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "Judgment": {
+        "type": "object",
+        "description": "研判：值得盯、但还没坐实的判断。必须同时显示 alternatives（也可能是）和 falsifiers（出现以下情况则撤回）；priority 和 evidence_strength 是两回事，分开显示。",
+        "properties": {
+          "judgment_id": {
+            "type": "string",
+            "example": "jdg_20261206_003"
+          },
+          "claim": {
+            "type": "string"
+          },
+          "why_flagged": {
+            "type": "string",
+            "description": "可选，没有就不画那一行"
+          },
+          "alternatives": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "falsifiers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "review_by": {
+            "type": "string",
+            "example": "2027-01-05"
+          },
+          "state": {
+            "type": "string",
+            "description": "开放枚举，可能增加新值。已知 open tracking confirmed refuted expired corrected corroborated（同跟踪中，加“已有旁证”）retracted（同 refuted）closed（灰色加“已结案”）decayed（同 expired）。",
+            "example": "open"
+          },
+          "state_history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JudgmentStateStep"
+            }
+          },
+          "priority": {
+            "type": "string",
+            "description": "可选。开放枚举。已知 high normal",
+            "example": "high"
+          },
+          "evidence_strength": {
+            "type": "string",
+            "description": "可选。开放枚举。已知 single_source multi_source pattern",
+            "example": "single_source"
+          },
+          "alert_level": {
+            "type": "string",
+            "description": "可选，开放枚举。alert 预警；worth_watching_hint 值得跟（研判框标题写“值得跟”，不写“预警”）",
+            "example": "worth_watching_hint"
+          },
+          "event_key": {
+            "type": "string",
+            "description": "可选。同一件事的稳定键"
+          },
+          "doc_id": {
+            "type": "string",
+            "description": "列表和详情里带：提它的那篇推文"
+          },
+          "topic_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Mock 额外给的，方便按专题过滤"
+          }
+        }
+      },
+      "Correction": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "at": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "description": "开放枚举。已知 correction（更正）withdrawal（撤回）terminal_closure（事情有了结局，这条线到此结案；文稿顶部提示条写“已结案”加 summary）",
+            "example": "correction"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "before": {
+            "type": "string"
+          },
+          "after": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
       "Doc": {
         "type": "object",
         "description": "文稿。推文和研报共用一套结构，前端写一个渲染器就够。",
@@ -125,312 +988,33 @@
           "withdrawn": {
             "type": "boolean",
             "description": "Mock 在推文详情里额外给的，等价于 corrections 里有 withdrawal"
-          }
-        }
-      },
-      "ObjectRef": {
-        "type": "object",
-        "properties": {
-          "object_id": {
-            "type": "string",
-            "example": "drug:L1:adebrelimab"
           },
-          "name": {
-            "type": "string"
-          },
-          "object_layer": {
-            "type": "string",
-            "description": "开放枚举，可能增加新值。已知 L1 L2 L3 org target event site disease modality literature regulatory_doc；不认识的值用通用对象页（header + sections）。",
-            "example": "L1"
-          }
-        }
-      },
-      "Verify": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string",
-            "description": "开放枚举，可能增加新值。已知 passed pending flagged insufficient not_applicable verified_template（按固定模板生成的确定事实，当 passed）pending_quota_exhausted（当 pending）；不认识的值按 pending 处理。",
-            "example": "passed"
-          },
-          "checked_at": {
-            "type": "string",
-            "example": "2026-12-06 08:28"
-          },
-          "checked_sentences": {
-            "type": "integer"
-          },
-          "unsupported_sentences": {
-            "type": "integer"
-          },
-          "allow_auto_publish": {
-            "type": "boolean",
-            "description": "v1.1 可选。false 的文稿不应出现在推文流里，若出现按“待核”标"
-          },
-          "mode": {
-            "type": "string",
-            "description": "v1.1 可选，不用显示。Mock 取 llm_polished_checked 或 template"
-          }
-        }
-      },
-      "ConfidencePart": {
-        "type": "object",
-        "description": "把握分段。不打总分，前端不许合成分数、星级或百分比。",
-        "properties": {
-          "part": {
-            "type": "string",
-            "description": "开放枚举，可能增加新值。已知 original verification mechanism graph corroboration replay coverage_and_freshness（覆盖和新鲜度：涉及的来源采到哪天、覆盖了多少）。",
-            "example": "original"
-          },
-          "label": {
-            "type": "string",
-            "example": "原件"
-          },
-          "state": {
-            "type": "string",
-            "description": "开放枚举，可能增加新值。已知 ok partial missing pending unreplayed；ok 绿、partial 和 pending 琥珀、missing 灰；unreplayed 琥珀色显示“未回放”，和灰色的 missing 区分；不认识的值按 pending 画。",
-            "example": "ok"
-          },
-          "text": {
-            "type": "string"
-          }
-        }
-      },
-      "Block": {
-        "type": "object",
-        "required": [
-          "block_id",
-          "type"
-        ],
-        "description": "正文块。type 是开放枚举，已知 heading paragraph bullet_list stat_row figure table callout coverage_note judgment_box；\n遇到不认识的 type 直接跳过。各 type 用到的字段：\nheading(level,text)；paragraph(text,nature,citation_ids)；bullet_list(items)；stat_row(items)；\nfigure(media_sha256,caption,citation_id)；table(columns,rows,caption,citation_ids)；\ncallout(tone,text)；coverage_note(text)；judgment_box(judgment_id)。\n",
-        "properties": {
-          "block_id": {
-            "type": "string",
-            "example": "b1"
-          },
-          "type": {
-            "type": "string",
-            "example": "paragraph"
-          },
-          "level": {
-            "type": "integer",
-            "description": "heading 的级别 1-3"
-          },
-          "text": {
-            "type": "string"
-          },
-          "nature": {
-            "type": "string",
-            "description": "开放枚举：fact clue judgment；不认识的值按 clue 处理",
-            "example": "fact"
-          },
-          "citation_ids": {
+          "entity_tags": {
             "type": "array",
             "items": {
-              "type": "string"
-            }
+              "$ref": "#/components/schemas/EntityTag"
+            },
+            "description": "v1.2 可选。可点击的对象标签；点开走 N10"
           },
-          "citation_id": {
-            "type": "string"
-          },
-          "items": {
-            "type": "array",
-            "description": "bullet_list 用 BlockItem；stat_row 用 StatItem",
-            "items": {
-              "type": "object",
-              "additionalProperties": true
-            }
-          },
-          "media_sha256": {
-            "type": "string"
-          },
-          "caption": {
-            "type": "string"
-          },
-          "columns": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "rows": {
-            "type": "array",
-            "items": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          "tone": {
-            "type": "string",
-            "description": "开放枚举：info warn",
-            "example": "info"
-          },
-          "judgment_id": {
-            "type": "string"
-          }
-        }
-      },
-      "Citation": {
-        "type": "object",
-        "description": "引用。version_id 有值时点角标调溯源接口弹抽屉。",
-        "properties": {
-          "id": {
-            "type": "string",
-            "example": "c1"
-          },
-          "label": {
-            "type": "string",
-            "example": "CDE CTR20254313"
-          },
-          "tier": {
-            "type": "string",
-            "example": "官方登记"
-          },
-          "source_tier": {
-            "type": "string",
-            "description": "开放枚举，显示原字符串。已知 human_verified licensed_db official_structured public_kg model_or_media_clue。"
-          },
-          "version_id": {
-            "type": "string",
-            "nullable": true,
-            "example": "vid_ctr20254313"
-          },
-          "media_sha256": {
-            "type": "string",
-            "nullable": true
-          },
-          "card_id": {
-            "type": "string",
-            "nullable": true
-          },
-          "support_level": {
-            "type": "string",
-            "description": "开放枚举，可能增加新值。原文到底支撑到哪一步：stated_done 原文说已经发生；stated_plan 原文只说了打算；reported_at_meeting 会议上报告的、还没正式发表；inferred 推出来的。不是 stated_done 的，角标旁显示 support_note。",
-            "example": "stated_done"
-          },
-          "support_note": {
-            "type": "string",
-            "nullable": true
-          }
-        }
-      },
-      "Judgment": {
-        "type": "object",
-        "description": "研判：值得盯、但还没坐实的判断。必须同时显示 alternatives（也可能是）和 falsifiers（出现以下情况则撤回）；priority 和 evidence_strength 是两回事，分开显示。",
-        "properties": {
-          "judgment_id": {
-            "type": "string",
-            "example": "jdg_20261206_003"
-          },
-          "claim": {
-            "type": "string"
-          },
-          "why_flagged": {
-            "type": "string",
-            "description": "可选，没有就不画那一行"
-          },
-          "alternatives": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "falsifiers": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "review_by": {
-            "type": "string",
-            "example": "2027-01-05"
-          },
-          "state": {
-            "type": "string",
-            "description": "开放枚举，可能增加新值。已知 open tracking confirmed refuted expired corrected corroborated（同跟踪中，加“已有旁证”）retracted（同 refuted）closed（灰色加“已结案”）decayed（同 expired）。",
-            "example": "open"
-          },
-          "state_history": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/JudgmentStateStep"
-            }
-          },
-          "priority": {
-            "type": "string",
-            "description": "可选。开放枚举。已知 high normal",
-            "example": "high"
-          },
-          "evidence_strength": {
-            "type": "string",
-            "description": "可选。开放枚举。已知 single_source multi_source pattern",
-            "example": "single_source"
-          },
-          "alert_level": {
-            "type": "string",
-            "description": "可选，开放枚举。alert 预警；worth_watching_hint 值得跟（研判框标题写“值得跟”，不写“预警”）",
-            "example": "worth_watching_hint"
-          },
-          "event_key": {
-            "type": "string",
-            "description": "可选。同一件事的稳定键"
-          },
-          "doc_id": {
-            "type": "string",
-            "description": "列表和详情里带：提它的那篇推文"
-          },
-          "topic_ids": {
+          "unlinked_mentions": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "Mock 额外给的，方便按专题过滤"
-          }
-        }
-      },
-      "JudgmentStateStep": {
-        "type": "object",
-        "properties": {
-          "state": {
+            "description": "v1.2 可选。原文提到但上游认不上库里对象的名字，只展示，不可点"
+          },
+          "commentary_stats": {
+            "$ref": "#/components/schemas/CommentaryStats"
+          },
+          "column_code": {
             "type": "string",
-            "example": "tracking"
+            "description": "v1.2 可选。开放枚举：regulatory 监管、industry 产业、clinical 临床、research 科研、frontline 一线（社媒独有的线索卡在这一栏）",
+            "example": "clinical"
           },
-          "at": {
+          "card_kind": {
             "type": "string",
-            "example": "2026-12-06 08:31"
-          },
-          "note": {
-            "type": "string"
-          }
-        }
-      },
-      "Correction": {
-        "type": "object",
-        "properties": {
-          "revision": {
-            "type": "integer"
-          },
-          "at": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string",
-            "description": "开放枚举。已知 correction（更正）withdrawal（撤回）terminal_closure（事情有了结局，这条线到此结案；文稿顶部提示条写“已结案”加 summary）",
-            "example": "correction"
-          },
-          "summary": {
-            "type": "string"
-          },
-          "before": {
-            "type": "string"
-          },
-          "after": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string"
+            "description": "v1.2 可选。开放枚举：fact、judgment、lead（线索卡）",
+            "example": "fact"
           }
         }
       },
@@ -537,6 +1121,36 @@
             "type": "string",
             "nullable": true,
             "example": "tracking"
+          },
+          "entity_tags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntityTag"
+            },
+            "description": "v1.2 可选"
+          },
+          "column_code": {
+            "type": "string",
+            "description": "v1.2 可选。开放枚举：regulatory industry clinical research frontline",
+            "example": "clinical"
+          },
+          "commentary_count": {
+            "type": "integer",
+            "description": "v1.2 可选。评议条数；只显示数字，不要显示成“可信度”"
+          },
+          "has_new_commentary": {
+            "type": "boolean",
+            "description": "v1.2 可选。有新增评议；只在列表项上提示，不把卡顶到最前"
+          },
+          "new_commentary_count": {
+            "type": "integer",
+            "description": "v1.2 可选。用户上次看这张卡之后新增的评议条数，由 APP 后端算；has_new_commentary=false 时为 0 或不出现。显示“新增 N 条评议”",
+            "example": 2
+          },
+          "card_kind": {
+            "type": "string",
+            "description": "v1.2 可选。开放枚举：fact judgment lead",
+            "example": "fact"
           }
         }
       },
@@ -602,6 +1216,371 @@
                 "after": {
                   "type": "string"
                 }
+              }
+            }
+          }
+        }
+      },
+      "ObjectSection": {
+        "type": "object",
+        "description": "通用对象页的一节。kind 开放枚举，已知 kv list timeline docs；不认识的 kind 跳过。",
+        "properties": {
+          "section_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "example": "kv"
+          },
+          "items": {
+            "type": "array",
+            "description": "kv 每项 {key,value}；list 每项 {text,nature}；timeline 每项 {at,text,version_id}；docs 每项 {doc_id,doc_type,kind,title}",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        }
+      },
+      "M5Trend": {
+        "type": "object",
+        "properties": {
+          "track_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "new_trials_quarter": {
+            "type": "integer"
+          },
+          "trend_label": {
+            "type": "string",
+            "description": "开放枚举。除升温、领跑外还有“样本不足”“未回放”"
+          },
+          "jiangsu_orgs": {
+            "type": "integer"
+          },
+          "sparkline": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "replay_status": {
+            "type": "string",
+            "description": "可选，开放枚举。passed unreplayed failed；unreplayed 时趋势标签旁加“未回放”",
+            "example": "unreplayed"
+          },
+          "alert_level": {
+            "type": "string",
+            "description": "可选。worth_watching_hint 等"
+          }
+        }
+      },
+      "MechLevel": {
+        "type": "object",
+        "description": "单个分子的证据和整条技术路线的证据分两栏画，不许合成一个结论。status 不是 completed 时这一栏显示“暂无可评的研究材料”，不留白。",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "可选，开放枚举。completed no_research_material skipped not_configured",
+            "example": "completed"
+          },
+          "proposition": {
+            "type": "string",
+            "description": "可选。送去评的那句话"
+          },
+          "verdict": {
+            "type": "string"
+          },
+          "support": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counter": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "gaps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "TopicItem": {
+        "type": "object",
+        "properties": {
+          "topic_id": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "cat": {
+            "type": "string"
+          },
+          "is_custom_mcp": {
+            "type": "boolean"
+          },
+          "subscribed": {
+            "type": "boolean",
+            "description": "v1.1 新增的可选字段"
+          }
+        }
+      },
+      "ReportListItem": {
+        "type": "object",
+        "description": "v1.0 接口 4 的 reports[] 每项（v1.0 字段全部保留），v1.1 加 doc_type kind revision has_correction。",
+        "properties": {
+          "report_id": {
+            "type": "string"
+          },
+          "topic_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "badges": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "biocheck_status": {
+            "type": "string"
+          },
+          "citation_count": {
+            "type": "integer"
+          },
+          "published_at": {
+            "type": "string"
+          },
+          "version_id": {
+            "type": "string"
+          },
+          "cover_media_sha256": {
+            "type": "string"
+          },
+          "exportable_formats": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "doc_type": {
+            "type": "string",
+            "example": "report"
+          },
+          "kind": {
+            "type": "string",
+            "example": "brief"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "has_correction": {
+            "type": "boolean"
+          }
+        }
+      },
+      "NotCoveredItem": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "nhsa_price"
+          },
+          "name": {
+            "type": "string",
+            "example": "医保谈判与集采价格"
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "AskDataV11": {
+        "type": "object",
+        "description": "问雷达返回的 data。v1.0 的 facts clues citations followups 等照旧；v1.1 新增 judgments answer_blocks confidence_parts not_covered。",
+        "properties": {
+          "conversation_id": {
+            "type": "string"
+          },
+          "routed_engine": {
+            "type": "string"
+          },
+          "verified_source_count": {
+            "type": "integer"
+          },
+          "biocheck_status": {
+            "type": "string"
+          },
+          "facts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "clues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "citations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Citation"
+            }
+          },
+          "followups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "judgments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Judgment"
+            }
+          },
+          "answer_blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Block"
+            }
+          },
+          "confidence_parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfidencePart"
+            }
+          },
+          "guardrail_notice": {
+            "type": "string",
+            "description": "可选。上游明说不许据此下某种结论（如技术路线排位），有就用琥珀提示条显示在结果上方；此时回答里不含名次"
+          },
+          "not_covered": {
+            "type": "array",
+            "description": "问到了但库里没有的来源（如医保价、中国专利）。非空时要明白显示“以下内容暂无数据来源”，不能只是不提；此时信封 status 为 slot_empty。",
+            "items": {
+              "$ref": "#/components/schemas/NotCoveredItem"
+            }
+          }
+        }
+      },
+      "RegionalBenchmarkItem": {
+        "type": "object",
+        "description": "区域对标项。rank 为 null 时不画名次、不排高低，按后端给的顺序列出，并显示 data.rank_withheld_reason。",
+        "properties": {
+          "region": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "nullable": true,
+            "description": "产线口径 not_built 时为 null，不显示 0"
+          },
+          "pct": {
+            "type": "integer",
+            "nullable": true
+          },
+          "highlight": {
+            "type": "boolean"
+          },
+          "rank": {
+            "type": "integer",
+            "nullable": true
+          },
+          "coverage": {
+            "$ref": "#/components/schemas/Coverage"
+          },
+          "dimension_kind": {
+            "type": "string",
+            "description": "开放枚举。已知 official_region（行政区）custom_list（自定义名单，要标出名单名）",
+            "example": "official_region"
+          },
+          "list_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "list_version": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "MetaData": {
+        "type": "object",
+        "properties": {
+          "contract_version": {
+            "type": "string",
+            "example": "v1.1"
+          },
+          "addenda": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "v1.2 可选。已支持的增补版本，如 [v1.2]",
+            "example": [
+              "v1.2"
+            ]
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "fresh_to": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "example": "active"
+                }
+              }
+            }
+          },
+          "not_connected": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotCoveredItem"
+            }
+          },
+          "enums": {
+            "type": "object",
+            "description": "各枚举目前已知的值（开放枚举，会增加）",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
               }
             }
           }

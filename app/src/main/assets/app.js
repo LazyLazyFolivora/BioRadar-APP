@@ -97,7 +97,7 @@ function nextSerial(channel) {
 }
 function current(channel, serial) { return state.serials.get(channel) === serial; }
 function overlapStatus(envelope, unknown = '暂未在本体库认准该对象。') {
-  if (envelope.status === 'partial_coverage') return notice(envelope.coverage_statement || '部分来源尚未覆盖。', 'coverage');
+  if (['partial_coverage', 'summary_unavailable'].includes(envelope.status)) return notice(envelope.coverage_statement || '部分来源尚未覆盖。', 'coverage');
   if (envelope.status === 'unresolved') return notice(unknown);
   if (envelope.status === 'ambiguous') return notice('有多个候选，请选择。');
   if (envelope.status !== 'normal') return notice('当前数据状态暂不可用。', 'coverage');
@@ -216,6 +216,7 @@ function topicStrip(id, topics) {
   $(id).replaceChildren(...items, add);
 }
 function filterPulse(category, element) {
+  if (mobileApi.contentBackend) { generatedFeed.page = 1; generatedFeed.mine = false; generatedFeed.cursors = [null]; }
   state.pulseCategory = category;
   state.pulsePage = 1;
   selectButton(element);
