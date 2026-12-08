@@ -3147,44 +3147,37 @@
         "properties": {
           "max_calls": {
             "type": "integer",
-            "maximum": 60.0,
-            "minimum": 1.0,
-            "title": "Max Calls"
+            "minimum": 0.0,
+            "title": "Max Calls",
+            "default": 0
           },
           "max_seconds": {
             "type": "integer",
-            "maximum": 1800.0,
-            "minimum": 10.0,
-            "title": "Max Seconds"
+            "minimum": 0.0,
+            "title": "Max Seconds",
+            "default": 0
           },
           "max_cards": {
             "type": "integer",
-            "maximum": 100.0,
-            "minimum": 1.0,
+            "minimum": 0.0,
             "title": "Max Cards",
-            "default": 30
+            "default": 0
           },
           "max_tool_chars": {
             "type": "integer",
-            "maximum": 100000.0,
-            "minimum": 1000.0,
+            "minimum": 0.0,
             "title": "Max Tool Chars",
-            "default": 24000
+            "default": 0
           },
           "no_progress_limit": {
             "type": "integer",
-            "maximum": 10.0,
-            "minimum": 1.0,
+            "minimum": 0.0,
             "title": "No Progress Limit",
-            "default": 3
+            "default": 0
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "required": [
-          "max_calls",
-          "max_seconds"
-        ],
         "title": "Budget"
       },
       "ConfigDocument": {
@@ -4096,10 +4089,15 @@
           },
           "draft_attempts": {
             "type": "integer",
-            "maximum": 3.0,
-            "minimum": 1.0,
+            "minimum": 0.0,
             "title": "Draft Attempts",
-            "default": 2
+            "default": 6
+          },
+          "task_timeout_seconds": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Task Timeout Seconds",
+            "default": 0
           }
         },
         "additionalProperties": false,

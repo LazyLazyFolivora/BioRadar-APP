@@ -86,7 +86,7 @@ python -m radar_backend.cli enqueue-presets --include-disabled
 
 上述文件提供初始配置。后台首次保存配置后，PostgreSQL 中的 admin_configuration 为业务配置的生效来源，启动时导入预置不会覆盖后台修改。连接凭据加密保存，任务快照和操作记录不含凭据明文。数据库地址、运行环境和签名密钥仍由部署环境提供。
 
-模型参数与用户给定值一致。work_tokens=48000 按单次请求输入、工具定义及预留输出的总预算执行，output_tokens=8192，上下文上限 131072。计数器不可用时使用保守 UTF-8 字节上界并记录计数方式。JSON Schema 约束默认启用，可用 RADAR_LLM_JSON_MODE=json_object 切换为仅 JSON 格式模式。
+复杂研报默认不限制查询次数、材料数、检索及总任务时长。work_tokens=0 使用完整上下文（默认 131072），output_tokens=16384 是初始输出额度，遇到长度限制会自动扩容。长材料完整存档并分页回读，历史接近容量时整理为可回查的笔记。分词接口不可用时使用 token 估算，服务端报告容量不足时整理上下文后继续。JSON Schema 约束默认启用，可用 RADAR_LLM_JSON_MODE=json_object 切换为仅 JSON 格式模式。参数含义与旧配置升级详见 [研究预算说明](deploy/native/RESEARCH_BUDGETS.md)。
 
 RADAR_LLM_MODE=fixture 可做不调用模型的测试。RADAR_MCP_MODE=fixture 的全部业务数据为虚构样例。生产环境禁止 fixture 模式和 App 开发账号登录；独立管理员账号仍可使用。
 

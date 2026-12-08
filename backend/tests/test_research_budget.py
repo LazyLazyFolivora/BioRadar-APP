@@ -1,0 +1,438 @@
+import asyncio
+import importlib.util
+import json
+import unittest
+from contextlib import asynccontextmanager
+from copy import deepcopy
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+import httpx
+
+from radar_backend.config import ROOT, Budget, Configuration, Settings
+from radar_backend.errors import PipelineError
+from radar_backend.generation import Pipeline, query
+from radar_backend.jobs import run_one
+from radar_backend.llm import Model
+from radar_backend.research_memory import READ_RESULT, ResearchMemory
+from radar_backend.schemas import Draft
+
+
+def settings(**kwargs):
+    return Settings(_env_file=None, auth_secret="test-signing-key-" + "x" * 40, llm_tokenize_url="", **kwargs)
+
+
+def call(name, arguments, identity="call"):
+    return {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [
+            {
+                "id": identity,
+                "type": "function",
+                "function": {"name": name, "arguments": json.dumps(arguments)},
+            }
+        ],
+    }
+
+
+class SequenceModel(Model):
+    def __init__(self, rounds):
+        super().__init__(settings())
+        self.rounds = rounds
+        self.executed = 0
+
+    async def token_count(self, messages, tools=None):
+        return 100, "test"
+
+    async def complete(self, messages, *, tools=None, **kwargs):
+        if not tools:
+            return {"content": "研究笔记；原文可按编号回查。"}
+        if self.executed < self.rounds:
+            self.executed += 1
+            return call("facts_fetch", {"query": str(self.executed)}, str(self.executed))
+        return {"content": '{"stop_reason":"evidence_sufficient","gaps":[]}'}
+
+
+class MCP:
+    def __init__(self, pages=1, empty=False):
+        self.settings = settings()
+        self.pages, self.empty, self.calls = pages, empty, 0
+        self.tools = {
+            "facts_fetch": {"function": {"parameters": {"properties": {"cursor": {"type": "string"}}}}}
+        }
+
+    async def list_tools(self):
+        return [
+            {"type": "function", "function": {"name": name, **value["function"]}}
+            for name, value in self.tools.items()
+        ]
+
+    async def call(self, name, args):
+        self.calls += 1
+        page = int(args.get("cursor", 0))
+        return {
+            "status": "normal",
+            "cards": []
+            if self.empty
+            else [
+                {
+                    "card_id": f"card-{self.calls}-{n}",
+                    "result_nature": "fact",
+                    "summary": f"材料 {self.calls}-{n}",
+                }
+                for n in range(2)
+            ],
+            "next_cursor": str(page + 1) if page + 1 < self.pages else None,
+        }, False
+
+
+def migration():
+    spec = importlib.util.spec_from_file_location(
+        "budget_migration", ROOT / "migrations/versions/c34d890fa126_research_budget_v2.py"
+    )
+    value = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(value)
+    return value
+
+
+class BudgetConfigurationTests(unittest.TestCase):
+    def test_zero_disables_limits_and_large_operator_limits_are_accepted(self):
+        self.assertEqual(
+            Budget().model_dump(),
+            {"max_calls": 0, "max_seconds": 0, "max_cards": 0, "max_tool_chars": 0, "no_progress_limit": 0},
+        )
+        large = Budget(
+            max_calls=5000, max_seconds=86400, max_cards=5000, max_tool_chars=1000000, no_progress_limit=100
+        )
+        self.assertEqual(large.max_calls, 5000)
+        self.assertEqual(settings(llm_timeout_seconds=10000).llm_timeout_seconds, 10000)
+        self.assertEqual(settings(llm_timeout_seconds=0).llm_timeout_seconds, 0)
+        self.assertEqual(settings().llm_work_tokens, 0)
+
+    def test_report_shape_does_not_impose_old_section_or_text_caps(self):
+        draft = Draft(
+            title="研究",
+            summary="摘要",
+            sections=[
+                {
+                    "heading": str(i),
+                    "text": "详细论证。" * 1100,
+                    "nature": "fact",
+                    "citation_ids": [str(j) for j in range(35)],
+                }
+                for i in range(15)
+            ],
+        )
+        self.assertEqual(len(draft.sections), 15)
+
+    def test_defaults_and_legacy_budget_migration_preserve_custom_values(self):
+        base = Configuration(settings())
+        self.assertEqual(base.policy.topic.max_calls, 0)
+        self.assertEqual(base.policy.task_timeout_seconds, 0)
+        from radar_backend.runtime_config import default_document
+
+        old = default_document(base)
+        old["policy"]["topic"].update(
+            max_calls=16, max_seconds=420, max_cards=40, max_tool_chars=24000, no_progress_limit=3
+        )
+        old["policy"]["brief"]["max_calls"] = 777
+        old["policy"]["draft_attempts"] = 2
+        old["connections"].update(llm_work_tokens=48000, llm_output_tokens=8192, llm_timeout_seconds=120)
+        before = deepcopy(old)
+        changed = migration().upgraded_document(old)
+        self.assertEqual(changed["policy"]["topic"], Budget().model_dump())
+        self.assertEqual(changed["policy"]["brief"]["max_calls"], 777)
+        self.assertEqual(changed["policy"]["draft_attempts"], 6)
+        self.assertEqual(changed["connections"]["llm_work_tokens"], 0)
+        self.assertEqual(changed["connections"]["llm_output_tokens"], 16384)
+        self.assertEqual(changed["connections"]["llm_timeout_seconds"], 900)
+        self.assertEqual(old, before)
+        self.assertEqual(migration().upgraded_document(changed), changed)
+
+
+class ResearchExecutionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_successful_page_can_be_read_after_later_page_fails(self):
+        mcp = MCP()
+        mcp.call = AsyncMock(
+            side_effect=[
+                ({"status": "normal", "notes": "成功页的完整信息", "next_cursor": "next"}, False),
+                PipelineError("page_failed", "第二页失败"),
+            ]
+        )
+        model = SequenceModel(0)
+        rounds = 0
+
+        async def complete(messages, **kwargs):
+            nonlocal rounds
+            rounds += 1
+            if rounds == 1:
+                return call("facts_fetch", {"query": "研究"})
+            if rounds == 2:
+                error = json.loads(messages[-1]["content"])["data"]
+                identity = error["successful_page_result_ids"][0]
+                return call(READ_RESULT, {"result_id": identity})
+            page = json.loads(messages[-1]["content"])
+            self.assertIn("成功页的完整信息", page["content"])
+            return {"content": '{"stop_reason":"coverage_gap","gaps":[]}'}
+
+        model.complete = complete
+        await query(model, mcp, {}, Configuration(settings()).skills["basic"], Budget())
+        self.assertEqual(rounds, 3)
+
+    async def test_invalid_read_arguments_and_catalog_do_not_count_as_input_read(self):
+        model = SequenceModel(0)
+        memory = ResearchMemory(model)
+        rounds = 0
+
+        async def complete(messages, **kwargs):
+            nonlocal rounds
+            rounds += 1
+            if rounds <= 2:
+                return call(READ_RESULT, [] if rounds == 1 else None)
+            if rounds == 3:
+                self.assertIn("error", json.loads(messages[-1]["content"]))
+                return call(READ_RESULT, {"result_id": "catalog"})
+            if rounds == 4:
+                return {"content": '{"answer":"premature"}'}
+            if rounds == 5:
+                self.assertEqual(messages[-1]["role"], "user")
+                identity = json.loads(messages[1]["content"])["input_result_id"]
+                return call(READ_RESULT, {"result_id": identity})
+            return {"content": '{"answer":"read"}'}
+
+        model.complete = complete
+        result = await memory.answer("研究", {"facts": "完整材料"}, {"type": "object"})
+        self.assertEqual(json.loads(result["content"])["answer"], "read")
+        self.assertEqual(rounds, 6)
+
+    async def test_long_pipeline_reaches_writing_and_review_with_all_materials(self):
+        base = Configuration(settings(llm_mode="openai"))
+        model, mcp = SequenceModel(75), MCP()
+        stages = []
+
+        async def write_or_review(system, data, schema):
+            self.assertEqual(len(data["cards"]), 150)
+            if "supported" in schema["properties"]:
+                stages.append("review")
+                return {"supported": True, "issues": []}
+            stages.append("write")
+            return {
+                "title": "研究报告",
+                "summary": "根据所取得的材料展开研究。",
+                "sections": [
+                    {
+                        "heading": f"研究问题 {n}",
+                        "text": "材料支持本节讨论的具体研究问题。",
+                        "nature": "fact",
+                        "citation_ids": [card["card_id"]],
+                    }
+                    for n, card in enumerate(data["cards"][:15])
+                ],
+            }
+
+        model.json = write_or_review
+
+        @asynccontextmanager
+        async def transport(_):
+            yield mcp
+
+        with (
+            patch.object(Configuration, "effective", return_value=base),
+            patch("radar_backend.generation.CachedMCP", return_value=mcp),
+        ):
+            result = await Pipeline(base.settings, None, transport, lambda _: model).run(
+                {
+                    "kind": "topic_report",
+                    "source": "custom",
+                    "prompt": "复杂研究",
+                    "config": base.snapshot("topic_report", "复杂研究"),
+                },
+                "test-user",
+            )
+        self.assertEqual(stages, ["write", "review"])
+        self.assertEqual(len(result["draft"]["sections"]), 15)
+        self.assertTrue(result["review"]["supported"])
+
+    async def test_long_research_exceeds_old_call_and_material_caps(self):
+        model, mcp = SequenceModel(75), MCP()
+        result = await query(
+            model,
+            mcp,
+            {"kind": "topic_report", "prompt": "复杂研报"},
+            Configuration(settings()).skills["basic"],
+            Budget(),
+        )
+        self.assertEqual(mcp.calls, 75)
+        self.assertEqual(len(result.cards), 150)
+        self.assertEqual(result.stop_reason, "evidence_sufficient")
+
+    async def test_all_pages_are_collected_without_old_16_or_60_call_limits(self):
+        model, mcp = SequenceModel(1), MCP(pages=85)
+        result = await query(
+            model, mcp, {"kind": "topic_report"}, Configuration(settings()).skills["basic"], Budget()
+        )
+        self.assertEqual(mcp.calls, 85)
+        self.assertEqual(len(result.cards), 170)
+        self.assertEqual(result.execution["tool_calls"], 85)
+
+    async def test_empty_results_do_not_stop_after_three_attempts_by_default(self):
+        model, mcp = SequenceModel(8), MCP(empty=True)
+        result = await query(model, mcp, {}, Configuration(settings()).skills["basic"], Budget())
+        self.assertEqual(mcp.calls, 8)
+        self.assertNotEqual(result.stop_reason, "no_progress")
+
+    async def test_operator_call_and_progress_limits_remain_effective(self):
+        for budget, reason in (
+            (Budget(max_calls=4), "call_budget"),
+            (Budget(no_progress_limit=4), "no_progress"),
+        ):
+            mcp = MCP(empty=True)
+            result = await query(
+                SequenceModel(20), mcp, {}, Configuration(settings()).skills["basic"], budget
+            )
+            self.assertEqual(mcp.calls, 4)
+            self.assertEqual(result.stop_reason, reason)
+
+    async def test_result_paging_and_search_preserve_every_character(self):
+        model = Model(settings(llm_context_window=4096, llm_output_tokens=256))
+        memory = ResearchMemory(model)
+        original = {"text": "正文内容。" * 10000 + "关键尾部证据", "card_id": "tail-card"}
+        presented = json.loads(memory.present(original))
+        self.assertFalse(presented["complete"])
+        identity, offset, parts = presented["result_id"], 0, []
+        while offset is not None:
+            page = memory.read({"result_id": identity, "offset": offset})
+            parts.append(page["content"])
+            offset = page["next_offset"]
+        self.assertEqual(json.loads("".join(parts)), original)
+        self.assertIn(
+            "关键尾部证据", memory.read({"result_id": identity, "query": "关键尾部证据"})["content"]
+        )
+
+    async def test_compaction_retains_original_history_and_valid_protocol(self):
+        model = Model(settings(llm_context_window=8192, llm_output_tokens=512))
+        model.complete = AsyncMock(return_value={"content": "已查多项材料，待补充尾部问题。"})
+        memory = ResearchMemory(model)
+        messages = [
+            {"role": "system", "content": "研究"},
+            {"role": "user", "content": "需求"},
+            call("facts_fetch", {"query": "研究"}),
+            {"role": "tool", "tool_call_id": "call", "content": "资料" * 10000 + "尾部结论"},
+        ]
+        history = json.dumps(messages[2:], ensure_ascii=False)
+        await memory.compact(messages, force=True)
+        self.assertEqual(memory.compactions, 1)
+        self.assertTrue(await memory.fits(messages))
+        state = json.loads(messages[-1]["content"])
+        self.assertEqual(memory.items[state["history_result_id"]][1], history)
+        self.assertEqual(messages[-1]["role"], "user")
+        self.assertGreater(model.complete.await_count, 1)
+
+    async def test_large_writing_input_is_read_from_tail_instead_of_truncated(self):
+        model = Model(settings(llm_context_window=8192, llm_output_tokens=512))
+        original_count = model.token_count
+        seen_tail = []
+
+        async def complete(messages, *, tools=None, **kwargs):
+            if not tools:
+                return {"content": "记忆"}
+            tool_messages = [message for message in messages if message["role"] == "tool"]
+            if not tool_messages:
+                identity = json.loads(messages[1]["content"])["input_result_id"]
+                return call(READ_RESULT, {"result_id": identity, "query": "critical-tail"})
+            seen_tail.append(tool_messages[-1]["content"])
+            return {"content": '{"answer":"critical-tail"}'}
+
+        model.complete = complete
+        model.token_count = original_count
+        result = await model.json(
+            "回答研究问题",
+            {"task": {"prompt": "找尾部"}, "cards": ["x" * 100000 + "critical-tail"]},
+            {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"]},
+        )
+        self.assertEqual(result["answer"], "critical-tail")
+        self.assertIn("critical-tail", seen_tail[0])
+        self.assertEqual(model.context_events[-1]["event"], "paged_model_input")
+
+    async def test_output_length_expands_instead_of_failing_at_initial_allowance(self):
+        requests = []
+
+        def handler(request):
+            requests.append(json.loads(request.content))
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "finish_reason": "length" if len(requests) == 1 else "stop",
+                            "message": {"content": "完成"},
+                        }
+                    ]
+                },
+            )
+
+        original_client = httpx.AsyncClient
+        with patch(
+            "radar_backend.llm.httpx.AsyncClient",
+            lambda **kwargs: original_client(transport=httpx.MockTransport(handler), **kwargs),
+        ):
+            model = Model(settings(llm_context_window=4096, llm_output_tokens=256))
+            result = await model.complete([{"role": "user", "content": "test"}])
+        self.assertEqual(result["content"], "完成")
+        self.assertEqual([r["max_tokens"] for r in requests], [256, 512])
+        self.assertEqual(len(model.usage), 2)
+
+    async def test_request_read_timeout_can_be_disabled(self):
+        timeouts = []
+        original_client = httpx.AsyncClient
+
+        def client(**kwargs):
+            timeouts.append(kwargs["timeout"])
+            return original_client(
+                transport=httpx.MockTransport(
+                    lambda request: httpx.Response(
+                        200, json={"choices": [{"finish_reason": "stop", "message": {"content": "ok"}}]}
+                    )
+                ),
+                **kwargs,
+            )
+
+        with patch("radar_backend.llm.httpx.AsyncClient", client):
+            await Model(settings(llm_timeout_seconds=0)).complete([{"role": "user", "content": "test"}])
+        self.assertIsNone(timeouts[0].read)
+        self.assertEqual(timeouts[0].connect, 30)
+
+    async def test_fallback_token_estimate_is_not_utf8_byte_count(self):
+        count, method = await Model(settings()).token_count([{"role": "user", "content": "中" * 1000}])
+        self.assertEqual(method, "estimated")
+        self.assertLess(count, 2200)
+
+    async def test_worker_total_deadline_is_independent_and_zero_disables_it(self):
+        for limit in (0, 18000):
+            job = SimpleNamespace(
+                id="job",
+                owner_user_id="user",
+                input_json={
+                    "config": {
+                        "policy": {"lease_seconds": 60, "task_timeout_seconds": limit},
+                        "budget": {"max_seconds": 1},
+                        "model": {"llm_timeout_seconds": 1},
+                    }
+                },
+            )
+            jobs = SimpleNamespace(claim=lambda _: job, finish=lambda *args: None, renew=lambda _: True)
+            pipeline = SimpleNamespace(run=AsyncMock(return_value={}))
+            observed, original = [], asyncio.timeout
+
+            def deadline(value):
+                observed.append(value)
+                return original(value)
+
+            with patch("radar_backend.jobs.asyncio.timeout", deadline):
+                self.assertTrue(await run_one(jobs, pipeline))
+            self.assertEqual(observed, [limit or None])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -53,9 +53,11 @@ model = "Qwen3.6-FP8"
 tokenize_url = "http://100.121.201.73:60000/tokenize"
 api_key = ""
 context_window = 131072
-work_tokens = 48000
-output_tokens = 8192
-timeout_seconds = 120
+# 0 使用模型完整上下文；输出为初始额度，不足时在模型容量内扩展。
+work_tokens = 0
+output_tokens = 16384
+# 0 可关闭请求读取超时。连接失败仍有独立超时。
+timeout_seconds = 900
 json_mode = "json_schema"
 
 [resources]

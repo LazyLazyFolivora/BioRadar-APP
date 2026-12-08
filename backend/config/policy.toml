@@ -1,4 +1,6 @@
-version = "2026-12-07.1"
+version = "2026-12-08.research-budget-v2"
+task_timeout_seconds = 0
+draft_attempts = 6
 max_attempts = 3
 retry_delay_seconds = 15
 worker_poll_seconds = 2
@@ -9,19 +11,19 @@ interest_weight = 2.0
 freshness_weight = 1.0
 
 [brief]
-max_calls = 8
-max_seconds = 180
-max_cards = 20
+max_calls = 0
+max_seconds = 0
+max_cards = 0
 
 [topic]
-max_calls = 16
-max_seconds = 420
-max_cards = 40
+max_calls = 0
+max_seconds = 0
+max_cards = 0
 
 [compile]
-max_calls = 6
-max_seconds = 180
-max_cards = 10
+max_calls = 0
+max_seconds = 0
+max_cards = 0
 
 [cache_ttl_seconds]
 ontology_describe = 3600

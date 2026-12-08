@@ -171,6 +171,7 @@ class Jobs:
                 )
                 dates = [str(c["as_of_date"]) for c in cards if c.get("as_of_date")]
                 from .reader_metadata import project_cards
+
                 session.add(
                     ContentRevision(
                         content_id=content.id,
@@ -246,11 +247,9 @@ async def run_one(jobs: Jobs, pipeline: Pipeline, job_id: str | None = None) -> 
                 raise PipelineError("lease_lost", "任务租约已由另一工作进程接管")
 
     async def execute():
-        budget = job.input_json["config"]["budget"]["max_seconds"]
-        # Query has its own deadline. Reserve bounded time for compilation, writing and review.
-        async with asyncio.timeout(
-            budget + 4 * job.input_json["config"]["model"]["llm_timeout_seconds"] + 30
-        ):
+        # Overall execution is independent of search and individual request timeouts.
+        deadline = job.input_json["config"]["policy"].get("task_timeout_seconds", 0)
+        async with asyncio.timeout(deadline or None):
             return await pipeline.run(job.input_json, job.owner_user_id or "platform")
 
     pulse = asyncio.create_task(heartbeat())

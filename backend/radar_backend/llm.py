@@ -13,6 +13,19 @@ class Model:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.usage: list[dict] = []
+        self.context_events: list[dict] = []
+        self._estimate_scale = 1.0
+
+    @property
+    def context_limit(self):
+        return min(
+            self.settings.llm_work_tokens or self.settings.llm_context_window,
+            self.settings.llm_context_window,
+        )
+
+    @property
+    def input_limit(self):
+        return max(256, self.context_limit - self.settings.llm_output_tokens - 512)
 
     def headers(self):
         return {"Authorization": f"Bearer {self.settings.llm_api_key}"} if self.settings.llm_api_key else {}
@@ -36,10 +49,12 @@ class Model:
                         return count, "tokenizer"
             except (httpx.HTTPError, ValueError, TypeError):
                 pass
-        # Conservative UTF-8 byte upper bound, including tool definitions and chat overhead.
-        # Never silently use the optimistic chars/4 estimate for Chinese or tool-heavy prompts.
-        serialized = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        return len(serialized) + 128 * (len(messages) + 1), "utf8_upper_bound"
+        # A fallback is an estimate, not a byte-count hard veto. Server capacity errors
+        # increase the estimate and cause recoverable context compaction.
+        serialized = json.dumps(payload, ensure_ascii=False)
+        ascii_chars = sum(ord(char) < 128 for char in serialized)
+        estimate = ascii_chars / 3 + (len(serialized) - ascii_chars) * 1.4 + 64 * (len(messages) + 1)
+        return int(estimate * self._estimate_scale), "estimated"
 
     async def complete(
         self,
@@ -48,15 +63,16 @@ class Model:
         tools: list | None = None,
         json_output: bool = False,
         schema: dict | None = None,
+        output_tokens: int | None = None,
     ) -> dict:
         count, method = await self.token_count(messages, tools)
-        limit = min(self.settings.llm_work_tokens, self.settings.llm_context_window)
-        if count + 64 + self.settings.llm_output_tokens > limit:
-            raise PipelineError("context_budget", "工作上下文预算已用尽，请缩小范围或提高服务端预算")
+        remaining = self.context_limit - count - 256
+        if remaining < 256:
+            raise PipelineError("context_budget", "本轮上下文需要整理后继续")
         payload = {
             "model": self.settings.llm_model,
             "messages": messages,
-            "max_tokens": self.settings.llm_output_tokens,
+            "max_tokens": min(output_tokens or self.settings.llm_output_tokens, remaining),
             "temperature": 0.2,
             "chat_template_kwargs": {"enable_thinking": False},
         }
@@ -71,22 +87,48 @@ class Model:
                 }
         try:
             async with httpx.AsyncClient(
-                timeout=self.settings.llm_timeout_seconds, trust_env=False
+                timeout=httpx.Timeout(self.settings.llm_timeout_seconds or None, connect=30), trust_env=False
             ) as client:
-                response = await client.post(
-                    self.settings.llm_base_url.rstrip("/") + "/chat/completions",
-                    json=payload,
-                    headers=self.headers(),
-                )
-                response.raise_for_status()
-                result = response.json()
-            choice = result["choices"][0]
-            self.usage.append({"input_count": count, "count_method": method, **result.get("usage", {})})
-            if choice.get("finish_reason") == "length":
-                raise PipelineError("model_output_truncated", "模型输出触及上限，未发布截断内容")
-            return choice["message"]
+                while True:
+                    response = await client.post(
+                        self.settings.llm_base_url.rstrip("/") + "/chat/completions",
+                        json=payload,
+                        headers=self.headers(),
+                    )
+                    response.raise_for_status()
+                    result = response.json()
+                    choice = result["choices"][0]
+                    self.usage.append(
+                        {
+                            "input_count": count,
+                            "count_method": method,
+                            "output_allowance": payload["max_tokens"],
+                            **result.get("usage", {}),
+                        }
+                    )
+                    if choice.get("finish_reason") != "length":
+                        return choice["message"]
+                    if payload["max_tokens"] >= remaining:
+                        raise PipelineError(
+                            "model_output_capacity",
+                            "本次输出达到模型上下文物理容量，需要拆分文章；未发布截断内容",
+                        )
+                    payload["max_tokens"] = min(remaining, payload["max_tokens"] * 2)
+                    self.context_events.append({"event": "output_expanded", "tokens": payload["max_tokens"]})
         except httpx.HTTPStatusError as exc:
             code = exc.response.status_code
+            if code == 400 and any(
+                marker in exc.response.text.lower()
+                for marker in (
+                    "context length",
+                    "context_length",
+                    "context window",
+                    "too many tokens",
+                )
+            ):
+                if method == "estimated":
+                    self._estimate_scale *= 1.5
+                raise PipelineError("context_budget", "模型要求整理上下文后继续") from exc
             raise PipelineError(
                 "model_http_error", f"模型服务返回 HTTP {code}", retryable=code == 429 or code >= 500
             ) from exc
@@ -105,14 +147,29 @@ class Model:
             },
             {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
         ]
-        for attempt in range(2):
-            message = await self.complete(messages, json_output=True, schema=schema)
+        from .research_memory import ResearchMemory
+
+        for attempt in range(4):
+            try:
+                if (await self.token_count(messages))[0] > self.input_limit:
+                    raise PipelineError("context_budget", "需要分批阅读材料")
+                message = await self.complete(messages, json_output=True, schema=schema)
+            except PipelineError as exc:
+                if exc.code != "context_budget":
+                    raise
+                memory = ResearchMemory(self)
+                message = await memory.answer(
+                    system, {"task": data.get("task", {}), "input": data, "json_repair": messages[2:]}, schema
+                )
+                self.context_events.append(
+                    {"event": "paged_model_input", "reads": memory.reads, "compactions": memory.compactions}
+                )
             try:
                 validate(json.loads(message.get("content") or ""), schema)
                 return json.loads(message["content"])
             except (ValueError, ValidationError) as exc:
                 # Validation retries are bounded, and never publish a partially parsed answer.
-                if attempt:
+                if attempt == 3:
                     raise PipelineError(
                         "model_json_invalid",
                         "模型未按要求返回结构化内容",
@@ -130,7 +187,15 @@ class Model:
 
 
 class FixtureModel(Model):
-    async def complete(self, messages: list, *, tools: list | None = None, json_output: bool = False):
+    async def complete(
+        self,
+        messages: list,
+        *,
+        tools: list | None = None,
+        json_output: bool = False,
+        schema=None,
+        output_tokens=None,
+    ):
         tool_results = [m for m in messages if m["role"] == "tool"]
         sequence = ["ontology_describe", "facts_fetch", "evidence_inspect"]
         if len(tool_results) < len(sequence):

@@ -18,6 +18,7 @@ from .evidence_adapter import (
     writing_material,
 )
 from .llm import Model, make_model
+from .research_memory import MEMORY_INSTRUCTION, READ_RESULT, READ_TOOL, ResearchMemory
 from .schemas import Draft, Recipe
 from .storage import Database
 from .upstream import READ_TOOLS, CachedMCP, connect_mcp, digest, extract_cards, normalized_status
@@ -30,6 +31,7 @@ class Evidence:
     gaps: list[str] = field(default_factory=list)
     trace: list[dict] = field(default_factory=list)
     stop_reason: str = "call_budget"
+    execution: dict = field(default_factory=dict)
 
     def summary(self) -> dict:
         return {
@@ -64,23 +66,25 @@ async def query(model: Model, mcp: CachedMCP, task: dict, skill: Skill, budget: 
     seen = set()
     known_cards: dict[str, dict] = {}
     no_progress = 0
+    calls = 0
+    memory = ResearchMemory(model, budget.max_tool_chars)
+    result_refs = {}
     messages = [
-        {"role": "system", "content": QUERY_SYSTEM},
+        {"role": "system", "content": QUERY_SYSTEM + "\n" + MEMORY_INSTRUCTION},
         {"role": "user", "content": json.dumps({**task, "skill": skill.model_dump()}, ensure_ascii=False)},
     ]
     try:
-        async with asyncio.timeout(budget.max_seconds):
-            tools = await mcp.list_tools()
-            calls = 0
-            while calls < budget.max_calls:
+        async with asyncio.timeout(budget.max_seconds or None):
+            tools = [*await mcp.list_tools(), READ_TOOL]
+            while not budget.max_calls or calls < budget.max_calls:
+                await memory.compact(messages, tools)
                 try:
                     reply = await model.complete(messages, tools=tools)
                 except PipelineError as exc:
                     if exc.code != "context_budget":
                         raise
-                    result.stop_reason = "context_budget"
-                    result.gaps.append(exc.message)
-                    break
+                    await memory.compact(messages, tools, force=True)
+                    continue
                 tool_calls = reply.get("tool_calls") or []
                 if not tool_calls:
                     try:
@@ -98,7 +102,7 @@ async def query(model: Model, mcp: CachedMCP, task: dict, skill: Skill, budget: 
                     {"role": "assistant", "content": reply.get("content"), "tool_calls": tool_calls}
                 )
                 for call in tool_calls:
-                    if calls >= budget.max_calls:
+                    if budget.max_calls and calls >= budget.max_calls:
                         break
                     calls += 1
                     start = time.monotonic()
@@ -109,10 +113,26 @@ async def query(model: Model, mcp: CachedMCP, task: dict, skill: Skill, budget: 
                     recorded_call = False
                     executed_args = {}
                     pages = []
+                    page_result_ids = []
+                    key = None
                     try:
                         args = json.loads(function.get("arguments", "{}"))
                         if not isinstance(args, dict):
                             raise ValueError("Arguments must be an object")
+                        if name == READ_RESULT:
+                            payload = memory.read(args)
+                            result.trace.append(
+                                {"tool": name, "arguments": args, "status": "local_read", "card_ids": []}
+                            )
+                            messages.append(
+                                {
+                                    "role": "tool",
+                                    "tool_call_id": call["id"],
+                                    "content": json.dumps(payload, ensure_ascii=False),
+                                }
+                            )
+                            no_progress = 0
+                            continue
                         parameters = mcp.tools.get(name, {}).get("function", {}).get("parameters", {})
                         formats = parameters.get("properties", {}).get("response_format", {}).get("enum", [])
                         if (
@@ -128,6 +148,7 @@ async def query(model: Model, mcp: CachedMCP, task: dict, skill: Skill, budget: 
                             payload = {
                                 "status": "duplicate_query",
                                 "message": "相同查询已经执行，请利用已有结果或换一种查法",
+                                "existing_result_id": result_refs.get(key),
                             }
                             no_progress += 1
                         else:
@@ -140,6 +161,9 @@ async def query(model: Model, mcp: CachedMCP, task: dict, skill: Skill, budget: 
                                 recorded_call = False
                                 executed_args = dict(page_args)
                                 payload, cached = await mcp.call(name, page_args)
+                                page_id = memory.add(payload, f"{name} 第 {len(pages) + 1} 页")
+                                page_result_ids.append(page_id)
+                                result_refs.setdefault(digest([name, page_args]), page_id)
                                 status = normalized_status(payload)
                                 result.coverage.append(coverage(payload))
                                 if status != "normal":
@@ -154,9 +178,13 @@ async def query(model: Model, mcp: CachedMCP, task: dict, skill: Skill, budget: 
                                     from .sync import upstream_namespace
 
                                     card["upstream_namespace"] = upstream_namespace(mcp.settings)
-                                    if card["card_id"] in known_cards or len(known_cards) < budget.max_cards:
+                                    if (
+                                        not budget.max_cards
+                                        or card["card_id"] in known_cards
+                                        or len(known_cards) < budget.max_cards
+                                    ):
                                         known_cards[card["card_id"]] = card
-                                if len(known_cards) >= budget.max_cards:
+                                if budget.max_cards and len(known_cards) >= budget.max_cards:
                                     result.gaps.append("资料数量达到预算，不能将当前材料视为全量。")
                                 if material:
                                     payload = {
@@ -184,6 +212,7 @@ async def query(model: Model, mcp: CachedMCP, task: dict, skill: Skill, budget: 
                                         "cache_hit": cached,
                                         "elapsed_ms": int((time.monotonic() - start) * 1000),
                                         "automatic_page": page_args != args,
+                                        "result_id": page_id,
                                         "card_ids": [
                                             c["card_id"] for c in payload.get("reference_materials", [])
                                         ],
@@ -206,7 +235,9 @@ async def query(model: Model, mcp: CachedMCP, task: dict, skill: Skill, budget: 
                                 if "cursor" not in parameters.get("properties", {}):
                                     result.gaps.append("上游结果未取全，当前工具没有可用的分页参数。")
                                     break
-                                if calls >= budget.max_calls or len(known_cards) >= budget.max_cards:
+                                if (budget.max_calls and calls >= budget.max_calls) or (
+                                    budget.max_cards and len(known_cards) >= budget.max_cards
+                                ):
                                     result.gaps.append(
                                         "分页达到查询预算，后续结果尚未读取，不能将当前材料视为全量。"
                                     )
@@ -246,6 +277,7 @@ async def query(model: Model, mcp: CachedMCP, task: dict, skill: Skill, budget: 
                             "status": "tool_error",
                             "message": str(exc)[:1000],
                             "coverage_gaps": result.gaps,
+                            "successful_page_result_ids": page_result_ids,
                         }
                         no_progress += 1
                     if not recorded_call:
@@ -259,25 +291,15 @@ async def query(model: Model, mcp: CachedMCP, task: dict, skill: Skill, budget: 
                                 "card_ids": [c["card_id"] for c in payload.get("reference_materials", [])],
                             }
                         )
-                    serialized = json.dumps(payload, ensure_ascii=False)
-                    if len(serialized) > budget.max_tool_chars:
-                        serialized = json.dumps(
-                            {
-                                "status": normalized_status(payload),
-                                "truncated": True,
-                                "message": "回包过长，仅保留预览。请缩小查询范围或按卡号取详情。",
-                                "preview": serialized[: budget.max_tool_chars],
-                                "next_cursor": payload.get("next_cursor"),
-                                "reference_materials": payload.get("reference_materials", []),
-                                "coverage_gaps": result.gaps,
-                            },
-                            ensure_ascii=False,
-                        )
+                    identity = memory.add(payload, name)
+                    if key:
+                        result_refs.setdefault(key, identity)
+                    serialized = memory.present(payload, name)
                     messages.append({"role": "tool", "tool_call_id": call["id"], "content": serialized})
-                    if no_progress >= budget.no_progress_limit:
+                    if budget.no_progress_limit and no_progress >= budget.no_progress_limit:
                         result.stop_reason = "no_progress"
                         break
-                if no_progress >= budget.no_progress_limit:
+                if budget.no_progress_limit and no_progress >= budget.no_progress_limit:
                     break
     except TimeoutError:
         result.stop_reason = "time_budget"
@@ -287,6 +309,12 @@ async def query(model: Model, mcp: CachedMCP, task: dict, skill: Skill, budget: 
         exc.details.update(query=result.summary())
         raise
     result.cards = list(known_cards.values())
+    result.execution = {
+        "tool_calls": calls,
+        "context_compactions": memory.compactions,
+        "local_reads": memory.reads,
+        "archived_results": len(memory.items),
+    }
     if result.stop_reason not in {"evidence_sufficient", "agent_finished"}:
         result.gaps.append(f"查询停止原因：{result.stop_reason}")
     if result.gaps and result.stop_reason == "evidence_sufficient":
@@ -432,12 +460,20 @@ class Pipeline:
         except PipelineError:
             raise
         except Exception as exc:
+            # The SDK's task group can wrap a model/budget error from inside the context.
+            pending = list(getattr(exc, "exceptions", []))
+            while pending:
+                child = pending.pop()
+                if isinstance(child, PipelineError):
+                    raise child from exc
+                pending.extend(getattr(child, "exceptions", []))
             raise PipelineError(
                 "mcp_unavailable", "MCP 连接失败，请检查地址、认证和工具协议", retryable=True
             ) from exc
         details = {
             "query": evidence.summary(),
             "usage": model.usage,
+            "context_events": model.context_events,
             "skill": {"id": skill.id, "version": skill.version},
             "is_demo": settings.mcp_mode == "fixture"
             or settings.llm_mode == "fixture"
@@ -470,7 +506,10 @@ class Pipeline:
             "platform": payload["source"] == "platform",
         }
         revisions = []
-        for attempt in range(snapshot["policy"].get("draft_attempts", 2)):
+        attempt = 0
+        attempts = snapshot["policy"].get("draft_attempts", 6)
+        while not attempts or attempt < attempts:
+            attempt += 1
             try:
                 draft = Draft.model_validate(
                     await model.json(
@@ -480,9 +519,9 @@ class Pipeline:
                         "没有相应内容的栏目不必出现。标题突出主题，避免以冗长编号作为开头；必要编号放正文。"
                         "summary 是简短导语，交代这篇文章的主题与核心信息，正文承接导语，不再重复整段背景。"
                         "kind=brief 时紧扣一个主题，优先讲关键变化或特点，再交代必要背景与意义，使用2至4个简洁自然段。"
-                        "kind=topic_report 时写成连贯专题文章：导语引入问题，正文按2至5个有内容的小标题逐步展开，"
+                        "kind=topic_report 时写成连贯深入的专题文章：导语引入问题，正文按研究问题设置足够的小标题逐步展开，"
                         "每节可用多个自然段（用换行分隔），结尾收束已有认识及具体观察点。"
-                        "专题每节通常用1至2个短自然段，每段围绕一个意思，避免堆成密集长段。"
+                        "专题每节按论证需要写多个自然段，每段围绕一个意思，不为控制篇幅省略关键证据、比较和推理。"
                         "不要抄正式英文全称、内部研究编号或所有检验阈值；入排标准选出与问题最相关的关键条件，"
                         "其余用自然语言概括范围，完整条件由原文提供。重点在解释研究安排，不是逐字段复述。"
                         "必须回答用户明确要求和 recipe.questions 中有材料支持的问题；特别是已经取回的干预细节和人群条件不能遗漏。"

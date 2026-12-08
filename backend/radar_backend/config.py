@@ -58,9 +58,9 @@ class Settings(BaseSettings):
     llm_tokenize_url: str = "http://100.121.201.73:60000/tokenize"
     llm_api_key: str = ""
     llm_context_window: int = Field(default=131072, ge=2048)
-    llm_work_tokens: int = Field(default=48000, ge=1024)
-    llm_output_tokens: int = Field(default=8192, ge=256)
-    llm_timeout_seconds: int = Field(default=120, ge=5, le=300)
+    llm_work_tokens: int = Field(default=0, ge=0)  # 0 uses the model's full context window.
+    llm_output_tokens: int = Field(default=16384, ge=256)
+    llm_timeout_seconds: int = Field(default=900, ge=0)  # 0 disables the request read deadline.
     llm_json_mode: Literal["json_schema", "json_object"] = "json_schema"
     policy_file: Path = ROOT / "config/policy.toml"
     skills_file: Path = ROOT / "config/skills.json"
@@ -71,8 +71,11 @@ class Settings(BaseSettings):
         self.mcp_student_token = SecretStr(normalize_mcp_token(self.mcp_student_token.get_secret_value()))
         if not self.database_url.startswith("postgresql+psycopg://"):
             raise ValueError("Only PostgreSQL via psycopg is supported")
-        if not self.llm_output_tokens < self.llm_work_tokens <= self.llm_context_window:
-            raise ValueError("Require output_tokens < work_tokens <= context_window")
+        work = self.llm_work_tokens or self.llm_context_window
+        if not self.llm_output_tokens < work <= self.llm_context_window:
+            raise ValueError(
+                "Require output_tokens < effective work window <= context_window; work_tokens=0 uses the full window"
+            )
         if self.mcp_mode == "http" and not self.mcp_url:
             raise ValueError("RADAR_MCP_URL is required in http mode")
         if self.environment == "production":
@@ -117,11 +120,12 @@ class Settings(BaseSettings):
 
 class Budget(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    max_calls: int = Field(ge=1, le=60)
-    max_seconds: int = Field(ge=10, le=1800)
-    max_cards: int = Field(default=30, ge=1, le=100)
-    max_tool_chars: int = Field(default=24000, ge=1000, le=100000)
-    no_progress_limit: int = Field(default=3, ge=1, le=10)
+    # Zero disables the corresponding operator limit. No arbitrary upper ceiling.
+    max_calls: int = Field(default=0, ge=0)
+    max_seconds: int = Field(default=0, ge=0)
+    max_cards: int = Field(default=0, ge=0)
+    max_tool_chars: int = Field(default=0, ge=0)  # Optional page size, never discards source data.
+    no_progress_limit: int = Field(default=0, ge=0)
 
 
 class Policy(BaseModel):
@@ -142,7 +146,8 @@ class Policy(BaseModel):
     require_verified_platform: bool = Field(
         default=False, exclude=True
     )  # Legacy config input; no longer a gate.
-    draft_attempts: int = Field(default=2, ge=1, le=3)
+    draft_attempts: int = Field(default=6, ge=0)  # 0 permits continued editorial revision.
+    task_timeout_seconds: int = Field(default=0, ge=0)
 
 
 class Skill(BaseModel):

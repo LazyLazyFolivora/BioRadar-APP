@@ -343,8 +343,8 @@ function skillEditor(id) {
 }
 async function settings() {
   const {document,credentials}=await loadConfig();const c=document.connections,p=document.policy;
-  const budgetFields={max_calls:"工具调用上限",max_seconds:"查询时间上限（秒）",max_cards:"最多卡片数",max_tool_chars:"单次工具字符上限",no_progress_limit:"连续无进展次数"};
-  const numberField=(title,name,value,min,max)=>field(title,name,value,{type:"number",min,max,required:true});
+  const budgetFields={max_calls:"调用次数（0=不限）",max_seconds:"查询时限秒数（0=不限）",max_cards:"材料数量（0=不限）",max_tool_chars:"结果分页字符数（0=自动，不丢弃原文）",no_progress_limit:"无进展停止阈值（0=关闭）"};
+  const numberField=(title,name,value,min,max)=>field(title,name,value,{type:"number",min,...(max===undefined?{}:{max}),required:true});
   const form=el("form",{},
     el("div",{class:"notice info"},"配置存入 PostgreSQL，对后续任务生效。正在执行的任务保留提交时的配置。连接或凭据改变后，旧排队任务会失败并提示重试。"),
     panel("上游数据连接","所有业务数据从 MCP 获取。演示模式只用于验证流程。",el("div",{class:"form-grid"},
@@ -359,15 +359,17 @@ async function settings() {
       field("分词接口 URL","llm_tokenize_url",c.llm_tokenize_url),
       field("替换 API Key","llm_api_key","",{type:"password",autocomplete:"new-password",hint:"当前"+(credentials.llm_api_key_set?"已配置":"未配置")+"；留空保持。"}),
       el("label",{class:"check-label"},el("input",{name:"clear_llm_key",type:"checkbox"}),"清除现有 API Key"),
-      numberField("上下文窗口","llm_context_window",c.llm_context_window,2048,10000000),
-      numberField("工作 token 预算","llm_work_tokens",c.llm_work_tokens,1024,10000000),
-      numberField("输出 token 上限","llm_output_tokens",c.llm_output_tokens,256,1000000),
-      numberField("请求超时（秒）","llm_timeout_seconds",c.llm_timeout_seconds,5,300),
+      numberField("模型实际上下文容量","llm_context_window",c.llm_context_window,2048),
+      numberField("工作窗口（0=使用模型完整上下文）","llm_work_tokens",c.llm_work_tokens,0),
+      numberField("单次输出初始额度（不足时自动扩展）","llm_output_tokens",c.llm_output_tokens,256),
+      numberField("模型请求读取超时秒数（0=不限）","llm_timeout_seconds",c.llm_timeout_seconds,0),
       selectField("结构化输出方式","llm_json_mode",[["json_schema","JSON Schema"],["json_object","JSON Object"]],c.llm_json_mode))),
-    ...["brief","topic","compile"].map(b=>panel(({brief:"快讯",topic:"专题",compile:"专题配方编译"}[b])+"查询预算",null,
-      el("div",{class:"form-grid"},Object.entries(budgetFields).map(([key,title])=>numberField(title,b+"_"+key,p[b][key],1,100000))))),
+    ...["brief","topic","compile"].map(b=>panel(({brief:"快讯",topic:"专题",compile:"专题配方编译"}[b])+"研究预算","默认不按次数、时长或材料数停止。接近上下文容量时整理工作记忆；完整结果仍可回读。",
+      el("div",{class:"form-grid"},Object.entries(budgetFields).map(([key,title])=>numberField(title,b+"_"+key,p[b][key]??0,0))))),
     panel("推荐、缓存与重试","推荐分数结合新鲜度与关注标签；平台稿件在数据库中去重后分页。",
       el("div",{class:"form-grid"},
+        numberField("整个任务时限秒数（0=不限）","task_timeout_seconds",p.task_timeout_seconds??0,0),
+        numberField("写作与复核轮数（0=不限）","draft_attempts",p.draft_attempts??6,0),
         numberField("推荐时间范围（天）","feed_days",p.feed_days,1,365),
         field("关注标签权重","interest_weight",p.interest_weight,{type:"number",min:0,max:100,step:0.1,required:true}),
         field("新鲜度权重","freshness_weight",p.freshness_weight,{type:"number",min:0,max:100,step:0.1,required:true}),
@@ -382,7 +384,7 @@ async function settings() {
     const f=form.elements,doc=structuredClone(document),secrets={};
     for(const key of Object.keys(doc.connections))doc.connections[key]=typeof c[key]==="number"?Number(f[key].value):f[key].value.trim();
     for(const b of ["brief","topic","compile"])for(const key of Object.keys(budgetFields))doc.policy[b][key]=Number(f[b+"_"+key].value);
-    for(const key of ["feed_days","interest_weight","freshness_weight","max_attempts","retry_delay_seconds","max_pending_per_user"])doc.policy[key]=Number(f[key].value);
+    for(const key of ["feed_days","interest_weight","freshness_weight","max_attempts","retry_delay_seconds","max_pending_per_user","task_timeout_seconds","draft_attempts"])doc.policy[key]=Number(f[key].value);
     doc.policy.cache_ttl_seconds=parseObject(f.cache_ttl_seconds.value,"缓存有效期");
     if(f.mcp_headers.value.trim())secrets.mcp_headers=parseObject(f.mcp_headers.value,"认证头");
     if(f.llm_api_key.value)secrets.llm_api_key=f.llm_api_key.value;

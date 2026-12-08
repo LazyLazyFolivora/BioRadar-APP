@@ -9,6 +9,7 @@ DEPLOY_FILES = (
     "auto-deploy.py",
     "auto-deploy.toml.example",
     "AUTO_DEPLOY.md",
+    "RESEARCH_BUDGETS.md",
     "deploy.toml.example",
     "install.sh",
     "install.py",

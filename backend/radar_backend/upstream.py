@@ -235,7 +235,7 @@ async def connect_mcp(settings: Settings):
 
     # SDK owns initialization/session protocol; tools are rediscovered each session.
     async with httpx.AsyncClient(
-        headers=settings.effective_mcp_headers(), timeout=120, follow_redirects=False
+        headers=settings.effective_mcp_headers(), timeout=httpx.Timeout(None, connect=30), follow_redirects=False
     ) as client:
         async with streamable_http_client(settings.mcp_url, http_client=client) as (read, write, _):
             async with ClientSession(read, write) as session:

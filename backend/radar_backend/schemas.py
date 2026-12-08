@@ -180,9 +180,9 @@ class Recipe(BaseModel):
 class DraftSection(BaseModel):
     model_config = ConfigDict(extra="forbid")
     heading: str = Field(min_length=1, max_length=100)
-    text: str = Field(min_length=1, max_length=5000)
+    text: str = Field(min_length=1)
     nature: Literal["fact", "clue", "judgment"]
-    citation_ids: list[str] = Field(min_length=1, max_length=30)
+    citation_ids: list[str] = Field(min_length=1)
 
 
 class Draft(BaseModel):
@@ -190,4 +190,4 @@ class Draft(BaseModel):
     title: str = Field(min_length=1, max_length=300)
     summary: str = Field(min_length=1, max_length=1000)
     tags: list[str] = Field(default_factory=list, max_length=20)
-    sections: list[DraftSection] = Field(min_length=1, max_length=12)
+    sections: list[DraftSection] = Field(min_length=1)

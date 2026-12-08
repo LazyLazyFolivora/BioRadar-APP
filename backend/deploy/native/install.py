@@ -145,17 +145,17 @@ def validate(config, *, prepare=False):
         ("resources", "db_pool_timeout_seconds", 1, 120),
         ("resources", "api_cpu_percent", 0, 6400),
         ("resources", "worker_cpu_percent", 0, 6400),
-        ("llm", "context_window", 2048, 10000000),
-        ("llm", "work_tokens", 1024, 10000000),
-        ("llm", "output_tokens", 256, 1000000),
-        ("llm", "timeout_seconds", 5, 300),
+        ("llm", "context_window", 2048, None),
+        ("llm", "work_tokens", 0, None),
+        ("llm", "output_tokens", 256, None),
+        ("llm", "timeout_seconds", 0, None),
     ]
     for section, key, lower, upper in bounds:
         require(
-            type(config[section][key]) is int and lower <= config[section][key] <= upper,
+            type(config[section][key]) is int and lower <= config[section][key] and (upper is None or config[section][key] <= upper),
             f"{section}.{key} 不在允许范围",
         )
-    require(llm["output_tokens"] < llm["work_tokens"] <= llm["context_window"], "模型 token 预算顺序不正确")
+    require(llm["output_tokens"] < (llm["work_tokens"] or llm["context_window"]) <= llm["context_window"], "模型 token 预算顺序不正确；work_tokens=0 使用完整窗口")
     require(llm["json_mode"] in {"json_schema", "json_object"}, "llm.json_mode 无效")
     require(isinstance(llm["model"], str) and llm["model"].strip(), "llm.model 不能为空")
     require(isinstance(llm["api_key"], str), "llm.api_key 必须为字符串")
