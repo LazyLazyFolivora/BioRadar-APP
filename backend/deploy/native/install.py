@@ -29,7 +29,7 @@ def require(ok, message):
         raise DeployError(message)
 
 
-def validate(config):
+def validate(config, *, prepare=False):
     schema = {
         "deployment": {"install_dir", "service_user", "install_packages", "check_upstreams"},
         "database": {"mode", "host", "port", "name", "user", "password", "sslmode"},
@@ -67,6 +67,8 @@ def validate(config):
             f"{section} 字段缺失或未知，请对照模板",
         )
     for section, keys in schema.items():
+        if prepare and section == "admin":
+            continue
         for key in keys:
             value = config[section][key]
             if isinstance(value, str):
@@ -95,11 +97,13 @@ def validate(config):
         "service_user 请使用独立的普通服务账号",
     )
     require(db["mode"] in {"local", "existing"}, "database.mode 必须为 local 或 existing")
+    if prepare:
+        require(db["mode"] == "existing", '准备环境请设置 database.mode = "existing"')
     for key in ("name", "user"):
         require(
             isinstance(db[key], str)
             and re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", db[key])
-            and db[key] not in {"postgres", "template0", "template1"},
+            and (db[key] not in {"postgres", "template0", "template1"} or (prepare and key == "user")),
             f"database.{key} 必须是独立业务库/用户标识",
         )
     require(
@@ -116,12 +120,17 @@ def validate(config):
     require(
         isinstance(app["auth_secret"], str) and len(app["auth_secret"]) >= 32, "app.auth_secret 至少 32 字符"
     )
-    for section in ("database", "login", "admin"):
+    if prepare:
+        require(isinstance(db["password"], str) and db["password"], "请填写现有数据库密码")
+    else:
+        require(isinstance(db["password"], str) and len(db["password"]) >= 12, "database.password 至少 12 字符")
+    accounts = ("login",) if prepare else ("login", "admin")
+    for section in accounts:
         require(
             isinstance(config[section]["password"], str) and len(config[section]["password"]) >= 12,
             f"{section}.password 至少 12 字符",
         )
-    for section in ("login", "admin"):
+    for section in accounts:
         require(
             isinstance(config[section]["username"], str)
             and re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", config[section]["username"]),
@@ -196,11 +205,11 @@ def validate(config):
     return config
 
 
-def load_config(path):
+def load_config(path, *, prepare=False):
     import tomllib
 
     try:
-        return validate(tomllib.loads(path.read_text("utf-8-sig")))
+        return validate(tomllib.loads(path.read_text("utf-8-sig")), prepare=prepare)
     except (OSError, ValueError, TypeError) as exc:
         raise DeployError(
             f"无法解析配置文件，请检查路径、TOML 语法与字段类型（{type(exc).__name__}）"
@@ -251,6 +260,33 @@ def dotenv(values):
         value = json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else str(value)
         lines.append(key + "='" + value.replace("\\", "\\\\").replace("'", "\\'") + "'")
     return "\n".join(lines) + "\n"
+
+
+def prepare_environment(config):
+    import venv
+
+    environment = SOURCE / ".venv"
+    python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    if not environment.exists():
+        venv.create(environment, with_pip=True)
+    require(python.is_file(), "已有 .venv 不完整，请移走后重试")
+    version_check = subprocess.run(
+        [python, "-c", "import sys; sys.exit(sys.version_info < (3, 12))"], cwd=SOURCE
+    )
+    require(version_check.returncode == 0, "已有 .venv 需要 Python 3.12+，请移走旧环境后重试")
+    for arguments in (("-r", "requirements.runtime.lock"), ("--no-deps", "-e", ".")):
+        result = subprocess.run([python, "-m", "pip", "install", *arguments], cwd=SOURCE)
+        require(result.returncode == 0, "安装 Python 依赖失败，请查看上方 pip 输出")
+
+    env_file = SOURCE / ".env"
+    try:
+        with env_file.open("x", encoding="utf-8", newline="\n") as config_file:
+            config_file.write(dotenv(env_values(config)))
+    except FileExistsError:
+        print("已保留现有 backend/.env；如需调整连接，请编辑该文件。")
+    else:
+        print("已生成 backend/.env。")
+    print("Python 环境已准备完成：" + str(environment))
 
 
 def service(c, worker=False):
@@ -715,18 +751,22 @@ def main():
     if sys.argv[1:] == ["--bootstrap-admin"]:
         bootstrap_admin()
         return
-    require(sys.version_info >= (3, 11), "配置解析需要 Python 3.11+，实际安装需要 3.12+")
-    parser = argparse.ArgumentParser(description="BioRadar 原生一键部署；配置只作为数据读取")
+    require(sys.version_info >= (3, 12), "准备环境需要 Python 3.12+")
+    parser = argparse.ArgumentParser(description="准备 BioRadar 后端 .env 和 Python 环境")
     parser.add_argument("--config", required=True, type=Path)
     parser.add_argument("--check", action="store_true", help="只验证配置，不安装、不连接上游、不写系统")
+    parser.add_argument("--deploy", action="store_true", help="显式执行完整的系统服务部署")
     args = parser.parse_args()
-    config = load_config(args.config.resolve())
+    config = load_config(args.config.resolve(), prepare=not args.deploy)
     if args.check:
         print("配置格式检查通过；未安装、未修改系统，也未验证网络、证书和数据库。")
-        print("安装目录：" + config["deployment"]["install_dir"])
+        print("目标目录：" + (config["deployment"]["install_dir"] if args.deploy else str(SOURCE)))
         return
     os.umask(0o077)
-    Installer(config).install()
+    if args.deploy:
+        Installer(config).install()
+    else:
+        prepare_environment(config)
 
 
 if __name__ == "__main__":
@@ -737,7 +777,7 @@ if __name__ == "__main__":
         sys.exit(1)
     except Exception as exc:
         print(
-            f"部署中断（{type(exc).__name__}），未自动回滚数据库。请检查配置/系统环境；详细凭据不输出。",
+            f"操作中断（{type(exc).__name__}）。请检查配置和运行环境。",
             file=sys.stderr,
         )
         sys.exit(1)

@@ -2,7 +2,18 @@
 
 适用：Linux + systemd，Python 3.12+，原生或已有 PostgreSQL（项目验证版本 17）。不运行 Docker、Redis、Celery、浏览器或本地模型。尚未取得目标服务器配置，因此以下是可审核的起始配置，不是资源容量测试结论。
 
-## 一键部署（推荐）
+## 准备已有 PostgreSQL 的后端环境
+
+在包含 `backend/` 的目录复制 `backend/deploy/native/deploy.toml.example` 为 `deploy.toml`，将文件权限设为 `600`，填写已有 PostgreSQL 的库名、账号、密码和连接地址。保持 `database.mode = "existing"`，并填写签名密钥、App 登录和 MCP/模型连接配置。
+
+```sh
+bash backend/deploy/native/install.sh --config "$PWD/deploy.toml" --check
+bash backend/deploy/native/install.sh --config "$PWD/deploy.toml"
+```
+
+默认入口用当前账号在源码目录准备 `backend/.venv` 和 `backend/.env`。已有 `.env` 会保留，后续配置变更直接编辑该文件。数据库迁移和 API/worker 启动由运维单独执行。Python 从 PATH 或 `/opt/bioradar-python` 查找，也可通过 `BIORADAR_PYTHON` 显式指定解释器。
+
+## 完整系统服务部署
 
 你只填写一份 `deploy.toml`，脚本负责安装和启动。自动安装系统依赖支持 **Ubuntu 24.04 + systemd + 系统 Python 3.12**；其他 Linux 需先准备 Python 3.12+、venv/pip、systemd、runuser 及已有 PostgreSQL，并设 `install_packages=false`、`database.mode="existing"`。脚本不安装 Docker，也不部署远端 MCP 或模型。
 
@@ -19,17 +30,17 @@ nano deploy.toml
 填好后，一条命令完成部署：
 
 ```sh
-sudo bash backend/deploy/native/install.sh --config "$PWD/deploy.toml"
+sudo bash backend/deploy/native/install.sh --config "$PWD/deploy.toml" --deploy
 ```
 
-脚本优先使用 PATH 中的 `python3.12`，也会查找由 uv 安装到 `/opt/bioradar-python` 的 Python 3.12。自定义安装位置可用 `sudo BIORADAR_PYTHON=/绝对路径/python3.12 bash backend/deploy/native/install.sh --config "$PWD/deploy.toml"`。服务账号需要能访问并执行该解释器，以便创建和运行后端虚拟环境。
+脚本优先使用 PATH 中的 `python3.12`，也会查找由 uv 安装到 `/opt/bioradar-python` 的 Python 3.12。自定义安装位置可通过 `sudo BIORADAR_PYTHON=/绝对路径/python3.12` 传入。服务账号需要能访问并执行该解释器，以便创建和运行后端虚拟环境。
 
 脚本依次检查配置和运行环境、检查上游 TCP 连通、安装运行依赖、建立服务账号和 Python 虚拟环境、准备 PostgreSQL、迁移表、初始化管理员及平台研究配置，然后启动 API（含管理页面）、worker 和开机自启动，最后检查 API、数据库与 worker 就绪状态。不会自动生成文章；首次进入后台后配置并运行快讯/专题任务。TCP 检查不代表已验证 MCP 口令、模型请求或文章质量。
 
 也可以先只检查配置格式，不安装、不连接上游、不修改系统：
 
 ```sh
-bash backend/deploy/native/install.sh --config "$PWD/deploy.toml" --check
+bash backend/deploy/native/install.sh --config "$PWD/deploy.toml" --deploy --check
 ```
 
 | 配置分组 | 你决定的内容 |

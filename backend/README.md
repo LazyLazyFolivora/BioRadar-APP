@@ -6,7 +6,7 @@
 
 ## 启动
 
-服务器使用原生 Python + PostgreSQL + systemd，无须 Docker。复制并填写 [deploy.toml.example](deploy/native/deploy.toml.example)，在仓库根目录执行 `sudo bash backend/deploy/native/install.sh --config "$PWD/deploy.toml"` 即可自动部署；支持范围、配置项及备用手动步骤见 [原生部署](deploy/native/README.md)。下列 Docker 启动方式仅为现有本机开发环境保留。
+服务器使用已有的 PostgreSQL。复制并填写 [deploy.toml.example](deploy/native/deploy.toml.example)，在仓库根目录执行 `bash backend/deploy/native/install.sh --config "$PWD/deploy.toml"`，生成 `backend/.env` 并准备 Python 运行环境。启动步骤见 [原生部署](deploy/native/README.md)。下列 Docker 启动方式仅为现有本机开发环境保留。
 
 Python 3.12+，PostgreSQL 17。项目有独立 Python 环境，不修改 Anaconda base 环境。以下命令在 backend 目录执行。
 

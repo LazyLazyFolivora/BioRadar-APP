@@ -1,5 +1,5 @@
-# 复制为 deploy.toml 后填写。只执行这一条：
-# sudo bash backend/deploy/native/install.sh --config /绝对路径/deploy.toml
+# 复制为 deploy.toml 后填写。在后端源码目录生成 .env 和 Python 虚拟环境：
+# bash backend/deploy/native/install.sh --config /绝对路径/deploy.toml
 # 仅检查配置：bash backend/deploy/native/install.sh --config /绝对路径/deploy.toml --check
 # 当前自动安装系统依赖支持 Ubuntu 24.04。其他 Linux 请先准备 Python 3.12+、systemd，
 # 设置 install_packages=false，数据库用 existing；脚本不会更换系统源。
@@ -7,12 +7,12 @@
 [deployment]
 install_dir = "/opt/bioradar"
 service_user = "bioradar"
-install_packages = true
-check_upstreams = true
+install_packages = false
+check_upstreams = false
 
 [database]
 # local：安装 Ubuntu 源 PostgreSQL，创建不存在的账号/库；existing：只连接，不创建、不改密码。
-mode = "local"
+mode = "existing"
 host = "127.0.0.1"
 port = 5432
 name = "radar_app"
