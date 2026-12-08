@@ -11,6 +11,24 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def normalize_mcp_token(value: str) -> str:
+    """Accept a token or a pasted assignment/header, without retaining its wrappers."""
+    if "\n" in value or "\r" in value:
+        raise ValueError("MCP token must not contain line breaks")
+    # Unescape before parsing: Markdown can escape the assignment's variable name too.
+    value = value.replace("\\_", "_").strip()
+    while value:
+        if value.startswith("BIORADAR_MCP_STUDENT_TOKEN="):
+            value = value.split("=", 1)[1].strip()
+        elif value.lower().startswith("bearer "):
+            value = value[7:].strip()
+        elif len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+            value = value[1:-1].strip()
+        else:
+            break
+    return value
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="RADAR_", env_file=ROOT / ".env", extra="ignore", populate_by_name=True
@@ -50,9 +68,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_environment(self):
-        token = self.mcp_student_token.get_secret_value()
-        if "\n" in token or "\r" in token:
-            raise ValueError("BIORADAR_MCP_STUDENT_TOKEN must not contain line breaks")
+        self.mcp_student_token = SecretStr(normalize_mcp_token(self.mcp_student_token.get_secret_value()))
         if not self.database_url.startswith("postgresql+psycopg://"):
             raise ValueError("Only PostgreSQL via psycopg is supported")
         if not self.llm_output_tokens < self.llm_work_tokens <= self.llm_context_window:
@@ -75,6 +91,11 @@ class Settings(BaseSettings):
         if token:
             result = {key: value for key, value in result.items() if key.lower() != "authorization"}
             result["Authorization"] = "Bearer " + token
+        else:
+            # Older admin configurations may already contain the pasted assignment.
+            for key, value in result.items():
+                if key.lower() == "authorization" and value.lower().startswith("bearer "):
+                    result[key] = "Bearer " + normalize_mcp_token(value)
         return result
 
     def model_snapshot(self) -> dict:

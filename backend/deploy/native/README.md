@@ -12,6 +12,8 @@
 
 首次准备脚本将 `[mcp].token` 写入上述变量；已有 `.env` 不会被覆盖。变量值不写入 Git、任务快照或审计记录。
 
+如果误把完整 `BIORADAR_MCP_STUDENT_TOKEN=...` 或 `Bearer ...` 粘贴进 token 值，后端会提取实际口令并去掉 Markdown 的下划线转义。已有后台 Bearer 头中的同类错误也会在实际使用和回显时纠正。最终请求头始终是 `Authorization: Bearer 实际口令`，不包含变量名或等号赋值前缀。
+
 ## 准备已有 PostgreSQL 的后端环境
 
 在包含 `backend/` 的目录复制 `backend/deploy/native/deploy.toml.example` 为 `deploy.toml`，将文件权限设为 `600`，填写已有 PostgreSQL 的库名、账号、密码和连接地址。保持 `database.mode = "existing"`，并填写签名密钥、App 登录和 MCP/模型连接配置。

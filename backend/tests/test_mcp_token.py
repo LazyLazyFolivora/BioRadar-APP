@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from radar_backend.config import ROOT, Configuration, Settings
+from radar_backend.config import ROOT, Configuration, Settings, normalize_mcp_token
 from radar_backend.runtime_config import (
     ConfigUpdate,
     RuntimeConfigService,
@@ -97,6 +97,44 @@ class MCPTokenTests(unittest.TestCase):
     def test_line_break_token_is_rejected(self):
         with self.assertRaises(ValueError):
             settings(mcp_student_token="bad\r\ninjection")
+
+    def test_pasted_assignment_or_bearer_becomes_token_value_only(self):
+        for value in (
+            "BIORADAR_MCP_STUDENT_TOKEN=test-token_123==",
+            "Bearer BIORADAR_MCP_STUDENT_TOKEN=test-token_123==",
+            'BIORADAR_MCP_STUDENT_TOKEN="test-token_123=="',
+            "Bearer test-token_123==",
+            r"BIORADAR_MCP_STUDENT_TOKEN=test-token\_123==",
+            r"Bearer BIORADAR\_MCP\_STUDENT\_TOKEN=test-token\_123==",
+            '"Bearer BIORADAR_MCP_STUDENT_TOKEN=test-token_123=="',
+        ):
+            with self.subTest(value=value):
+                normalized = normalize_mcp_token(value)
+                self.assertEqual(normalize_mcp_token(normalized), normalized)
+                value = settings(mcp_student_token=value)
+                self.assertEqual(value.mcp_student_token.get_secret_value(), "test-token_123==")
+                self.assertEqual(value.effective_mcp_headers(), {"Authorization": "Bearer test-token_123=="})
+
+    def test_existing_admin_header_with_assignment_is_fixed_at_read_and_transport(self):
+        base = Configuration(settings())
+        row = self.row(
+            base, {"authorization": r"Bearer BIORADAR_MCP_STUDENT_TOKEN=test\_value", "X-Space": "space"}
+        )
+        db = SimpleNamespace(session=SessionFactory(row))
+        current = RuntimeConfigService(db, base).get()
+        expected = {"authorization": "Bearer test_value", "X-Space": "space"}
+        self.assertEqual(current["credentials"]["mcp_headers"], expected)
+        self.assertEqual(effective_config(base, db).settings.effective_mcp_headers(), expected)
+
+    def test_non_bearer_auth_and_plain_tokens_are_not_changed(self):
+        self.assertEqual(
+            settings(mcp_student_token="plain.token-_/+=").effective_mcp_headers(),
+            {"Authorization": "Bearer plain.token-_/+="},
+        )
+        self.assertEqual(
+            settings(mcp_headers={"Authorization": "Basic dGVzdA=="}).effective_mcp_headers(),
+            {"Authorization": "Basic dGVzdA=="},
+        )
 
     def test_database_override_cannot_replace_deployment_token(self):
         base = Configuration(settings(mcp_student_token="deploy-token"))
