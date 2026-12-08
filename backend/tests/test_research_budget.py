@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import httpx
+
 from radar_backend.config import ROOT, Budget, Configuration, Settings
 from radar_backend.errors import PipelineError
 from radar_backend.generation import Evidence, Pipeline, query
@@ -151,6 +152,47 @@ class BudgetConfigurationTests(unittest.TestCase):
 
 
 class ResearchExecutionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_weekly_preset_leaves_research_with_evidence_from_old_unbounded_snapshot(self):
+        base = Configuration(settings())
+        model, mcp = SequenceModel(75), MCP()
+        model.json = AsyncMock(return_value={
+            "title": "本周临床进展",
+            "summary": "近期试验动态。",
+            "sections": [{
+                "heading": "临床进展",
+                "text": "本期记录了一项临床进展。",
+                "nature": "fact",
+                "citation_ids": ["card-1-0"],
+            }],
+        })
+        model.json.side_effect = [model.json.return_value, {"supported": True, "issues": []}]
+
+        @asynccontextmanager
+        async def transport(_):
+            yield mcp
+
+        with (
+            patch.object(Configuration, "effective", return_value=base),
+            patch("radar_backend.generation.CachedMCP", return_value=mcp),
+        ):
+            result = await Pipeline(base.settings, None, transport, lambda _: model).run(
+                {
+                    "kind": "topic_report",
+                    "source": "platform",
+                    "preset_key": "clinical-weekly",
+                    "prompt": "跟踪临床进展",
+                    "config": base.snapshot("topic_report", "跟踪临床进展", "clinical"),
+                },
+                "platform",
+            )
+
+        self.assertEqual(mcp.calls, 8)
+        self.assertEqual(result["query"]["stop_reason"], "call_budget")
+        writing_input = model.json.await_args_list[0].args[1]
+        self.assertIn("往前 7 天", writing_input["task"]["prompt"])
+        self.assertTrue(writing_input["task"]["as_of_date"])
+        self.assertTrue(result["review"]["supported"])
+
     async def test_successful_page_can_be_read_after_later_page_fails(self):
         mcp = MCP()
         mcp.call = AsyncMock(

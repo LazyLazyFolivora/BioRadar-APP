@@ -5,6 +5,7 @@ import json
 import re
 import time
 from dataclasses import asdict, dataclass, field, replace
+from datetime import date
 
 from pydantic import ValidationError
 
@@ -392,6 +393,25 @@ class Pipeline:
         skill = Skill.model_validate(snapshot["skill"])
         budget = Budget.model_validate(snapshot["budget"])
         task = {k: payload.get(k) for k in ("kind", "prompt", "scope", "as_of_date", "recipe", "window")}
+        if (
+            payload.get("preset_key") == "clinical-weekly"
+            and payload["kind"] == "topic_report"
+            and payload["source"] == "platform"
+            and not (task["scope"] or task["window"] or task["recipe"])
+        ):
+            task["as_of_date"] = task["as_of_date"] or date.today().isoformat()
+            task["prompt"] += (
+                "\n从基准日往前 7 天内选取 2 至 3 项有来源的代表性进展，说明样本范围。"
+                "优先按日期检索事实和证据卡；已有可引用材料时，停止宽范围扫描和翻页。"
+                "材料只够一项时就写一项，缺少的进展类型、终点和结果如实说明。"
+            )
+            # Keep this fallback scoped to the weekly editorial preset, including queued snapshots.
+            budget = budget.model_copy(update={
+                "max_calls": budget.max_calls or 8,
+                "max_seconds": budget.max_seconds or 420,
+                "max_tool_chars": budget.max_tool_chars or 6000,
+                "no_progress_limit": budget.no_progress_limit or 3,
+            })
         task["publication_requirements"] = {
             "platform": payload["source"] == "platform",
             "trusted_source": "mcp",
