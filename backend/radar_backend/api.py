@@ -32,7 +32,7 @@ PREFIX = "/api/v1/mobile"
 
 def create_app(settings: Settings | None = None, database: Database | None = None) -> FastAPI:
     settings = settings or Settings()
-    config, db = Configuration(settings), database or Database(settings.database_url)
+    config, db = Configuration(settings), database or Database.from_settings(settings)
     jobs, auth = Jobs(db, config), Auth(settings)
     contents, topics = ContentService(db, config), TopicService(db, config, jobs)
 

@@ -273,9 +273,20 @@ class DocumentFeedback(Base):
 
 
 class Database:
-    def __init__(self, url: str):
-        self.engine = create_engine(url, pool_pre_ping=True, pool_size=5, max_overflow=5)
+    def __init__(self, url: str, *, pool_size=5, max_overflow=5, pool_timeout=30):
+        self.engine = create_engine(
+            url, pool_pre_ping=True, pool_size=pool_size, max_overflow=max_overflow, pool_timeout=pool_timeout
+        )
         self.session = sessionmaker(self.engine, expire_on_commit=False)
+
+    @classmethod
+    def from_settings(cls, settings):
+        return cls(
+            settings.database_url,
+            pool_size=settings.db_pool_size,
+            max_overflow=settings.db_max_overflow,
+            pool_timeout=settings.db_pool_timeout_seconds,
+        )
 
     def close(self):
         self.engine.dispose()

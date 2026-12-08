@@ -180,8 +180,8 @@ def main():
     work.add_argument("--schedule", action="store_true")
     sub.add_parser("supervise-worker").add_argument("--schedule", action="store_true")
     serve = sub.add_parser("serve")
-    serve.add_argument("--host", default="127.0.0.1")
-    serve.add_argument("--port", type=int, default=18765)
+    serve.add_argument("--host", default=None)
+    serve.add_argument("--port", type=int, default=None)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     if args.command == "init-local":
@@ -196,7 +196,15 @@ def main():
     if args.command == "serve":
         import uvicorn
 
-        uvicorn.run("radar_backend.api:create_app", factory=True, host=args.host, port=args.port)
+        uvicorn.run(
+            "radar_backend.api:create_app",
+            factory=True,
+            workers=1,
+            host=args.host or settings.api_host,
+            port=args.port if args.port is not None else settings.api_port,
+            limit_concurrency=settings.api_limit_concurrency,
+            timeout_keep_alive=settings.api_timeout_keep_alive_seconds,
+        )
         return
     if args.command == "migrate":
         from alembic import command
@@ -220,7 +228,7 @@ def main():
     from .services import TopicService
     from .storage import Database
 
-    config, db = Configuration(settings), Database(settings.database_url)
+    config, db = Configuration(settings), Database.from_settings(settings)
     jobs = Jobs(db, config)
     topics = TopicService(db, config, jobs)
     try:

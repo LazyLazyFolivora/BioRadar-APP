@@ -1,0 +1,10 @@
+# 可选的 systemd drop-in；全部默认注释，不强制限制。
+# API: /etc/systemd/system/bioradar-api.service.d/resources.conf
+# Worker: /etc/systemd/system/bioradar-worker.service.d/resources.conf
+# 分别复制和调整，两者的额度独立计算，不是整台服务器总额度。
+[Service]
+# CPUQuota=100%
+# MemoryHigh=512M
+# MemoryMax=768M
+# 上面只是语法示例，并非实测最低配置。
+# MemoryMax 过低会终止任务进程；PG、系统和反向代理另需预留内存。

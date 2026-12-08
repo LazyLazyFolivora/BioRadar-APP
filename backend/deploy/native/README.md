@@ -1,0 +1,96 @@
+# 原生部署与独立配置
+
+适用：Linux + systemd，Python 3.12+，原生或已有 PostgreSQL（项目验证版本 17）。不运行 Docker、Redis、Celery、浏览器或本地模型。尚未取得目标服务器配置，因此以下是可审核的起始配置，不是资源容量测试结论。
+
+## 你需要检查的配置
+
+| 文件 | 用途 |
+| --- | --- |
+| server.env.example | 数据库、MCP、模型、鉴权、API 并发和数据库连接池；检查后复制为 backend/.env |
+| config/policy.toml | 单任务检索次数、耗时、材料数、缓存期限、重试、轮询间隔；配置包内附一份 |
+| config/skills.json、config/presets.json | 写作/研究规则与平台预置任务；配置包内附一份 |
+| resources.conf.example | API/worker 各自的可选 CPU、内存上限；默认不启用硬限制 |
+| bioradar-api.service、bioradar-worker.service | 服务账户、工作目录、进程启动与重启 |
+
+默认一个 API 进程、一个 worker 进程；worker 串行处理生成任务。API 并发上限 32，超限返回 503。数据库每进程最多 2+1 个连接，两服务最多 6 个，运维和迁移另外预留。调整 worker 数需要新增服务实例，并重新计算数据库连接预算；没有虚假的 worker_concurrency 配置项。
+
+远程 Qwen 模型的上下文 131072、工作预算 48000、输出预算 8192 保持原值。这些是远端推理预算，不是后端服务器的模型显存分配。没有为了压低服务器资源而自动缩短专题证据范围。内存限制示例仅供你决定，PostgreSQL、操作系统和反向代理的资源需单独预留。
+
+配置优先级：进程环境变量 > backend/.env > 程序默认值。若数据库中已保存管理员配置，MCP/LLM、policy、skills、presets 会以该数据库版本为准；修改 .env 不会覆盖它。API/数据库连接池这些进程配置不受后台业务配置覆盖，修改后重启两服务。全新数据库使用文件中的初始业务配置。
+
+## 首次部署
+
+1. 在服务器准备 Python 3.12+、venv/pip 和 PostgreSQL。可直接连接现有数据库实例；不要额外启动容器。新建专属数据库用户与空业务库，例如在已安装 PostgreSQL 的服务器执行：
+
+   ```sh
+   sudo -u postgres createuser --pwprompt radar_app
+   sudo -u postgres createdb --owner=radar_app radar_app
+   ```
+
+   如果已存在就跳过；不要导入本机带演示数据的库来代替空库。数据库密码填入主配置，含特殊字符时需按 URL 编码。
+
+2. 建立服务账号，将后端包解压为 /opt/bioradar/backend。目录不同则改两个 service 文件的 WorkingDirectory 和 ExecStart。
+
+   ```sh
+   sudo useradd --system --user-group --home-dir /opt/bioradar --create-home --shell /usr/sbin/nologin bioradar
+   # 将代码包中的 backend 目录放到 /opt/bioradar/backend 后：
+   sudo chown -R bioradar:bioradar /opt/bioradar/backend
+   sudo -u bioradar python3.12 -m venv /opt/bioradar/backend/.venv
+   cd /opt/bioradar/backend
+   sudo -u bioradar .venv/bin/python -m pip install -r requirements.runtime.lock
+   sudo -u bioradar .venv/bin/python -m pip install --no-deps -e .
+   ```
+
+   运行依赖锁文件排除了 Playwright、pytest、ruff 等测试工具；无须安装 Chromium 或 Android SDK。私网地址须从服务器可达，MCP/LLM 不可达时不会退回演示数据。
+
+3. 检查 server.env.example，填入数据库密码、MCP Bearer、随机签名密钥，按需填写 LLM 密钥与域名。保存为 /opt/bioradar/backend/.env；不要执行 source .env，不要上传本机已有凭据文件。签名密钥也用于后台连接凭据加密，需要备份并保持稳定。
+
+   ```sh
+   sudo chown bioradar:bioradar /opt/bioradar/backend/.env
+   sudo chmod 600 /opt/bioradar/backend/.env
+   sudo -u bioradar .venv/bin/python -m radar_backend.cli migrate
+   sudo -u bioradar .venv/bin/python -m radar_backend.cli import-presets
+   sudo -u bioradar sh -c 'umask 077; .venv/bin/python -m radar_backend.cli create-admin --username admin'
+   ```
+
+   初始管理员密码只写入 backend/.local-admin-access.txt，可从服务器读取后登录后台修改。预置任务默认状态以 presets 配置为准，导入仅建立专题定义，不会伪造文章或自动运行禁用任务。
+
+4. 安装进程服务。应用自行读取 .env，服务文件不内嵌凭据。
+
+   ```sh
+   sudo cp deploy/native/bioradar-api.service deploy/native/bioradar-worker.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now bioradar-api bioradar-worker
+   curl --fail http://127.0.0.1:18765/health/ready
+   sudo journalctl -u bioradar-api -u bioradar-worker -n 80 --no-pager
+   ```
+
+   PostgreSQL 应先启动并具备自启动能力。服务只在进程异常退出时重启，不会自行安装或更改 PostgreSQL。若启动时数据库未就绪，查看日志和服务重试状态。
+
+5. 默认 API 仅监听 127.0.0.1，复用现有反向代理向外提供 HTTPS，代理到配置的端口；管理员页面在 /admin/。Android 正式远程连接要求 HTTPS，不能将服务器任意 HTTP 地址当作正式客户端入口。生产模式不提供 /app/ 网页预览。
+
+## 现有登录边界
+
+RADAR_ENVIRONMENT=production 会关闭 App 开发账号登录；生产 App 会话必须由身份网关签发（HS256，iss=bioradar-mobile，aud=bioradar-app，sub/iat/exp 必填）。本项目当前没有完整公开用户账号服务；管理员账号是独立的，不可用来登录 App。部署这两个进程本身不等于完成正式 App 身份接入。
+
+如果当前只是受控内测、仍需使用现有 App 用户名密码界面，可以明确将环境设为 development 并配置 RADAR_AUTH_USERS。MCP/LLM 仍保留 http/openai，不要改回 fixture。生成密码哈希可在服务器运行下面命令，输入不会回显；将输出作为 .env 中 RADAR_AUTH_USERS 的 JSON 值（外层使用单引号）。
+
+```sh
+.venv/bin/python -c 'import getpass,json; from radar_backend.auth import password_hash; print(json.dumps({"tester":{"user_id":"tester","password_hash":password_hash(getpass.getpass("Password: "))}}))'
+```
+
+## 可选资源上限
+
+把 resources.conf.example 分别复制为 /etc/systemd/system/bioradar-api.service.d/resources.conf 和 /etc/systemd/system/bioradar-worker.service.d/resources.conf，按机器实际情况去掉所需行的注释并调整。执行 systemctl daemon-reload 后重启。示例不会默认施加内存硬上限，避免未经容量验证就让运行中任务因额度过低被终止。
+
+## 更新已有服务器
+
+保留服务器 .env 和数据库；先备份数据库、当前代码及密钥，再停止两个服务、上传新代码，按需更新虚拟环境。依次执行 migrate、scripts/backfill-reader-metadata.py、import-presets 后启动服务并检查 /health/ready。普通更新无需反复执行 create-admin。
+
+被中断的生成任务在租约到期后可被重新领取，不保证强制停止时立即完成。回滚前确认数据库结构与旧代码兼容；不要用删库或覆盖密钥作为回滚办法。
+
+## 打包与验证范围
+
+开发机在 backend 目录运行 python scripts/package-native.py，生成 dist/BioRadar-backend-native.zip 和 dist/BioRadar-backend-config.zip。代码包只收录运行所需白名单文件；配置包是上述模板与初始业务配置，未导出数据库里的后台覆盖值和实际凭据。
+
+已在开发机验证配置加载、进程参数与连接池配置传递，并检查压缩包不含本机凭据、数据库、虚拟环境及测试工具。Linux systemd 服务尚未在你的目标服务器运行；服务器系统版本、反向代理与数据库资源由你按实际情况决定。

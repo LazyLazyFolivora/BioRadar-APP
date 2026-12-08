@@ -6,7 +6,7 @@ from radar_backend.config import Settings
 from radar_backend.reader_metadata import project_cards
 from radar_backend.storage import ContentCitation, ContentRevision, Database
 
-db = Database(Settings().database_url)
+db = Database.from_settings(Settings())
 count = 0
 with db.session.begin() as session:
     for revision in session.scalars(select(ContentRevision).execution_options(yield_per=100)):

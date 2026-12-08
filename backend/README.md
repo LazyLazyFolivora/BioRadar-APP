@@ -6,6 +6,8 @@
 
 ## 启动
 
+服务器使用原生 Python + PostgreSQL + systemd，无须 Docker。独立资源/连接配置与部署步骤见 [原生部署](deploy/native/README.md)，主配置见 [server.env.example](deploy/native/server.env.example)。下列 Docker 启动方式仅为现有本机开发环境保留。
+
 Python 3.12+，PostgreSQL 17。项目有独立 Python 环境，不修改 Anaconda base 环境。以下命令在 backend 目录执行。
 
 ~~~powershell

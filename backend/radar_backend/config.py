@@ -15,6 +15,13 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="RADAR_", env_file=ROOT / ".env", extra="ignore")
     environment: Literal["development", "test", "production"] = "development"
     database_url: str = "postgresql+psycopg://radar_app:radar_local_only@127.0.0.1:55438/radar_app"
+    db_pool_size: int = Field(default=5, ge=1, le=50)
+    db_max_overflow: int = Field(default=5, ge=0, le=50)
+    db_pool_timeout_seconds: int = Field(default=30, ge=1, le=120)
+    api_host: str = "127.0.0.1"
+    api_port: int = Field(default=18765, ge=1, le=65535)
+    api_limit_concurrency: int | None = Field(default=None, ge=8, le=10000)
+    api_timeout_keep_alive_seconds: int = Field(default=5, ge=1, le=120)
     auth_secret: str = Field(min_length=32)
     auth_users: dict[str, dict[str, str]] = Field(default_factory=dict)
     token_expire_seconds: int = Field(default=86400, ge=60, le=604800)

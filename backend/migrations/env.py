@@ -5,7 +5,7 @@ from radar_backend.storage import Base, Database
 
 
 def run():
-    db = Database(Settings().database_url)
+    db = Database.from_settings(Settings())
     with db.engine.connect() as connection:
         context.configure(connection=connection, target_metadata=Base.metadata, compare_type=True)
         with context.begin_transaction():
