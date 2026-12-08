@@ -1,0 +1,20 @@
+# 自动更新独立配置；业务连接和密码继续使用服务器现有 backend/.env。
+# 复制为 auto-deploy.toml，填写后：
+# sudo python3 backend/deploy/native/auto-deploy.py setup --config /绝对路径/auto-deploy.toml
+repo_dir = "/srv/BioRadar-APP"
+# 必须是已经能运行 start-linux.sh、访问仓库和 .venv 的普通 Linux 账号，不能是 root。
+service_user = "CHANGE_LINUX_USER"
+branch = "dev"
+poll_seconds = 60
+# 与 backend/.env 中 RADAR_API_PORT 保持一致；健康检查仅访问本机。
+api_port = 18765
+health_timeout_seconds = 120
+
+# origin 必须为该 GitHub 仓库的 SSH 地址；服务器账号需要已有 SSH 拉取权限。
+github_repo = "LazyLazyFolivora/BioRadar-APP"
+# 默认要求该提交的 push 工作流完成且成功。先按 CI 文档创建此工作流。
+require_ci = true
+ci_workflow = "ci.yml"
+# 公共仓库可留空。私有仓库填写 root 可读的 token 文件绝对路径，需 Actions:read。
+# SSH 拉代码的密钥与查询 GitHub Actions 的 token 是两套凭据。
+github_token_file = ""

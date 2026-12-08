@@ -46,6 +46,9 @@ jobs:
           bash -n deploy/native/install.sh
           bash -n scripts/start-linux.sh
 
+      - name: Test automatic deployment safeguards
+        run: python -m unittest discover -s tests -p test_auto_deploy.py -v
+
       - name: Build deployment packages
         run: python scripts/package-native.py
 

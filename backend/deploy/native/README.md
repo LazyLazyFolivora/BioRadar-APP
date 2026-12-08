@@ -1,5 +1,7 @@
 # 原生部署与独立配置
 
+已有 `start-linux.sh` 环境需要自动跟随 `dev` 更新时，见 [服务器自动部署](AUTO_DEPLOY.md)：填写一份配置后，由 systemd 托管当前启动脚本并定时检查远程提交和 CI。
+
 适用：Linux + systemd，Python 3.12+，原生或已有 PostgreSQL（项目验证版本 17）。不运行 Docker、Redis、Celery、浏览器或本地模型。尚未取得目标服务器配置，因此以下是可审核的起始配置，不是资源容量测试结论。
 
 ## 准备已有 PostgreSQL 的后端环境
