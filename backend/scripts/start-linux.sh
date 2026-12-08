@@ -3,8 +3,16 @@ set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 python="$PWD/.venv/bin/python"
-if [[ ! -x "$python" || ! -f .env ]]; then
+if [[ -d .venv && ! -x .venv ]]; then
+  printf '%s\n' '当前账号无法进入 backend/.venv。请检查目录的所有者和执行权限，并用运行后端的账号准备环境。' >&2
+  exit 1
+fi
+if [[ ! -f "$python" || ! -f .env ]]; then
   printf '%s\n' '缺少 backend/.venv 或 backend/.env，请先执行 backend/deploy/native/install.sh 准备环境。' >&2
+  exit 1
+fi
+if [[ ! -x "$python" || ! -r .env ]]; then
+  printf '%s\n' '当前账号无法执行 backend/.venv/bin/python 或读取 backend/.env。请检查所有者和权限。' >&2
   exit 1
 fi
 

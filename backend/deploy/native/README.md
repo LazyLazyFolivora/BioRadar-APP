@@ -13,6 +13,8 @@ bash backend/deploy/native/install.sh --config "$PWD/deploy.toml"
 
 默认入口用当前账号在源码目录准备 `backend/.venv` 和 `backend/.env`。已有 `.env` 会保留，后续配置变更直接编辑该文件。数据库迁移和 API/worker 启动由运维单独执行。Python 从 PATH 或 `/opt/bioradar-python` 查找，也可通过 `BIORADAR_PYTHON` 显式指定解释器。
 
+请用运行后端的账号执行默认准备命令。如果此前用 `sudo` 准备过，先用 `ls -ld backend/.venv backend/.env` 核对现有环境的所有者。
+
 如果业务库还不存在，保留 `database.mode = "existing"`，填入现有账号和密码（无最小长度要求），然后执行：
 
 ```sh
