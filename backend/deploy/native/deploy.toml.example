@@ -11,7 +11,8 @@ install_packages = false
 check_upstreams = false
 
 [database]
-# local：安装 Ubuntu 源 PostgreSQL，创建不存在的账号/库；existing：只连接，不创建、不改密码。
+# existing：使用已有 PostgreSQL 和账号；需要创建业务库时传 --create-database。
+# local：仅用于 --deploy，可安装 PostgreSQL 并创建缺失的账号和库。
 mode = "existing"
 host = "127.0.0.1"
 port = 5432

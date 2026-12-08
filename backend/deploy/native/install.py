@@ -120,8 +120,8 @@ def validate(config, *, prepare=False):
     require(
         isinstance(app["auth_secret"], str) and len(app["auth_secret"]) >= 32, "app.auth_secret 至少 32 字符"
     )
-    if prepare:
-        require(isinstance(db["password"], str) and db["password"], "请填写现有数据库密码")
+    if db["mode"] == "existing":
+        require(isinstance(db["password"], str), "database.password 必须为字符串")
     else:
         require(isinstance(db["password"], str) and len(db["password"]) >= 12, "database.password 至少 12 字符")
     accounts = ("login",) if prepare else ("login", "admin")
@@ -262,7 +262,7 @@ def dotenv(values):
     return "\n".join(lines) + "\n"
 
 
-def prepare_environment(config):
+def prepare_environment(config, *, create_database=False):
     import venv
 
     environment = SOURCE / ".venv"
@@ -278,6 +278,13 @@ def prepare_environment(config):
         result = subprocess.run([python, "-m", "pip", "install", *arguments], cwd=SOURCE)
         require(result.returncode == 0, "安装 Python 依赖失败，请查看上方 pip 输出")
 
+    if create_database:
+        result = subprocess.run(
+            [python, Path(__file__).resolve(), "--create-database-from-stdin"],
+            input=json.dumps(config["database"]), text=True, cwd=SOURCE,
+        )
+        require(result.returncode == 0, "数据库未准备完成，请查看上方提示")
+
     env_file = SOURCE / ".env"
     try:
         with env_file.open("x", encoding="utf-8", newline="\n") as config_file:
@@ -287,6 +294,32 @@ def prepare_environment(config):
     else:
         print("已生成 backend/.env。")
     print("Python 环境已准备完成：" + str(environment))
+
+
+def create_postgres_database(db):
+    import psycopg
+    from psycopg import errors, sql
+
+    name = db["name"]
+    try:
+        with psycopg.connect(
+            dbname="postgres", host=db["host"], port=db["port"], user=db["user"],
+            password=db["password"], sslmode=db["sslmode"], connect_timeout=10, autocommit=True,
+        ) as connection:
+            exists = connection.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone()
+            if exists:
+                print(f"数据库 {name} 已存在。")
+                return
+            try:
+                connection.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+            except errors.DuplicateDatabase:
+                print(f"数据库 {name} 已存在。")
+            else:
+                print(f"已创建数据库 {name}，所有者为 {db['user']}。")
+    except errors.InsufficientPrivilege as exc:
+        raise DeployError("当前账号没有建库权限，请让数据库管理员创建目标库并将所有者设为应用账号。") from exc
+    except psycopg.OperationalError as exc:
+        raise DeployError("无法连接 PostgreSQL 的 postgres 维护库，请检查地址、账号密码、SSL 和 CONNECT 权限。") from exc
 
 
 def service(c, worker=False):
@@ -751,11 +784,16 @@ def main():
     if sys.argv[1:] == ["--bootstrap-admin"]:
         bootstrap_admin()
         return
+    if sys.argv[1:] == ["--create-database-from-stdin"]:
+        create_postgres_database(json.load(sys.stdin))
+        return
     require(sys.version_info >= (3, 12), "准备环境需要 Python 3.12+")
     parser = argparse.ArgumentParser(description="准备 BioRadar 后端 .env 和 Python 环境")
     parser.add_argument("--config", required=True, type=Path)
     parser.add_argument("--check", action="store_true", help="只验证配置，不安装、不连接上游、不写系统")
-    parser.add_argument("--deploy", action="store_true", help="显式执行完整的系统服务部署")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--deploy", action="store_true", help="显式执行完整的系统服务部署")
+    mode.add_argument("--create-database", action="store_true", help="用现有 PostgreSQL 账号按需创建业务库")
     args = parser.parse_args()
     config = load_config(args.config.resolve(), prepare=not args.deploy)
     if args.check:
@@ -766,7 +804,7 @@ def main():
     if args.deploy:
         Installer(config).install()
     else:
-        prepare_environment(config)
+        prepare_environment(config, create_database=args.create_database)
 
 
 if __name__ == "__main__":

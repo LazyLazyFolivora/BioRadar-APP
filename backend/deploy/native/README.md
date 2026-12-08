@@ -13,6 +13,14 @@ bash backend/deploy/native/install.sh --config "$PWD/deploy.toml"
 
 默认入口用当前账号在源码目录准备 `backend/.venv` 和 `backend/.env`。已有 `.env` 会保留，后续配置变更直接编辑该文件。数据库迁移和 API/worker 启动由运维单独执行。Python 从 PATH 或 `/opt/bioradar-python` 查找，也可通过 `BIORADAR_PYTHON` 显式指定解释器。
 
+如果业务库还不存在，保留 `database.mode = "existing"`，填入现有账号和密码（无最小长度要求），然后执行：
+
+```sh
+bash backend/deploy/native/install.sh --config "$PWD/deploy.toml" --create-database
+```
+
+此选项用配置中的账号连接 `postgres` 维护库，创建缺失的业务库，并以当前数据库账号为所有者。账号需要能连接维护库，创建时需要 `CREATEDB` 权限。已有业务库会直接跳过；账号和密码由现有 PostgreSQL 管理。建库完成后仍需单独执行数据库迁移。
+
 ## 完整系统服务部署
 
 你只填写一份 `deploy.toml`，脚本负责安装和启动。自动安装系统依赖支持 **Ubuntu 24.04 + systemd + 系统 Python 3.12**；其他 Linux 需先准备 Python 3.12+、venv/pip、systemd、runuser 及已有 PostgreSQL，并设 `install_packages=false`、`database.mode="existing"`。脚本不安装 Docker，也不部署远端 MCP 或模型。
