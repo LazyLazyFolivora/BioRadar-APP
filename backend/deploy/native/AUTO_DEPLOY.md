@@ -6,7 +6,17 @@
 
 ## 一次性准备
 
-服务器需有 systemd、Git、SSH、系统 `/usr/bin/python3` 3.11+，并已用普通 Linux 账号准备好后端 `.venv`（Python 3.12+）和 `.env`。自动更新继续使用该账号及其 SSH 配置，不创建账号、不修改业务连接配置。若目前是 root 手动运行，请先迁移至普通应用账号并验证 `start-linux.sh` 能正常启动。
+服务器需有 systemd、Git、SSH、系统 `/usr/bin/python3` 3.10+，并已用普通 Linux 账号准备好后端 `.venv`（Python 3.12+）和 `.env`。自动更新继续使用该账号及其 SSH 配置，不创建账号、不修改业务连接配置。若目前是 root 手动运行，请先迁移至普通应用账号并验证 `start-linux.sh` 能正常启动。
+
+Python 3.11+ 自带 TOML 解析器；系统 Python 为 3.10 时，首次 setup 需要安装兼容模块：
+
+```sh
+/usr/bin/python3 --version
+sudo apt-get update
+sudo apt-get install -y python3-tomli
+```
+
+激活后端 `.venv` 不会改变明确指定的 `/usr/bin/python3`。无需更换系统 Python；安装后的定时更新只读 JSON，不依赖 TOML 模块。旧版本脚本若只显示 `ModuleNotFoundError`，请先 `git pull --ff-only origin dev` 获取兼容修复，再安装上述模块并重试 setup。
 
 在服务器用应用账号进入仓库，先停止原终端的 `start-linux.sh`（Ctrl+C），然后：
 

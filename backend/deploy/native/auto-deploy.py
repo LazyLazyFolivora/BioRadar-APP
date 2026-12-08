@@ -7,6 +7,7 @@ No deployment credentials are read from or written into the Git repository.
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import os
 import re
@@ -34,6 +35,29 @@ class UpdateError(Exception):
 def require(condition, message):
     if not condition:
         raise UpdateError(message)
+
+
+def load_setup_config(path):
+    """Only setup needs TOML; the installed updater reads standard-library JSON."""
+    try:
+        parser = importlib.import_module("tomllib")
+    except ModuleNotFoundError as exc:
+        if exc.name != "tomllib":
+            raise
+        try:
+            parser = importlib.import_module("tomli")
+        except ModuleNotFoundError as exc:
+            if exc.name != "tomli":
+                raise
+            raise UpdateError(
+                "系统 Python 缺少 TOML 解析模块：Python 3.10 请执行 "
+                "sudo apt-get update && sudo apt-get install -y python3-tomli，"
+                "然后重试 setup。Python 3.11+ 自带 tomllib；激活 .venv 不会改变 /usr/bin/python3。"
+            ) from None
+    try:
+        return validate(parser.loads(path.read_text("utf-8-sig")))
+    except parser.TOMLDecodeError:
+        raise UpdateError("auto-deploy.toml 格式错误，请检查引号、字段和 TOML 语法") from None
 
 
 def validate(config):
@@ -338,7 +362,8 @@ def setup(config):
         not (STATE / "state.json").exists(),
         "自动部署已初始化；请修改 /etc/bioradar-dev-update.json 或执行 update，无须重复 setup",
     )
-    updater.run(["/usr/bin/python3", "-c", "import tomllib"])
+    # The installed update command uses JSON, so it does not need a TOML parser.
+    updater.run(["/usr/bin/python3", "-c", "import sys; sys.exit(sys.version_info < (3, 10))"])
     # Do not compete with a manually started process or the other deployment layout.
     for name in ("bioradar-api", "bioradar-worker", APP):
         require(
@@ -384,6 +409,7 @@ def main():
     parser.add_argument("--config", type=Path, help="setup 使用用户填写的 TOML 配置")
     parser.add_argument("--retry", action="store_true", help="手动重试上次失败的提交")
     args = parser.parse_args()
+    require(sys.version_info >= (3, 10), "自动更新控制器需要系统 Python 3.10 或更高版本")
     require(sys.platform == "linux" and os.geteuid() == 0, "请在有 systemd 的 Linux 上通过 sudo 执行")
     require(Path("/run/systemd/system").is_dir(), "当前系统未运行 systemd")
     os.umask(0o077)
@@ -397,10 +423,8 @@ def main():
             print("已有部署进行中，本轮跳过。")
             return
         if args.action == "setup":
-            import tomllib
-
             require(args.config is not None, "setup 必须指定 --config")
-            setup(validate(tomllib.loads(args.config.read_text("utf-8-sig"))))
+            setup(load_setup_config(args.config))
         else:
             require(args.config is None, "update 固定使用 /etc/bioradar-dev-update.json")
             Updater(json.loads(CONFIG.read_text())).update(retry=args.retry)

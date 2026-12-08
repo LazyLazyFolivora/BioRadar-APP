@@ -79,6 +79,47 @@ class FakeUpdater(module.Updater):
 
 
 class AutoDeployTests(unittest.TestCase):
+    def test_setup_config_uses_builtin_tomllib_or_python310_tomli(self):
+        import tomllib
+
+        example = Path(module.__file__).with_name("auto-deploy.toml.example")
+        source = example.read_text("utf-8").replace("CHANGE_LINUX_USER", "ubuntu")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "auto-deploy.toml"
+            path.write_text(source, encoding="utf-8-sig")
+            for fallback in (False, True):
+                with self.subTest(fallback=fallback):
+
+                    def import_parser(name):
+                        if fallback and name == "tomllib":
+                            raise ModuleNotFoundError("No module named tomllib", name="tomllib")
+                        return tomllib
+
+                    with patch.object(module.importlib, "import_module", side_effect=import_parser) as loader:
+                        result = module.load_setup_config(path)
+                    self.assertEqual(result["service_user"], "ubuntu")
+                    self.assertEqual(
+                        [c.args[0] for c in loader.call_args_list],
+                        ["tomllib", "tomli"] if fallback else ["tomllib"],
+                    )
+
+    def test_setup_missing_parser_explains_system_dependency(self):
+        def missing(name):
+            raise ModuleNotFoundError("missing", name=name)
+
+        with patch.object(module.importlib, "import_module", side_effect=missing):
+            with self.assertRaisesRegex(module.UpdateError, "python3-tomli"):
+                module.load_setup_config(Path("unused.toml"))
+
+    def test_setup_bad_toml_does_not_expose_its_contents(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "auto-deploy.toml"
+            path.write_text('token = "private-value" trailing', encoding="utf-8")
+            with self.assertRaises(module.UpdateError) as error:
+                module.load_setup_config(path)
+            self.assertIn("格式错误", str(error.exception))
+            self.assertNotIn("private-value", str(error.exception))
+
     def test_config_rejects_injection_root_and_invalid_fields(self):
         for key, value in (
             ("repo_dir", "/srv/x\nExecStart=bad"),
