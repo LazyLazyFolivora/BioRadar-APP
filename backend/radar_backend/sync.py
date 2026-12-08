@@ -40,7 +40,7 @@ def metadata_only(old, new):
 
 
 def upstream_namespace(settings):
-    return digest([settings.mcp_mode, settings.mcp_url, settings.mcp_headers])
+    return digest([settings.mcp_mode, settings.mcp_url, settings.effective_mcp_headers()])
 
 
 def assert_current_materials(session, cards):

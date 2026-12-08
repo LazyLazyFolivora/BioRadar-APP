@@ -234,7 +234,9 @@ async def connect_mcp(settings: Settings):
     from mcp.client.streamable_http import streamable_http_client
 
     # SDK owns initialization/session protocol; tools are rediscovered each session.
-    async with httpx.AsyncClient(headers=settings.mcp_headers, timeout=120, follow_redirects=False) as client:
+    async with httpx.AsyncClient(
+        headers=settings.effective_mcp_headers(), timeout=120, follow_redirects=False
+    ) as client:
         async with streamable_http_client(settings.mcp_url, http_client=client) as (read, write, _):
             async with ClientSession(read, write) as session:
                 await session.initialize()
@@ -248,7 +250,9 @@ class CachedMCP:
         self.db = db
         self.ttl = ttl
         # Auth scope is part of the key. Tokens themselves are never stored.
-        self.namespace = digest([settings.mcp_mode, settings.mcp_url, settings.mcp_headers, principal])
+        self.namespace = digest(
+            [settings.mcp_mode, settings.mcp_url, settings.effective_mcp_headers(), principal]
+        )
         self.tools: dict[str, dict] = {}
 
     async def list_tools(self):

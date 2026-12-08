@@ -110,7 +110,8 @@ class ConfigUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_revision: int = Field(ge=0)
     document: ConfigDocument
-    # Missing means keep, empty values explicitly clear. Responses never return these values.
+    # Missing means keep, empty values clear the stored fallback. LLM keys stay write-only;
+    # authenticated administrators can inspect effective MCP headers in get().
     secrets: dict = Field(default_factory=dict)
 
     @model_validator(mode="after")
@@ -144,10 +145,12 @@ def cipher(settings: Settings) -> Fernet:
     return Fernet(base64.urlsafe_b64encode(key))
 
 
-def secret_values(settings, row):
+def secret_values(settings, row, *, resolve_token=True):
     values = {"llm_api_key": settings.llm_api_key, "mcp_headers": settings.mcp_headers}
     if row and row.encrypted_secrets:
         values.update(json.loads(cipher(settings).decrypt(row.encrypted_secrets.encode())))
+    if resolve_token:
+        values["mcp_headers"] = settings.effective_mcp_headers(values["mcp_headers"])
     return values
 
 
@@ -171,7 +174,14 @@ def effective_config(base: Configuration, db, *, session=None) -> Configuration:
             return result
         doc = ConfigDocument.model_validate(row.data)
         secrets = secret_values(base.settings, row)
-    settings = Settings.model_validate({**base.settings.model_dump(), **doc.connections, **secrets})
+    settings = Settings.model_validate(
+        {
+            **base.settings.model_dump(),
+            **doc.connections,
+            **secrets,
+            "mcp_student_token": base.settings.mcp_student_token,
+        }
+    )
     result = object.__new__(Configuration)
     result.settings, result.policy = settings, doc.policy
     result.skills = {s.id: s for s in doc.skills}
@@ -246,6 +256,10 @@ class RuntimeConfigService:
                 "credentials": {
                     "llm_api_key_set": bool(secrets["llm_api_key"]),
                     "mcp_headers_set": bool(secrets["mcp_headers"]),
+                    "mcp_headers": secrets["mcp_headers"],
+                    "mcp_student_token_set": bool(
+                        self.base.settings.mcp_student_token.get_secret_value().strip()
+                    ),
                 },
                 "updated_at": row.updated_at if row else None,
             }
@@ -268,11 +282,19 @@ class RuntimeConfigService:
             old_presets = {p["key"]: p["kind"] for p in previous["presets"]}
             if any(old_presets.get(p["key"], p["kind"]) != p["kind"] for p in doc["presets"]):
                 raise HTTPException(422, "已有预置规则不能改变类型，请使用新编号")
-            secrets = secret_values(self.base.settings, row)
+            # Save the fallback headers only; do not persist the deployment token into the DB.
+            secrets = secret_values(self.base.settings, row, resolve_token=False)
             secrets.update(payload.secrets)
             # Validate budgets, production restrictions and the full effective Settings.
             try:
-                Settings.model_validate({**self.base.settings.model_dump(), **doc["connections"], **secrets})
+                Settings.model_validate(
+                    {
+                        **self.base.settings.model_dump(),
+                        **doc["connections"],
+                        **secrets,
+                        "mcp_student_token": self.base.settings.mcp_student_token,
+                    }
+                )
             except ValueError as exc:
                 raise HTTPException(422, "连接模式或模型预算不合法，请检查模式、地址和 token 上限") from exc
             if not row:

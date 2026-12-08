@@ -43,6 +43,8 @@ password = "CHANGE_ADMIN_PASSWORD"
 
 [mcp]
 url = "http://100.91.10.47:9996/mcp"
+# 首次准备环境时写入 backend/.env 的 BIORADAR_MCP_STUDENT_TOKEN。
+# 已有 .env 保留；后续请直接在该文件修改同名变量。
 token = "CHANGE_MCP_TOKEN"
 
 [llm]

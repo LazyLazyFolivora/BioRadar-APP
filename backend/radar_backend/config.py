@@ -5,14 +5,16 @@ import tomllib
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="RADAR_", env_file=ROOT / ".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="RADAR_", env_file=ROOT / ".env", extra="ignore", populate_by_name=True
+    )
     environment: Literal["development", "test", "production"] = "development"
     database_url: str = "postgresql+psycopg://radar_app:radar_local_only@127.0.0.1:55438/radar_app"
     db_pool_size: int = Field(default=5, ge=1, le=50)
@@ -29,6 +31,9 @@ class Settings(BaseSettings):
     mcp_mode: Literal["fixture", "http"] = "fixture"
     mcp_url: str = ""
     mcp_headers: dict[str, str] = Field(default_factory=dict)
+    mcp_student_token: SecretStr = Field(
+        default=SecretStr(""), validation_alias="BIORADAR_MCP_STUDENT_TOKEN", exclude=True, repr=False
+    )
     llm_mode: Literal["fixture", "openai"] = "openai"
     llm_base_url: str = "http://100.121.201.73:60000/v1"
     llm_model: str = "Qwen3.6-FP8"
@@ -45,6 +50,9 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_environment(self):
+        token = self.mcp_student_token.get_secret_value()
+        if "\n" in token or "\r" in token:
+            raise ValueError("BIORADAR_MCP_STUDENT_TOKEN must not contain line breaks")
         if not self.database_url.startswith("postgresql+psycopg://"):
             raise ValueError("Only PostgreSQL via psycopg is supported")
         if not self.llm_output_tokens < self.llm_work_tokens <= self.llm_context_window:
@@ -59,6 +67,15 @@ class Settings(BaseSettings):
                     "Production requires an actual signing key and disables local-password login"
                 )
         return self
+
+    def effective_mcp_headers(self, headers: dict[str, str] | None = None) -> dict[str, str]:
+        """The deployment token overrides only Authorization, preserving other headers."""
+        result = dict(self.mcp_headers if headers is None else headers)
+        token = self.mcp_student_token.get_secret_value().strip()
+        if token:
+            result = {key: value for key, value in result.items() if key.lower() != "authorization"}
+            result["Authorization"] = "Bearer " + token
+        return result
 
     def model_snapshot(self) -> dict:
         return {

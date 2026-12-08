@@ -25,7 +25,7 @@
 | POST | /auth/logout | 使当前账号已签发的全部会话失效 |
 | POST | /auth/password | 校验旧密码后修改，撤销已有会话 |
 | GET | /overview | 平台内容、任务、规则统计及实际运行模式 |
-| GET / PUT | /configuration | 读取/保存版本化配置；凭据只返回是否已设置 |
+| GET / PUT | /configuration | 读取/保存版本化配置；管理员可查看生效的 MCP 认证头，模型密钥仅返回是否已设置 |
 | POST | /presets/{key}/runs | 按平台规则创建快讯/专题报告任务 |
 | GET | /contents | 平台内容列表；status、kind、q 筛选 |
 | GET | /contents/{id} | 正文、引用快照、自动审核、生成任务关联 |
@@ -60,7 +60,9 @@
 }
 ~~~
 
-上例只说明外层协议，内部对象须使用 GET 返回的完整结构。未提供的 secrets 字段保持原值；空字符串清除模型密钥，空对象清除 MCP 认证头。配置不支持任意服务端文件路径、数据库地址或鉴权签名密钥写入。Skill 编号唯一，保留 basic；预置引用的 Skill 必须存在；已有预置不得更改 brief/topic 类型。
+上例只说明外层协议，内部对象须使用 GET 返回的完整结构。未提供的 secrets 字段保持原值；空字符串清除模型密钥，空对象清除备用 MCP 认证头。配置不支持任意服务端文件路径、数据库地址或鉴权签名密钥写入。Skill 编号唯一，保留 basic；预置引用的 Skill 必须存在；已有预置不得更改 brief/topic 类型。
+
+MCP 的 Authorization 默认优先使用服务器 `BIORADAR_MCP_STUDENT_TOKEN`（进程环境优先于 backend/.env），自动添加 `Bearer `。未设置或为空时使用旧认证头；其他请求头照常保留。`credentials.mcp_headers` 返回实际生效的头，`mcp_student_token_set` 表示是否由此变量提供 Authorization。管理员页面只读回显这份配置，备用输入框仅修改数据库备用头。清空备用头不会清除服务器变量；修改变量后重启 API/worker 并重新提交任务。认证接口继续要求管理员身份并设置 `Cache-Control: no-store`；token 不进入任务快照或审计记录。
 
 ## 数据表和状态
 

@@ -4,6 +4,14 @@
 
 适用：Linux + systemd，Python 3.12+，原生或已有 PostgreSQL（项目验证版本 17）。不运行 Docker、Redis、Celery、浏览器或本地模型。尚未取得目标服务器配置，因此以下是可审核的起始配置，不是资源容量测试结论。
 
+## MCP 认证默认值
+
+在服务器 `backend/.env` 填写 `BIORADAR_MCP_STUDENT_TOKEN=你的实际口令`，即可自动发送 `Authorization: Bearer ...`。同名进程环境变量优先于 `.env`；非空 token 优先于管理员数据库或 `RADAR_MCP_HEADERS` 中的 Authorization（忽略头名称大小写），其他请求头保持。未配置或为空时沿用原认证头配置。
+
+修改变量后重启 API 和 worker（自动部署托管模式用 `sudo systemctl restart bioradar-dev`；手动模式重启 `start-linux.sh`）。systemd 不会继承终端里临时 export 的变量，建议写入 `.env`。管理员系统配置页会回显当前生效的 MCP 认证头及来源；备用认证头不会覆盖已设置的 token。修改认证后请新建生成任务，旧任务的连接指纹会过期。
+
+首次准备脚本将 `[mcp].token` 写入上述变量；已有 `.env` 不会被覆盖。变量值不写入 Git、任务快照或审计记录。
+
 ## 准备已有 PostgreSQL 的后端环境
 
 在包含 `backend/` 的目录复制 `backend/deploy/native/deploy.toml.example` 为 `deploy.toml`，将文件权限设为 `600`，填写已有 PostgreSQL 的库名、账号、密码和连接地址。保持 `database.mode = "existing"`，并填写签名密钥、App 登录和 MCP/模型连接配置。
