@@ -71,6 +71,10 @@ async function api(path,options={}) {
   return data.data;
 }
 function post(path,data,headers={}) {return api(path,{method:"POST",body:data?json(data):undefined,headers});}
+function requestKey() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+}
 function signOut() {
   token="";sessionStorage.removeItem("radar-admin-token");configState=null;pageVersion++;
   $("#workspace").hidden=true;$("#login-view").hidden=false;
@@ -228,7 +232,7 @@ async function presets() {
       empty("先创建一个研究规则","输入你希望持续关注的研究问题。"));
 }
 async function runPreset(preset) {
-  const result=await post("/presets/"+encodeURIComponent(preset.key)+"/runs",null,{"Idempotency-Key":crypto.randomUUID()});
+  const result=await post("/presets/"+encodeURIComponent(preset.key)+"/runs",null,{"Idempotency-Key":requestKey()});
   toast("任务已提交。"+(preset.publication_mode==="auto"?"校验通过后自动发布。":"生成完成后进入待审核列表。"));
   await showJob(result.job_id);
 }
@@ -294,7 +298,7 @@ async function showJob(id) {
   const actions=el("div",{class:"dialog-actions"},button("刷新状态",()=>showJob(id)));
   if(j.result_id)actions.append(button("预览成稿",()=>showContent(j.result_id),"primary"));
   if(j.status==="failed")actions.append(button("按当前配置重试",async()=>{
-    const next=await post("/jobs/"+id+"/retry",null,{"Idempotency-Key":crypto.randomUUID()});toast("已创建新任务，原失败记录保留");await showJob(next.job_id);
+    const next=await post("/jobs/"+id+"/retry",null,{"Idempotency-Key":requestKey()});toast("已创建新任务，原失败记录保留");await showJob(next.job_id);
   },"primary"));
   modal("任务详情",el("div",{},el("div",{},badge(j.status)," ",badge(kind(j.kind))),
     el("h3",{class:"article-title"},j.input.prompt),
