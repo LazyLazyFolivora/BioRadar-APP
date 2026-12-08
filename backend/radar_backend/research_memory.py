@@ -98,15 +98,17 @@ class ResearchMemory:
             "content": text[offset:end],
         }
 
-    def present(self, value, label="工具结果") -> str:
+    def present(self, value, label="工具结果", *, pagination=None) -> str:
         key = self.add(value, label)
         text = self.items[key][1]
+        metadata = {"pagination": pagination} if pagination else {}
         if len(text) <= self.page_chars:
-            return json.dumps({"result_id": key, "complete": True, "data": value}, ensure_ascii=False)
+            return json.dumps({"result_id": key, "complete": True, **metadata, "data": value}, ensure_ascii=False)
         return json.dumps(
             {
                 **self.read({"result_id": key}),
                 "complete": False,
+                **metadata,
                 "message": "完整结果已保存，可继续分页或按关键词读取。",
             },
             ensure_ascii=False,

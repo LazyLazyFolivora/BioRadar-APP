@@ -168,16 +168,20 @@ class ResearchExecutionTests(unittest.IsolatedAsyncioTestCase):
             if rounds == 1:
                 return call("facts_fetch", {"query": "研究"})
             if rounds == 2:
+                page = json.loads(messages[-1]["content"])
+                self.assertEqual(page["pagination"]["next_cursor"], "next")
+                return call("facts_fetch", {"query": "研究", "cursor": "next"}, "next-page")
+            if rounds == 3:
                 error = json.loads(messages[-1]["content"])["data"]
                 identity = error["successful_page_result_ids"][0]
-                return call(READ_RESULT, {"result_id": identity})
+                return call(READ_RESULT, {"result_id": identity}, "read-page")
             page = json.loads(messages[-1]["content"])
             self.assertIn("成功页的完整信息", page["content"])
             return {"content": '{"stop_reason":"coverage_gap","gaps":[]}'}
 
         model.complete = complete
         await query(model, mcp, {}, Configuration(settings()).skills["basic"], Budget())
-        self.assertEqual(rounds, 3)
+        self.assertEqual(rounds, 4)
 
     async def test_invalid_read_arguments_and_catalog_do_not_count_as_input_read(self):
         model = SequenceModel(0)
@@ -315,14 +319,49 @@ class ResearchExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result.cards), 150)
         self.assertEqual(result.stop_reason, "evidence_sufficient")
 
-    async def test_all_pages_are_collected_without_old_16_or_60_call_limits(self):
-        model, mcp = SequenceModel(1), MCP(pages=85)
+    async def test_model_can_stop_after_first_page_of_a_large_query(self):
+        model, mcp = SequenceModel(0), MCP(pages=1077)
+
+        async def complete(messages, **kwargs):
+            if mcp.calls == 0:
+                return call("facts_fetch", {"query": "近期研究"})
+            page = json.loads(messages[-1]["content"])
+            self.assertFalse(page["complete"])
+            self.assertEqual(page["pagination"]["next_cursor"], "1")
+            return {"content": '{"stop_reason":"evidence_sufficient","gaps":[]}'}
+
+        model.complete = complete
+        result = await query(
+            model, mcp, {"kind": "topic_report"}, Configuration(settings()).skills["basic"],
+            Budget(max_tool_chars=64),
+        )
+        self.assertEqual(mcp.calls, 1)
+        self.assertEqual(len(result.cards), 2)
+        self.assertTrue(result.coverage[0]["has_more"])
+        self.assertEqual(result.execution["unread_page_queries"], 1)
+        self.assertEqual(result.stop_reason, "evidence_sufficient")
+
+    async def test_explicit_continuation_can_reach_every_page_without_fixed_call_caps(self):
+        model, mcp = SequenceModel(0), MCP(pages=85)
+
+        async def complete(messages, **kwargs):
+            if mcp.calls == 0:
+                return call("facts_fetch", {"query": "全量核对"})
+            page = json.loads(messages[-1]["content"])
+            cursor = page["pagination"].get("next_cursor")
+            if cursor:
+                self.assertEqual(cursor, str(mcp.calls))
+                return call("facts_fetch", {"query": "全量核对", "cursor": cursor}, cursor)
+            return {"content": '{"stop_reason":"evidence_sufficient","gaps":[]}'}
+
+        model.complete = complete
         result = await query(
             model, mcp, {"kind": "topic_report"}, Configuration(settings()).skills["basic"], Budget()
         )
         self.assertEqual(mcp.calls, 85)
         self.assertEqual(len(result.cards), 170)
         self.assertEqual(result.execution["tool_calls"], 85)
+        self.assertEqual(result.execution["unread_page_queries"], 0)
 
     async def test_empty_results_do_not_stop_after_three_attempts_by_default(self):
         model, mcp = SequenceModel(8), MCP(empty=True)
