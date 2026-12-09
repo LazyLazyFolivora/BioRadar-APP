@@ -4,7 +4,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import Mock, patch
 
-from redis.exceptions import ConnectionError
+from redis.exceptions import AuthenticationError, ConnectionError, NoPermissionError
 
 from radar_backend.capacity import coordination_summary, inspect_capacity, main
 from radar_backend.config import Settings
@@ -16,6 +16,18 @@ def settings(**kwargs):
 
 
 class CapacityDiagnosticTests(unittest.TestCase):
+    def test_authentication_and_acl_errors_are_distinguished_without_leaking_secrets(self):
+        s = settings(redis_cache_url="redis://example/0")
+        for exception, status in ((AuthenticationError, "authentication_failed"), (NoPermissionError, "permission_denied")):
+            with patch("radar_backend.capacity.cache_for", side_effect=exception("private credential")):
+                result = inspect_capacity(s)
+            self.assertEqual(result["cache"]["status"], status)
+            self.assertNotIn("private credential", json.dumps(result))
+            with patch("radar_backend.capacity.run", side_effect=exception("private credential")), redirect_stderr(io.StringIO()) as error:
+                with self.assertRaises(SystemExit):
+                    main()
+            self.assertNotIn("private credential", error.getvalue())
+
     def test_disabled_mode_does_not_connect_to_redis(self):
         with patch("radar_backend.capacity.ModelAdmission") as gate:
             self.assertEqual(inspect_capacity(settings())["mode"], "single_consumer")

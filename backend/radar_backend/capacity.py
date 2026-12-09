@@ -4,7 +4,7 @@ import json
 import math
 import sys
 
-from redis.exceptions import RedisError
+from redis.exceptions import AuthenticationError, NoPermissionError, RedisError
 
 from .config import Configuration, Settings
 from .model_admission import ModelAdmission
@@ -46,6 +46,12 @@ def inspect_capacity(settings):
             cache = cache_for(settings)
             cache_id = cache.client.info("server")["run_id"]
             result["cache"] = {"status": "ok"}
+        except AuthenticationError:
+            result["cache"] = {"status": "authentication_failed"}
+            result["warnings"].append("缓存 Redis 认证失败：检查密码和 ACL 用户名，并确认 TOML 更新已写入 .env。")
+        except NoPermissionError:
+            result["cache"] = {"status": "permission_denied"}
+            result["warnings"].append("缓存 Redis 用户缺少诊断所需权限；检查 ACL 命令授权。")
         except (RedisError, ValueError, KeyError):
             result["cache"] = {"status": "unavailable"}
             result["warnings"].append("缓存不可用，读取将受控回源；检查缓存 Redis 地址与认证。")
@@ -71,6 +77,12 @@ def inspect_capacity(settings):
                 result["coordination"] = coordination_summary(json.loads(raw), settings, stamp[0] + stamp[1]/1e6)
             if not durable and settings.environment == "production":
                 result["coordination"]["status"] = "persistence_unavailable"
+    except AuthenticationError:
+        result["coordination"] = {"status": "authentication_failed"}
+        result["warnings"].append("协调 Redis 认证失败：检查密码和 ACL 用户名，并确认 TOML 更新已写入 .env。")
+    except NoPermissionError:
+        result["coordination"] = {"status": "permission_denied"}
+        result["warnings"].append("协调 Redis 用户缺少诊断所需权限；检查 ACL 命令授权。")
     except RedisError:
         result["coordination"] = {"status": "unavailable"}
     except (ValueError, KeyError, TypeError, AttributeError):
@@ -123,6 +135,12 @@ def run():
 def main():
     try:
         run()
+    except AuthenticationError:
+        print("Redis 认证失败：检查密码/ACL 用户名；TOML 独立密码字段填写原文，URL 内的密码需编码。", file=sys.stderr)
+        raise SystemExit(1) from None
+    except NoPermissionError:
+        print("Redis 用户权限不足：请检查 ACL 的命令和 key 授权。", file=sys.stderr)
+        raise SystemExit(1) from None
     except Exception as exc:
         print(f"容量检查失败（{type(exc).__name__}）；请检查 .env、数据库和 Redis 配置。连接凭据不回显。", file=sys.stderr)
         raise SystemExit(1) from None

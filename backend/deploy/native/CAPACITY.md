@@ -37,6 +37,26 @@
 
 ## 运行诊断
 
+### Redis 设置了密码时
+
+建议在 TOML 分开填写地址和原始密码。两实例密码分别配置；Redis `requirepass` 模式不填用户名，ACL 模式再填写 `cache_username` / `coordination_username`。
+
+```toml
+[redis]
+cache_url = "redis://127.0.0.1:6379/0"
+cache_password = "填写缓存实例的实际密码"
+coordination_url = "redis://127.0.0.1:6380/0"
+coordination_password = "填写协调实例的实际密码"
+
+[capacity]
+model_concurrency_initial = 20
+model_concurrency_max = 32
+```
+
+密码中的 `@`、`#`、`%` 等按原文填写，安装脚本自动编码到 `.env` 的连接 URL；不要在密码字段先手工编码。继续使用旧的带认证 URL 也可以，此时独立用户名/密码字段留空，避免混填。修改 TOML 后需执行上文的 `--update-capacity`，仅 `git pull` 不会替换服务器已有 `.env`。
+
+如果直接改 `.env`，`requirepass` 的 URL 格式为 `redis://:URL编码后的密码@主机:端口/0`，注意密码前有冒号；`@` 编码为 `%40`。用户名不是密码的一部分。认证配置错误通常表示后端无法连接 Redis，不能据此判断 Redis 服务进程没有启动；Redis 服务本身启动失败还需查看其服务日志。
+
 在 `backend` 目录使用项目虚拟环境执行：
 
 ```bash
@@ -55,6 +75,8 @@
 | `shared_cache_instance` | 缓存与协调实际连到了同一个 Redis 进程，需要独立实例 |
 | `unsafe_eviction_policy` | 协调 Redis 不是 `noeviction` |
 | `persistence_unavailable` | 生产模式下 AOF 未开启或写入异常 |
+| `authentication_failed` | 没有携带密码、密码不匹配或 ACL 用户名不正确；检查 TOML 是否已经更新到 `.env` |
+| `permission_denied` | Redis 用户已被识别，但没有所需命令/键权限；检查 ACL 授权 |
 | `unavailable` / `invalid_config_or_state` | 检查连接、认证、Redis ACL 权限或损坏的状态 |
 
 `ready: false` 时命令返回退出码 1，便于部署脚本判断；缓存单独不可用只产生警告，保留受控回源。开发/测试模式的 AOF 问题为警告，生产模式视为未就绪。诊断 Redis 账号需要读取 `INFO`、`CONFIG GET`、`GET`、`TIME`；诊断不会修改 Redis 配置。
@@ -98,6 +120,8 @@ export RADAR_TEST_DATABASE_URL=postgresql+psycopg://test_user:password@127.0.0.1
 .venv/bin/python -m unittest discover -s tests -p 'test_capacity.py' -v
 ```
 
-覆盖：A 先提交 100 项后 B 得到下一次机会、并发消费者不重复领取、共享模型上限、协调状态丢失不自动放行、获取额度时取消的竞态、动态并发回退、缓存版本失效、热点并发只重建一次、私有内容隔离、撤回检查、通知分批与幂等、材料与阶段结果恢复。2026-12-09 本地全套后端回归 98 项通过（包含隔离 Redis/PostgreSQL 集成测试）；测试通过不等于真实 32 路长研报吞吐已验收。
+覆盖：A 先提交 100 项后 B 得到下一次机会、并发消费者不重复领取、共享模型上限、协调状态丢失不自动放行、获取额度时取消的竞态、动态并发回退、缓存版本失效、热点并发只重建一次、私有内容隔离、撤回检查、通知分批与幂等、材料与阶段结果恢复。2026-12-09 本地全套后端回归 102 项通过（包含隔离 Redis/PostgreSQL 集成测试）；测试通过不等于真实 32 路长研报吞吐已验收。
 
 后续补充了 64 个独立客户端请求同时争用 32 个模型名额的 Redis 集成测试，以及持续积压时 20→32 扩容、诊断故障分支的回归。测试曾复现无退避重试导致的乐观锁冲突耗尽，现已在冲突时加入随机退避。并发测试使用模拟推理等待，不调用真实模型或 MCP。
+
+CI 的隔离 Redis 开启了测试密码；认证测试覆盖 TOML 原始密码 → 编码 URL → `.env` → 缓存/协调器读写，验证错误密码和无认证连接被拒绝。真实部署密码不保存在仓库。

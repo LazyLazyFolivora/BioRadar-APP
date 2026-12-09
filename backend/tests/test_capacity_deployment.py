@@ -10,8 +10,11 @@ from contextlib import redirect_stdout
 from copy import deepcopy
 from pathlib import Path
 from unittest.mock import Mock, patch
+from urllib.parse import unquote, urlsplit
 
 from dotenv import dotenv_values
+from redis import Redis
+from redis.exceptions import AuthenticationError
 
 from radar_backend.config import ROOT, Settings
 
@@ -31,6 +34,39 @@ def config():
 
 
 class CapacityDeploymentTests(unittest.TestCase):
+    def test_raw_redis_credentials_are_encoded_once_and_round_trip(self):
+        value = config()
+        password = "fixture@:/%#?'${literal}"
+        value["redis"].update(cache_url="redis://127.0.0.1:6379/0", cache_password=password,
+                              coordination_url="rediss://[::1]:6380/0", coordination_username="acl@test",
+                              coordination_password="other@password")
+        installer.validate(value, prepare=True)
+        values = installer.capacity_env_values(value)
+        self.assertNotIn("RADAR_CACHE_PASSWORD", values)
+        self.assertNotIn(password, values["RADAR_REDIS_CACHE_URL"])
+        client = Redis.from_url(values["RADAR_REDIS_CACHE_URL"], protocol=2)
+        try:
+            self.assertEqual(client.connection_pool.connection_kwargs["password"], password)
+        finally:
+            client.close()
+        parsed = urlsplit(values["RADAR_REDIS_COORDINATION_URL"])
+        self.assertEqual(unquote(parsed.username), "acl@test")
+        self.assertEqual(unquote(parsed.password), "other@password")
+        self.assertEqual(parsed.hostname, "::1")
+
+    def test_redis_credentials_require_address_and_reject_ambiguous_sources(self):
+        value = config()
+        value["redis"]["cache_password"] = "private@value"
+        with self.assertRaises(installer.DeployError):
+            installer.validate_capacity(value)
+        value["redis"]["cache_url"] = "redis://:old@127.0.0.1:6379/0"
+        with self.assertRaises(installer.DeployError) as error:
+            installer.validate_capacity(value)
+        self.assertNotIn("private@value", str(error.exception))
+        value["redis"]["cache_password"] = ""
+        installer.validate_capacity(value)
+        self.assertEqual(installer.capacity_env_values(value)["RADAR_REDIS_CACHE_URL"], value["redis"]["cache_url"])
+
     def test_capacity_only_update_does_not_revalidate_unrelated_credentials(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "capacity.toml"
@@ -198,3 +234,57 @@ esac
         with patch("sys.argv", ["install.py", "--config", "unused.toml", "--update-capacity", "--check"]), patch.object(installer, "load_config", return_value=config()), patch.object(installer.subprocess, "run") as run, redirect_stdout(io.StringIO()):
             installer.main()
             run.assert_not_called()
+
+
+@unittest.skipUnless(os.environ.get("RADAR_TEST_REDIS_URL"), "requires isolated Redis test URL")
+class RedisPasswordIntegrationTests(unittest.TestCase):
+    def test_toml_password_authenticates_cache_and_coordination_and_reports_bad_password(self):
+        from uuid import uuid4
+
+        from radar_backend.capacity import inspect_capacity
+        from radar_backend.model_admission import ModelAdmission
+        from radar_backend.response_cache import cache_for
+
+        parsed = urlsplit(os.environ["RADAR_TEST_REDIS_URL"])
+        if not parsed.password:
+            self.skipTest("requires password-protected test Redis")
+        plain_url = parsed._replace(netloc=parsed.netloc.rsplit("@", 1)[-1]).geturl()
+        value = {"redis": {"cache_url": plain_url, "cache_password": unquote(parsed.password),
+                            "cache_username": unquote(parsed.username or "")}, "capacity": {}}
+        installer.validate_capacity(value)
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / ".env"
+            path.write_text(installer.dotenv({**installer.capacity_env_values(value),
+                                             "RADAR_AUTH_SECRET": "test-only-" + "x"*40,
+                                             "RADAR_REDIS_NAMESPACE": "test" + uuid4().hex}), "utf-8")
+            with patch.dict(os.environ, {}, clear=True):
+                settings = Settings(_env_file=path)
+            cache = cache_for(settings)
+            key = cache.key(["authentication"])
+            try:
+                cache.put(key, {"connected": True}, 30)
+                self.assertEqual(cache.get(key), {"connected": True})
+            finally:
+                cache.client.delete(key)
+                cache.client.close()
+            coordination = settings.model_copy(update={"redis_cache_url": "", "redis_coordination_url": settings.redis_cache_url})
+            gate = ModelAdmission(coordination)
+            try:
+                gate.initialize()
+                self.assertTrue(inspect_capacity(coordination)["ready"])
+                self.assertTrue(gate.step("acquire", "ticket", "user", "brief"))
+                gate.step("release", "ticket", "user", "brief")
+            finally:
+                gate.client.delete(gate.key)
+                gate.client.close()
+            value["redis"]["cache_password"] = "wrong-" + uuid4().hex
+            bad_url = installer.capacity_env_values(value)["RADAR_REDIS_CACHE_URL"]
+            failure = inspect_capacity(coordination.model_copy(update={"redis_coordination_url": bad_url}))
+            self.assertFalse(failure["ready"])
+            self.assertEqual(failure["coordination"]["status"], "authentication_failed")
+            no_auth = Redis.from_url(plain_url, protocol=2)
+            try:
+                with self.assertRaises(AuthenticationError):
+                    no_auth.ping()
+            finally:
+                no_auth.close()

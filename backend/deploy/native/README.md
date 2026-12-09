@@ -27,6 +27,8 @@ bash backend/deploy/native/install.sh --config "$PWD/deploy.toml"
 
 Redis 和并发参数填写在 `deploy.toml` 的 `[redis]`、`[capacity]` 中，新建环境时自动写入 `.env`。旧 TOML 没有这两个分组仍可用于基础模式。已有环境仅更新这两组参数可执行 `backend/.venv/bin/python backend/deploy/native/install.py --config "$PWD/deploy.toml" --update-capacity`，会备份 `.env` 并保留其他配置，详见 [容量接入步骤](CAPACITY.md)。`--check` 仅校验格式；实际 Redis 连接、认证与协调状态由启动入口的 `capacity check` 检查。脚本不自动安装 Redis 或重置其状态。
 
+Redis 有密码时，在 `[redis]` 的 `cache_password`、`coordination_password` 填原文（包含 `@` 也无需编码），URL 仅填地址；ACL 用户名可填 `cache_username`、`coordination_username`。安装器自动编码认证信息，诊断会区分密码错误与连接失败。
+
 请用运行后端的账号执行默认准备命令。如果此前用 `sudo` 准备过，先用 `ls -ld backend/.venv backend/.env` 核对现有环境的所有者。
 
 如果业务库还不存在，保留 `database.mode = "existing"`，填入现有账号和密码（无最小长度要求），然后执行：

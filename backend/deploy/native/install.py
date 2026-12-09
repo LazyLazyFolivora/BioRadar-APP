@@ -30,8 +30,19 @@ SERVICE_POOL_FIELDS = {
 }
 REDIS_DEFAULTS = {
     "cache_url": "", "coordination_url": "", "namespace": "bioradar",
+    "cache_username": "", "cache_password": "", "coordination_username": "", "coordination_password": "",
     "cache_ttl_seconds": 60, "cache_max_bytes": 1048576, "cache_origin_concurrency": 8,
 }
+
+
+def authenticated_redis_url(redis, role):
+    url = redis[role + "_url"]
+    username, password = redis[role + "_username"], redis[role + "_password"]
+    if not username and not password:
+        return url  # Keep existing, already encoded URL credentials unchanged.
+    parsed = urlsplit(url)
+    credentials = quote(username, safe="") + ":" + quote(password, safe="")
+    return parsed._replace(netloc=credentials + "@" + parsed.netloc).geturl()
 CAPACITY_DEFAULTS = {
     "worker_concurrency": 40, "running_jobs_limit": 64, "running_jobs_per_user": 32,
     "model_concurrency_initial": 20, "model_concurrency_max": 32, "model_brief_share": 0.3,
@@ -47,7 +58,12 @@ CAPACITY_BOUNDS = {
 def capacity_env_values(config):
     values = {}
     if "redis" in config:
-        for key, value in (REDIS_DEFAULTS | config["redis"]).items():
+        redis = REDIS_DEFAULTS | config["redis"]
+        for key, value in redis.items():
+            if key.endswith(("_username", "_password")):
+                continue
+            if key in {"cache_url", "coordination_url"}:
+                value = authenticated_redis_url(redis, key.removesuffix("_url"))
             prefix = "RADAR_REDIS_" if key in {"cache_url", "coordination_url", "namespace"} else "RADAR_"
             values[prefix + key.upper()] = value
     if "capacity" in config:
@@ -61,6 +77,12 @@ def validate_capacity(config):
         require(config.get(section, {}).keys() <= defaults.keys(), f"{section} 包含未知字段")
     redis = REDIS_DEFAULTS | config.get("redis", {})
     capacity = CAPACITY_DEFAULTS | config.get("capacity", {})
+    for role in ("cache", "coordination"):
+        for suffix in ("username", "password"):
+            value = redis[role + "_" + suffix]
+            require(isinstance(value, str) and not any(c in value for c in ("\n", "\r", "\x00")), f"redis.{role}_{suffix} 必须为单行字符串")
+        if redis[role + "_username"] or redis[role + "_password"]:
+            require(bool(redis[role + "_url"]), f"设置 redis.{role} 认证时必须填写对应 URL")
     endpoints = []
     for key in ("cache_url", "coordination_url"):
         value = redis[key]
@@ -76,6 +98,10 @@ def validate_capacity(config):
         except ValueError:
             valid = False
         require(valid, f"redis.{key} 必须是 redis(s)://地址/数据库编号；凭据请 URL 编码，不支持查询参数")
+        role = key.removesuffix("_url")
+        require(not ((redis[role + "_username"] or redis[role + "_password"])
+                     and (parsed.username is not None or parsed.password is not None)),
+                f"redis.{role} 请在独立字段或 URL 中选择一种认证方式，不能混填")
         endpoints.append(endpoint)
     require(len(endpoints) < 2 or endpoints[0] != endpoints[1], "缓存与协调必须使用独立 Redis 实例，仅改变 DB 编号或认证不够")
     require(isinstance(redis["namespace"], str) and re.fullmatch(r"[A-Za-z0-9_-]{1,60}", redis["namespace"]), "redis.namespace 格式无效")

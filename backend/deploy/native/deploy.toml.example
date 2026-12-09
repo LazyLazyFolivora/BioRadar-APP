@@ -63,9 +63,15 @@ json_mode = "json_schema"
 [redis]
 # 使用已安装的 Redis；安装脚本不安装 Redis，也不自动初始化/重置协调状态。
 # 两个地址为空时保持原有单消费者模式。启用时必须是两个独立实例。
-# 示例：redis://用户名:URL编码的口令@127.0.0.1:6379/0
+# 推荐：URL 只填地址，密码在下面独立字段填写原文；脚本自动编码 @、#、% 等字符。
 cache_url = ""
 coordination_url = ""
+# Redis requirepass 模式只填 password，username 留空；ACL 模式再填对应用户名。
+# 两实例可配置不同密码。不配置独立认证字段时仍兼容带凭据的 URL，不能混填。
+cache_username = ""
+cache_password = ""
+coordination_username = ""
+coordination_password = ""
 # 协调实例建议端口 6380，必须 noeviction；生产需健康的 AOF。
 namespace = "bioradar"
 cache_ttl_seconds = 60
