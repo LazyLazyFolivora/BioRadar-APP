@@ -75,31 +75,71 @@ function judgmentBox(item) {
     ...list(item.state_history).map(h => node('p', 'inline-status', [h.at, states[h.state] || '状态更新', h.note].filter(Boolean).join(' · '))));
 }
 
-function renderDocumentBlocks(article, byCard = new Map()) {
+function sourceButton(number) {
+  const link = button('[' + number + ']', () => {
+    const source = $('citation-' + number);
+    if (source) {
+      source.open = true;
+      source.querySelector('summary')?.focus({ preventScroll: true });
+      source.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, 'text-button article-footnote');
+  link.setAttribute('aria-label', '查看来源 ' + number);
+  return link;
+}
+
+function citationNumbers(ids, byCard) {
+  return [...new Set(list(ids).flatMap(id => byCard.get(id) || []))];
+}
+
+function citedProse(value, ids, byCard, byNumber) {
+  const text = readerProse(value);
+  const allowed = new Set(citationNumbers(ids, byCard));
+  if (!allowed.size) return [text];
+  const used = new Set();
+  const parts = [];
+  let start = 0;
+  for (const match of text.matchAll(/\[(\d{1,4})\]/g)) {
+    const numbers = (byNumber.get(Number(match[1])) || []).filter(number => allowed.has(number));
+    if (!numbers.length) continue;
+    parts.push(text.slice(start, match.index));
+    for (const number of numbers) {
+      if (!used.has(number)) parts.push(sourceButton(number));
+      used.add(number);
+    }
+    start = match.index + match[0].length;
+  }
+  parts.push(text.slice(start));
+  const unplaced = [...allowed].filter(number => !used.has(number));
+  if (unplaced.length) parts.unshift(node('span', 'article-block-sources', '来源 ', ...unplaced.map(sourceButton)));
+  return parts;
+}
+
+function renderDocumentBlocks(article, byCard = new Map(), byNumber = new Map()) {
   const citations = new Map(list(article.citations).map(c => [c.id, c]));
-  function footnotes(ids) {
-    const result = node('span', 'article-footnotes');
+  function supportNotes(ids) {
+    const result = new Set();
     for (const id of list(ids)) {
       const citation = citations.get(id);
-      for (const number of byCard.get(id) || []) {
-        result.append(button('[' + number + ']', () => {
-          const source = $('citation-' + number);
-          if (source) { source.open = true; source.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
-        }, 'text-button article-footnote'));
-      }
       if (citation?.support_level && citation.support_level !== 'stated_done' && citation.support_note) {
-        result.append(node('span', 'article-limitation', citation.support_note));
+        result.add(citation.support_note);
       }
     }
-    return result;
+    return [...result].map(text => node('span', 'article-support-note article-limitation', text));
+  }
+  function prose(text, ids) {
+    return [...citedProse(text, ids, byCard, byNumber), ...supportNotes(ids)];
+  }
+  function footnotes(ids) {
+    return node('span', 'article-footnotes', ...citationNumbers(ids, byCard).map(sourceButton), ...supportNotes(ids));
   }
   return list(article.blocks).flatMap(block => {
     let element;
     const natureClass = value => value === 'fact' ? '' : ' document-inference';
     switch (block.type) {
       case 'heading': element = node('h' + Math.min(5, Math.max(3, Number(block.level || 1) + 2)), '', block.text); break;
-      case 'paragraph': element = node('p', 'content-paragraph' + natureClass(block.nature), readerProse(block.text), footnotes(block.citation_ids)); break;
-      case 'bullet_list': element = node('ul', 'document-list', ...list(block.items).map(i => node('li', natureClass(i.nature), readerProse(i.text), footnotes(i.citation_ids)))); break;
+      case 'paragraph': element = node('p', 'content-paragraph' + natureClass(block.nature), ...prose(block.text, block.citation_ids)); break;
+      case 'bullet_list': element = node('ul', 'document-list', ...list(block.items).map(i => node('li', natureClass(i.nature), ...prose(i.text, i.citation_ids)))); break;
       case 'stat_row': element = node('div', 'document-stats', ...list(block.items).map(i => node('div', '',
         node('span', '', i.label), node('strong', '', String(i.value ?? '—') + (i.unit || '')), node('small', '', i.subtext), footnotes(i.citation_ids)))); break;
       case 'table': element = node('div', 'document-table', node('table', '',
@@ -186,16 +226,6 @@ async function openNotifications(page = 1) {
   } catch (error) { if (current('content', serial)) target.replaceChildren(notice(message(error), '', () => openNotifications(page))); }
 }
 
-async function openJudgments() {
-  const serial = openContentPanel('在跟的研判');
-  try {
-    const response = await mobileApi.request('/judgments');
-    if (!current('content', serial)) return;
-    $('contentBody').replaceChildren(...list(response.data.items).map(judgmentBox),
-      ...(!list(response.data.items).length ? [notice('暂无已形成的研判。研判需要明确的依据、其他可能解释和复看条件。')] : []));
-  } catch (error) { if (current('content', serial)) $('contentBody').replaceChildren(notice(message(error))); }
-}
-
 async function openDataInfo() {
   const serial = openContentPanel('数据说明');
   $('contentBody').replaceChildren(notice('正在获取来源说明…'));
@@ -216,29 +246,36 @@ async function renderGeneratedFeed() {
   $('digestScopeTag').textContent = generatedFeed.mine ? '仅本人可见' : '平台快讯';
   const serial = nextSerial('generated-feed');
   const target = $('pulseSignalList');
-  target.replaceChildren(notice('加载内容…'));
+  const unread = button('通知', () => openNotifications());
+  const toolbar = node('div', 'form-row content-actions',
+    mobileApi.canGenerate && button('生成快讯', openBriefComposer, 'primary-btn'),
+    mobileApi.canGenerate && button(generatedFeed.mine ? '返回平台快讯' : '我的快讯', () => {
+      generatedFeed.mine = !generatedFeed.mine; generatedFeed.cursors = [null]; generatedFeed.page = 1; renderGeneratedFeed();
+    }),
+    mobileApi.canGenerate && button('任务记录', openContentJobs), unread, button('数据说明', openDataInfo));
+  target.replaceChildren(toolbar, notice('加载快讯…'));
   $('pulseTickerBar').replaceChildren(notice('统计数据待接入'));
+  if (generatedFeed.page === 1 && generatedFeed.cursors.length === 1) {
+    topicStrip('homeQuickTopics', []);
+    mobileApi.request('/topics', { params: { directory: true, pinned_only: true, limit: 6 } }).then(response => {
+      if (current('generated-feed', serial)) topicStrip('homeQuickTopics', list(response.data?.live_topics).filter(topic => topic.pin_to_home).slice(0, 6));
+    }).catch(() => { /* The quick links are optional; the feed and its actions remain available. */ });
+  }
   try {
-    const [feed, topics] = await Promise.all([
-      mobileApi.request(generatedFeed.mine ? '/articles/mine' : '/feed', {
+    const feed = await mobileApi.request(generatedFeed.mine ? '/articles/mine' : '/feed', {
         params: generatedFeed.mine ? { limit: 20, ...(generatedFeed.cursors.at(-1) ? { cursor: generatedFeed.cursors.at(-1) } : {}) }
           : { page: generatedFeed.page, page_size: 20,
             ...({ reg: { column: 'regulatory' }, industry: { column: 'industry' }, clinical: { column: 'clinical' }, rd: { column: 'research' }, frontline: { column: 'frontline' }, pharm: { label: '药学与质量' } }[state.pulseCategory] || {}) }
-      }),
-      mobileApi.request('/topics')
-    ]);
+    });
     if (!current('generated-feed', serial)) return;
-    topicStrip('homeQuickTopics', list(topics.data?.live_topics).filter(t => t.pin_to_home));
-    const toolbar = node('div', 'form-row content-actions',
-      mobileApi.canGenerate && button(generatedFeed.mine ? '平台快讯' : '我的快讯', () => {
-        generatedFeed.mine = !generatedFeed.mine; generatedFeed.cursors = [null]; generatedFeed.page = 1; renderGeneratedFeed();
-      }),
-      mobileApi.canGenerate && button('定制快讯', openBriefComposer),
-      mobileApi.canGenerate && button('任务记录', openContentJobs), button('通知' + (feed.data?.unread_notices ? ' · ' + feed.data.unread_notices : ''), () => openNotifications()),
-      button('数据说明', openDataInfo));
+    if (feed.data?.unread_notices) unread.textContent += ' · ' + feed.data.unread_notices;
     const items = list(feed.data?.items).map(item => generatedArticleCard(item));
+    const empty = generatedFeed.mine ? '暂无个人快讯。点击「生成快讯」提交一个研究问题。'
+      : '暂无已发布的平台快讯。管理员发布后会出现在这里。';
     target.replaceChildren(toolbar,
-      ...[feed.mock && notice('演示数据', 'coverage'), overlapStatus(feed), ...items, !items.length && notice(feed.message === 'ok' ? '暂无已生成内容。' : feed.message), feed.data?.deferred_notice && notice(feed.data.deferred_notice, 'coverage')].filter(Boolean));
+      ...[feed.mock && notice('演示数据', 'coverage'), items.length && overlapStatus(feed), ...items,
+        !items.length && notice(feed.message && feed.message !== 'ok' ? feed.message : empty),
+        feed.data?.deferred_notice && notice(feed.data.deferred_notice, 'coverage')].filter(Boolean));
     const controls = node('div', 'form-row content-actions');
     if (generatedFeed.cursors.length > 1 || generatedFeed.page > 1) controls.append(button('上一页', () => {
       if (generatedFeed.mine) generatedFeed.cursors.pop(); else generatedFeed.page--; renderGeneratedFeed();
@@ -248,7 +285,7 @@ async function renderGeneratedFeed() {
     }));
     target.append(controls);
   } catch (error) {
-    if (current('generated-feed', serial)) target.replaceChildren(notice(message(error), '', renderGeneratedFeed));
+    if (current('generated-feed', serial)) target.replaceChildren(toolbar, notice(message(error), '', renderGeneratedFeed));
   }
 }
 
@@ -292,7 +329,7 @@ async function openGeneratedArticle(id, report = false) {
     const response = await mobileApi.request((report ? '/reports/' : '/articles/') + encodeURIComponent(id));
     if (!current('content', serial)) return;
     const article = response.data;
-    const references = [], byKey = new Map(), byCard = new Map();
+    const references = [], byKey = new Map(), byCard = new Map(), byNumber = new Map();
     for (const citation of list(article.citations)) {
       const sources = list(citation.reader_sources);
       const numbers = [];
@@ -307,22 +344,14 @@ async function openGeneratedArticle(id, report = false) {
       }
       byCard.set(citation.card_id, numbers);
       if (citation.id) byCard.set(citation.id, numbers);
+      const originalNumber = Number(citation.citation_no || /^c(\d+)$/.exec(citation.id || '')?.[1]);
+      if (originalNumber) byNumber.set(originalNumber, [...new Set(numbers)]);
     }
-    const sections = Array.isArray(article.blocks) ? renderDocumentBlocks(article, byCard) : list(article.sections).map(section => {
-      const numbers = [...new Set(list(section.citation_ids).flatMap(id => byCard.get(id) || []))];
+    const sections = Array.isArray(article.blocks) ? renderDocumentBlocks(article, byCard, byNumber) : list(article.sections).map(section => {
       return node('section', 'article-section',
         report && node('h3', '', section.heading),
         ...String(section.text || '').split(/\n+/).filter(text => text.trim())
-          .map(text => node('p', 'content-paragraph', readerProse(text))),
-        node('div', 'article-footnotes', ...numbers.map(number => {
-          const link = button('[' + number + ']', () => {
-            const source = $('citation-' + number);
-            source.open = true;
-            source.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-          }, 'text-button article-footnote');
-          link.setAttribute('aria-label', '查看来源 ' + number);
-          return link;
-        })));
+          .map(text => node('p', 'content-paragraph', ...citedProse(text, section.citation_ids, byCard, byNumber))));
     });
     const citations = references.map(source => {
       const detail = node('details', 'content-citation',
@@ -381,7 +410,7 @@ async function waitForContentJob(id, active, update) {
 }
 
 function openBriefComposer() {
-  const serial = openContentPanel('定制快讯');
+  const serial = openContentPanel('生成快讯');
   const input = node('textarea', 'form-field');
   input.id = 'briefPrompt';
   input.rows = 5;
@@ -407,7 +436,7 @@ function openBriefComposer() {
     }
   }, 'primary-btn');
   $('contentBody').replaceChildren(label, input, submit, status,
-    notice('生成结果只保存在你的历史内容中。关闭此页不会取消已提交任务。'));
+    notice('结果可在「我的快讯」查看，进度可在「任务记录」查看。'));
 }
 
 async function generateTopicReport(id) {

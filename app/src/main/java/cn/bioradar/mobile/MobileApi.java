@@ -3,6 +3,7 @@ package cn.bioradar.mobile;
 import android.util.Base64;
 import android.content.ContentValues;
 import android.provider.MediaStore;
+import android.security.NetworkSecurityPolicy;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 
@@ -20,7 +21,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 final class MobileApi {
-    private static final Set<String> LOCAL_HOSTS = Set.of("localhost", "127.0.0.1", "10.0.2.2");
     private static final Set<String> IMAGE_TYPES = Set.of("image/png", "image/jpeg", "image/svg+xml");
     private static final int MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
     private final WebView webView;
@@ -29,6 +29,15 @@ final class MobileApi {
 
     MobileApi(WebView webView) {
         this.webView = webView;
+    }
+
+    @JavascriptInterface
+    public boolean allowsHttp(String host) {
+        return isHttpPermitted(host);
+    }
+
+    private static boolean isHttpPermitted(String host) {
+        return host != null && NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted(host);
     }
 
     @JavascriptInterface
@@ -107,8 +116,8 @@ final class MobileApi {
 
     private static void validate(URI origin, URI route, String method) {
         boolean https = "https".equals(origin.getScheme());
-        boolean localHttp = "http".equals(origin.getScheme()) && LOCAL_HOSTS.contains(origin.getHost());
-        if ((!https && !localHttp) || origin.getHost() == null || origin.getUserInfo() != null
+        boolean permittedHttp = "http".equals(origin.getScheme()) && isHttpPermitted(origin.getHost());
+        if ((!https && !permittedHttp) || origin.getHost() == null || origin.getUserInfo() != null
             || origin.getRawQuery() != null || origin.getRawFragment() != null
             || !(origin.getPath().isEmpty() || "/".equals(origin.getPath()))
             || route.isAbsolute() || route.getRawAuthority() != null || route.getRawFragment() != null

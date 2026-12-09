@@ -660,7 +660,12 @@ button:enabled:active {
 .article-section h3 { font-size: 18px; line-height: 1.6; margin: 30px 0 12px; }
 .article-section .content-paragraph { font-size: 16px; line-height: 1.95; margin: 0 0 14px; }
 .article-footnotes { display: flex; flex-wrap: wrap; gap: 10px; }
-.article-footnote { color: var(--text-3); min-width: 32px; min-height: 32px; font-size: 12px; }
+.article-footnote { color: var(--navy); display: inline-block; min-width: 26px; min-height: 26px; padding: 0 3px; font-size: 12px; white-space: nowrap; vertical-align: baseline; }
+.article-block-sources { display: block; color: var(--text-3); font-size: 12px; }
+.article-support-note { display: block; }
+.topic-directory-heading, .topic-recommendation h2 { margin: 0; color: var(--navy); font-size: 16px; }
+.topic-recommendation .report-card { margin-top: 8px; }
+.topic-directory-item { width: 100%; min-height: 44px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: white; color: var(--navy); text-align: left; font: inherit; font-weight: 600; }
 .article-sources { border-top: 1px solid var(--border); margin-top: 34px; padding-top: 18px; color: var(--text-2); }
 .article-sources h3 { font-size: 14px; margin: 0 0 12px; }
 .reader-article .content-citation { margin: 0; padding: 10px 0; font-size: 13px; line-height: 1.7; }

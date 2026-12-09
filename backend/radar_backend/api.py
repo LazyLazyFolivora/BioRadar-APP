@@ -11,7 +11,7 @@ from sqlalchemy import func, select, text
 
 from .auth import Auth
 from .config import ROOT, Configuration, Settings
-from .documents import BEIJING, decorate_summaries, document_v11, receive
+from .documents import BEIJING, decorate_summaries, document_v11, receive, summary_v11
 from .jobs import Jobs
 from .schemas import (
     ArticlePage,
@@ -24,7 +24,7 @@ from .schemas import (
     TopicDetail,
 )
 from .services import ContentService, TopicService, compile_view, job_view, topic_view
-from .storage import Database, GenerationJob, Notification
+from .storage import Database, GenerationJob, Notification, TopicSubscription
 from .workers import worker_status
 
 PREFIX = "/api/v1/mobile"
@@ -289,8 +289,29 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
         )
 
     @app.get(PREFIX + "/topics", response_model=Envelope[dict])
-    def topic_list(owner: User, topic_id: str | None = None, space_code: str | None = None):
-        available = topics.list(owner, scope_filter(space_code))
+    def topic_list(
+        owner: User,
+        topic_id: str | None = None,
+        space_code: str | None = None,
+        directory: bool = False,
+        limit: int = Query(8, ge=1, le=30),
+        offset: int = Query(0, ge=0),
+        pinned_only: bool = False,
+    ):
+        scope = scope_filter(space_code)
+        if directory:
+            entries = topics.list(owner, scope, limit=limit + 1, offset=offset, pinned_only=pinned_only)
+            recommended = contents.recommended_report(scope) if offset == 0 and not pinned_only else None
+            if recommended:
+                with db.session.begin() as session:
+                    receive(session, owner, recommended.id)
+            return Envelope(data={
+                "live_topics": entries[:limit],
+                "next_offset": offset + limit if len(entries) > limit else None,
+                "recommended_report": summary_v11(recommended) if recommended else None,
+            }, mock=bool(recommended and recommended.is_demo))
+
+        available = topics.list(owner, scope)
         reports = []
         if topic_id and topic_id != "all":
             try:
@@ -327,14 +348,18 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
 
     @app.get(PREFIX + "/topics/{topic_id}", response_model=Envelope[TopicDetail])
     def topic_detail(
-        topic_id: UUID, owner: User, cursor: str | None = None, limit: int = Query(20, ge=1, le=100)
+        topic_id: UUID, owner: User, cursor: str | None = Query(None, max_length=2000),
+        limit: int = Query(20, ge=1, le=100)
     ):
         topic = topics.get(str(topic_id), owner)
         page = contents.page(owner, topic_id=topic.id, limit=limit, cursor=cursor)
-        latest = contents.page(owner, topic_id=topic.id, limit=1).items
+        latest = contents.page(owner, topic_id=topic.id, limit=1).items if cursor else page.items
+        with db.session() as session:
+            subscription = session.get(TopicSubscription, (owner, topic.id))
         return Envelope(
             data={
                 **topic_view(topic),
+                "subscribed": bool(subscription and subscription.push),
                 "latest_report": latest[0].model_dump(mode="json") if latest else None,
                 "reports": page.model_dump(mode="json"),
             }

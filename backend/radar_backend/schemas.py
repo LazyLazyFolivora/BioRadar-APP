@@ -155,6 +155,7 @@ class TopicList(BaseModel):
 
 
 class TopicDetail(TopicView):
+    subscribed: bool = False
     latest_report: ArticleSummary | None
     reports: ArticlePage
 

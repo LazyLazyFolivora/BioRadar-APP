@@ -13,6 +13,8 @@ const state = {
   pulseTrack: 'all',
   pulsePage: 1,
   topic: '',
+  topicOffset: 0,
+  reportCursors: [null],
   mode: 'structured_ontology',
   conversation: null,
   chatTurn: 0,
@@ -205,7 +207,7 @@ function applyScope() {
 
 function topicStrip(id, topics) {
   const items = list(topics).map((topic, index) => {
-    const item = button('', () => { state.topic = topic.topic_id; switchTab('topics'); }, 'quick-item');
+    const item = button('', () => selectTopic(topic.topic_id), 'quick-item');
     item.append(node('div', 'quick-icon' + (index % 2 ? ' teal' : ''), topic.icon || '✦'),
       node('span', 'quick-label', topic.label));
     item.setAttribute('aria-label', topic.label || '专题');
@@ -280,16 +282,22 @@ async function renderPulse() {
   }
 }
 
+function selectTopic(id) {
+  state.topic = id;
+  state.reportCursors = [null];
+  switchTab('topics');
+}
+
 function reportCard(report) {
   const detail = node('div', 'report-left', node('div', 'report-title', report.title),
     node('div', 'report-desc', report.lead || report.summary),
     node('div', 'report-foot', list(report.badges).map(label => pill(label, 'teal')), !mobileApi.contentBackend && checkBadge(report.biocheck_status),
       node('span', '', report.published_at)));
-  const thumb = node('div', 'report-thumb');
-  if (report.cover_media_sha256) loadMedia(thumb, report.cover_media_sha256, '研报配图');
+  const thumb = report.cover_media_sha256 && node('div', 'report-thumb');
+  if (thumb) loadMedia(thumb, report.cover_media_sha256, '研报配图');
   const card = node('article', 'card report-card', detail, thumb);
-  if (report.content_available || report.doc_type === 'report') {
-    detail.append(button('阅读专题简报 ›', () => openGeneratedArticle(report.doc_id || report.id || report.report_id, true)));
+  if (report.content_available || report.doc_type === 'report' || report.kind === 'topic_report') {
+    detail.append(button('阅读正文', () => openGeneratedArticle(report.doc_id || report.id || report.report_id, true)));
   }
   if (report.version_id) {
     detail.append(button('查看引用原件 ›', () => openProvenance(report.version_id)));
@@ -300,27 +308,61 @@ async function renderReports() {
   const serial = nextSerial('topics');
   const target = $('reportList');
   target.replaceChildren(notice('加载专题…'));
+  const topicId = state.topic;
+  const limit = 8;
+  const offset = state.topicOffset;
+  const cursor = state.reportCursors.at(-1);
   try {
-    const response = await mobileApi.request('/topics', { params: { ...(mobileApi.contentBackend ? {} : state.scope),
-      ...(state.topic ? { topic_id: state.topic } : {}) } });
+    const response = topicId && mobileApi.contentBackend
+      ? await mobileApi.request('/topics/' + encodeURIComponent(topicId), { params: { limit, ...(cursor ? { cursor } : {}) } })
+      : await mobileApi.request('/topics', { params: mobileApi.contentBackend ? { directory: true, limit, offset }
+        : { ...state.scope, ...(topicId ? { topic_id: topicId } : {}) } });
     if (!current('topics', serial)) return;
     const data = response.data || {};
-    topicStrip('workbenchTopics', data.live_topics);
-    const selected = list(data.live_topics).find(topic => topic.topic_id === state.topic);
-    const header = state.topic ? node('div', 'form-row', button('全部专题', () => {
-      state.topic = ''; renderReports();
-    }), node('strong', '', selected?.label || '当前专题')) : null;
-    const compiled = selected?.recipe ? (mobileApi.contentBackend
-      ? node('div', 'notice', '研究配置已保存，可随时生成新的专题简报。',
-        button('运行专题', () => generateTopicReport(selected.topic_id)),
+    const topics = list(data.live_topics);
+    if (!topicId) {
+      const paged = Object.hasOwn(data, 'next_offset');
+      const entries = paged ? topics : topics.slice(offset, offset + limit);
+      const next = paged ? data.next_offset : topics.length > offset + limit ? offset + limit : null;
+      const recommended = !offset && (paged ? data.recommended_report : list(data.reports)[0]);
+      const suggested = !offset && !recommended && entries.find(topic => topic.source === 'platform');
+      const move = to => { state.topicOffset = to; renderReports(); };
+      target.replaceChildren(...[
+        recommended && node('section', 'topic-recommendation', node('h2', '', '推荐阅读'), reportCard(recommended)),
+        suggested && node('section', 'topic-recommendation', node('h2', '', '推荐专题'),
+          button(suggested.label, () => selectTopic(suggested.topic_id), 'topic-directory-item'),
+          notice('首篇报告发布后可在此阅读。')),
+        node('h2', 'topic-directory-heading', '全部专题'),
+        overlapStatus(response),
+        ...entries.map(topic => button(topic.label, () => selectTopic(topic.topic_id), 'topic-directory-item')),
+        !entries.length && fallbackEmpty(response, '暂无专题。'),
+        node('div', 'form-row content-actions',
+          offset > 0 && button('上一页', () => move(Math.max(0, offset - limit))),
+          next != null && button('下一页', () => move(next)))
+      ].filter(Boolean));
+      return;
+    }
+    const selected = mobileApi.contentBackend ? data : topics.find(topic => topic.topic_id === topicId);
+    const reports = list(mobileApi.contentBackend ? data.reports?.items : data.reports);
+    target.replaceChildren(...[
+      node('div', 'form-row content-actions', button('← 全部专题', () => selectTopic(''))),
+      node('h2', 'topic-directory-heading', selected?.label || '专题'),
+      overlapStatus(response),
+      selected?.recipe && mobileApi.contentBackend && node('div', 'form-row content-actions',
+        mobileApi.canGenerate && button('运行专题', () => generateTopicReport(topicId)),
         button(selected.subscribed ? '取消关注' : '关注专题', async () => {
-          try { const result = await mobileApi.request('/topics/' + encodeURIComponent(selected.topic_id) + '/subscribe', { body: { push: !selected.subscribed } }); toast(result.data.effective_status_after_action); renderReports(); }
-          catch (error) { toast(message(error)); }
-        }))
-      : notice('配方已保存在本机。接入网关后可生成专题简报。')) : null;
-    const reports = list(data.reports);
-    target.replaceChildren(...[mobileApi.contentBackend && button('在跟的研判', openJudgments), header, overlapStatus(response), compiled, ...reports.map(reportCard),
-      !reports.length && !compiled && fallbackEmpty(response, '该专题暂无简报。')].filter(Boolean));
+          try {
+            const result = await mobileApi.request('/topics/' + encodeURIComponent(topicId) + '/subscribe', { body: { push: !selected.subscribed } });
+            toast(result.data.effective_status_after_action);
+            if (current('topics', serial)) renderReports();
+          } catch (error) { toast(message(error)); }
+        })),
+      ...reports.map(reportCard),
+      !reports.length && fallbackEmpty(response, '该专题暂无可阅读的报告。'),
+      node('div', 'form-row content-actions',
+        cursor && button('上一页', () => { state.reportCursors.pop(); renderReports(); }),
+        data.reports?.next_cursor && button('下一页', () => { state.reportCursors.push(data.reports.next_cursor); renderReports(); }))
+    ].filter(Boolean));
   } catch (error) {
     if (current('topics', serial)) target.replaceChildren(notice(message(error), '', renderReports));
   }
@@ -402,9 +444,8 @@ async function commitNewTopic() {
     } });
     if (!current('recipe', serial)) return;
     if (!response.data?.topic?.topic_id) throw new Error(response.message || '服务未返回已保存的专题。');
-    state.topic = response.data.topic.topic_id;
     closeMcpBuilder();
-    switchTab('topics');
+    selectTopic(response.data.topic.topic_id);
     toast('专题已保存');
   } catch (error) {
     if (current('recipe', serial)) {
@@ -889,7 +930,7 @@ function setupTouchFeedback() {
 }
 
 function openSettings() {
-  $('apiAddress').value = mobileApi.readLocal('lastOrigin', '');
+  $('apiAddress').value = mobileApi.readLocal('lastOrigin', mobileApi.defaultOrigin) || mobileApi.defaultOrigin;
   $('connectStatus').textContent = '';
   openLayer('settingsOverlay');
 }
@@ -914,7 +955,7 @@ async function connectApi(event) {
   }
 }
 function setDemoMode() {
-  mobileApi.disconnect();
+  mobileApi.enableDemo();
   state.scope = { ...fallbackScope, ...mobileApi.readLocal('scope', {}) };
   refreshConnection();
   closeSettings();
@@ -926,10 +967,13 @@ function refreshConnection() {
   }
   state.scopeOptions = null;
   state.topic = '';
+  state.topicOffset = 0;
+  state.reportCursors = [null];
   state.pulsePage = 1;
   state.month = mobileApi.connected ? localMonth() : demoMonth;
   state.calendarDay = 'all';
-  $('environmentBadge').textContent = mobileApi.connected ? '网关连接 · ' + mobileApi.account : '演示模式 · 样例数据';
+  $('environmentBadge').textContent = mobileApi.connected ? '网关连接 · ' + mobileApi.account
+    : mobileApi.demo ? '演示模式 · 样例数据' : '服务器 · 待登录';
   if (mobileApi.backendDemo) $('environmentBadge').textContent += ' · 合成测试数据';
   document.body.classList.toggle('content-backend', mobileApi.contentBackend);
   document.querySelector('.digest-title').firstChild.textContent = mobileApi.contentBackend ? '📡 生成快讯 ' : '📡 今日重要事件 ';
@@ -977,6 +1021,6 @@ for (const item of document.querySelectorAll('.overlay-page, .scope-backdrop, .s
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && window.bioBack()) event.preventDefault();
 });
-renderScopeLabel();
-switchTab('pulse');
+refreshConnection();
 setupTouchFeedback();
+if (!mobileApi.demo) openSettings();

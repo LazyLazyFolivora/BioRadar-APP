@@ -340,12 +340,38 @@ class ContentService:
                 .limit(1)
             )
             if not job:
-                return "not_initialized", "平台首轮内容尚未生成，请由运维导入预置配置并启动任务"
+                return "not_initialized", "平台尚未发布快讯。管理员可以从预置规则生成首篇。"
             if job.status in {"running", "queued"}:
                 return "preparing", "平台内容正在准备"
             if job.status == "failed":
-                return "unavailable", job.error_message or "数据暂不可用"
-            return "empty", "当前筛选范围内暂无成稿"
+                return "unavailable", "最新一轮平台快讯未生成成功，管理员可在生成任务里查看原因。"
+            return "empty", "当前筛选下暂无已发布的平台快讯。生成的草稿须审核发布后才会显示。"
+
+    def recommended_report(self, scope: dict | None = None) -> ArticleSummary | None:
+        with self.db.session() as session:
+            query = (
+                select(Content, ContentRevision)
+                .select_from(Content)
+                .join(Topic, Topic.id == Content.topic_id)
+                .join(ContentRevision, and_(
+                    ContentRevision.content_id == Content.id,
+                    ContentRevision.revision == Content.current_revision,
+                ))
+                .where(
+                    Topic.source == "platform",
+                    Topic.status == "active",
+                    Content.source == "platform",
+                    Content.kind == "topic_report",
+                    Content.status == "published",
+                    Content.published_at.is_not(None),
+                )
+            )
+            if scope:
+                query = query.where(Topic.scope_json.contains(scope))
+            if self.config.settings.environment == "production":
+                query = query.where(Content.is_demo.is_(False))
+            row = session.execute(query.order_by(Content.published_at.desc(), Content.id).limit(1)).first()
+            return article_summary(*row) if row else None
 
 
 class TopicService:
@@ -359,23 +385,31 @@ class TopicService:
                 raise HTTPException(404, "专题不存在或无权访问")
             return row
 
-    def list(self, owner: str, scope: dict | None = None) -> list[dict]:
+    def list(
+        self, owner: str, scope: dict | None = None, *, limit: int = 200, offset: int = 0,
+        pinned_only: bool = False,
+    ) -> list[dict]:
         with self.db.session() as session:
             query = select(Topic).where(visible(Topic, owner), Topic.status == "active")
             if scope:
                 query = query.where(Topic.scope_json.contains(scope))
+            if pinned_only:
+                query = query.where(Topic.pin_to_home.is_(True))
+            rows = session.scalars(query.order_by(Topic.created_at.desc(), Topic.id).offset(offset).limit(limit)).all()
             from .storage import TopicSubscription
 
             subscribed = set(
                 session.scalars(
                     select(TopicSubscription.topic_id).where(
-                        TopicSubscription.user_id == owner, TopicSubscription.push.is_(True)
+                        TopicSubscription.user_id == owner,
+                        TopicSubscription.push.is_(True),
+                        TopicSubscription.topic_id.in_([topic.id for topic in rows]),
                     )
                 )
             )
             return [
                 {**topic_view(t), "subscribed": t.id in subscribed}
-                for t in session.scalars(query.order_by(Topic.created_at.desc(), Topic.id).limit(200))
+                for t in rows
             ]
 
     def create(self, recipe_id: str, owner: str, title: str, pin: bool) -> Topic:

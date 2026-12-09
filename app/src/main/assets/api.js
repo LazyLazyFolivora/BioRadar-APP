@@ -2,10 +2,12 @@
 
 const mobileApi = (() => {
   const prefix = '/api/v1/mobile';
+  const defaultOrigin = 'http://124.222.208.39:18765';
   const callbacks = new Map();
   const recipes = new Map();
   let demoData;
   let connection = null;
+  let demoMode = !window.AndroidMobile;
   let serial = 0;
 
   window.bioNativeReply = (id, response) => callbacks.get(id)?.(response);
@@ -31,12 +33,13 @@ const mobileApi = (() => {
     try {
       url = new URL(value.trim());
     } catch {
-      throw new Error('请输入完整的 HTTPS 网关地址。');
+      throw new Error('请输入完整的 HTTP 或 HTTPS 后端地址。');
     }
     const local = ['localhost', '127.0.0.1', '10.0.2.2'].includes(url.hostname);
-    if (!(url.protocol === 'https:' || (url.protocol === 'http:' && local))
+    const permittedHttp = url.protocol === 'http:' && (local || window.AndroidMobile?.allowsHttp?.(url.hostname));
+    if (!(url.protocol === 'https:' || permittedHttp)
       || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
-      throw new Error('请使用 HTTPS 网关根地址。本机 Mock 可使用 HTTP 回环地址。');
+      throw new Error('请输入 HTTPS 后端根地址，或此版本允许的 HTTP 测试地址。');
     }
     return url.origin;
   }
@@ -255,27 +258,33 @@ const mobileApi = (() => {
   }
 
   return {
+    get defaultOrigin() { return defaultOrigin; },
     get connected() { return Boolean(connection); },
+    get demo() { return demoMode; },
     get account() { return connection?.user || ''; },
     get contentBackend() { return Boolean(connection?.capabilities?.generated_content || connection?.capabilities?.document_contract); },
     get canGenerate() { return Boolean(connection?.capabilities?.generated_content); },
     get backendDemo() { return Boolean(connection?.capabilities?.is_demo); },
     async connect(address, username, password) {
-      const origin = validateBase(address);
+      const origin = validateBase(address || defaultOrigin);
       const reply = await remote(origin, '', '/auth/login', null, { username, password });
       if (!reply.data?.token) throw new Error('接口未返回登录凭据。');
       connection = {
         origin, token: reply.data.token, capabilities: { ...reply.data.capabilities, document_contract: reply.contract_version === 'v1.1' },
         user: reply.data.user?.display_name || reply.data.user?.name || username
       };
+      demoMode = false;
       writeLocal('lastOrigin', origin);
       return reply.data.user;
     },
-    disconnect() { connection = null; },
-    request(path, { params, body } = {}) {
-      return connection
-        ? remote(connection.origin, connection.token, path, params, body)
-        : offline(path, params, body);
+    enableDemo() {
+      connection = null;
+      demoMode = true;
+    },
+    async request(path, { params, body } = {}) {
+      if (connection) return remote(connection.origin, connection.token, path, params, body);
+      if (demoMode) return offline(path, params, body);
+      throw new Error('请先登录后端，或在连接设置中开启离线演示。');
     },
     readLocal, writeLocal
   };
