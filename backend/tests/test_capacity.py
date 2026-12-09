@@ -97,13 +97,46 @@ class SchedulingTests(unittest.TestCase):
         self.assertTrue(transition(state, "acquire", "b1", "B", "brief", 104, s))
         self.assertEqual(len(state["active"]), 2)
 
-    def test_stale_remote_call_blocks_new_admission_without_expiring_it(self):
-        s = settings()
+    def test_stale_remote_call_reserves_one_slot_without_blocking_other_capacity(self):
+        s = settings(model_concurrency_initial=2, model_concurrency_max=2)
         state = initial_state(s, 100)
         transition(state, "acquire", "a", "A", "topic", 100, s)
-        with self.assertRaisesRegex(PipelineError, "失联"):
-            transition(state, "acquire", "b", "B", "brief", 300, s)
+        self.assertTrue(transition(state, "acquire", "b", "B", "brief", 300, s))
+        self.assertFalse(transition(state, "acquire", "c", "C", "brief", 301, s))
         self.assertIn("a", state["active"])
+        transition(state, "release", "b", "B", "brief", 302, s)
+        self.assertTrue(transition(state, "acquire", "c", "C", "brief", 303, s))
+        self.assertEqual(set(state["active"]), {"a", "c"})
+
+    def test_transport_timeout_keeps_permit_while_next_call_can_complete(self):
+        import httpx
+        s = settings(model_concurrency_initial=2, model_concurrency_max=2)
+        state = initial_state(s, 100)
+        gate = ModelAdmission.__new__(ModelAdmission)
+        gate.settings = s
+        gate.step = lambda action, ticket, owner, kind, **kw: transition(
+            state, action, ticket, owner, kind, 300, s, **kw)
+        async def exercise():
+            with self.assertRaises(httpx.ReadTimeout):
+                async with gate.permit():
+                    raise httpx.ReadTimeout('remote inference may still be running')
+            self.assertEqual(len(state['active']), 1)
+            for item in state['active'].values():
+                item['touched'] = 100
+            async with gate.permit():
+                self.assertEqual(len(state['active']), 2)
+            self.assertEqual(len(state['active']), 1)
+        asyncio.run(exercise())
+
+    def test_all_stale_slots_remain_reserved_during_repeated_admission(self):
+        s = settings(model_concurrency_initial=2, model_concurrency_max=2)
+        state = initial_state(s, 100)
+        for ticket in ('a', 'b'):
+            self.assertTrue(transition(state, 'acquire', ticket, ticket, 'topic', 100, s))
+        before = json.loads(json.dumps(state['active']))
+        for stamp in (300, 600, 900):
+            self.assertFalse(transition(state, 'acquire', 'new', 'C', 'brief', stamp, s))
+            self.assertEqual(state['active'], before)
 
     def test_adaptive_capacity_never_exceeds_max_and_backs_off_on_errors(self):
         s = settings(model_concurrency_initial=20, model_concurrency_max=32)

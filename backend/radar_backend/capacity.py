@@ -30,7 +30,7 @@ def coordination_summary(state, settings, stamp):
         stale += stamp - touched > settings.model_lease_seconds
     matched = maximum == settings.model_concurrency_max and share == settings.model_brief_share
     return {
-        "status": "config_mismatch" if not matched else "stale" if stale else "ok",
+        "status": "config_mismatch" if not matched else "reserved_stale" if stale else "ok",
         "limit": limit, "maximum": maximum, "active": len(state["active"]),
         "waiting": len(state["waiting"]), "stale": stale,
     }
@@ -90,7 +90,9 @@ def inspect_capacity(settings):
     finally:
         if gate:
             gate.client.close()
-    result["ready"] = result["coordination"]["status"] == "ok"
+    result["ready"] = result["coordination"]["status"] in {"ok", "reserved_stale"}
+    if result["coordination"]["status"] == "reserved_stale":
+        result["warnings"].append("失联调用仍占用并发名额，其余名额可继续使用；确认上游调用结束后再回收，不能直接清空协调状态。")
     if not result["ready"]:
         result["warnings"].append("模型并发协调未就绪；先修复连接或配置。初始化/重置前须停止消费者并确认上游调用已结束。")
     return result

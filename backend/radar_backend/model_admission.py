@@ -51,9 +51,8 @@ def transition(state, action, ticket, owner, kind, now, settings, *, failed=Fals
         return True
     if ticket in state["active"]:
         return True  # Idempotent after an ambiguous Redis response.
-    # Stale active entries freeze admission; a dead worker is not proof its remote call ended.
-    if any(now - item["touched"] > settings.model_lease_seconds for item in state["active"].values()):
-        raise PipelineError("coordination_stale", "存在失联模型调用，请核对上游并发后恢复协调器")
+    # A lost heartbeat is not proof that remote inference ended. Keep that slot
+    # occupied, while allowing other requests to use the remaining capacity.
     state["waiting"] = {k: v for k, v in state["waiting"].items() if now - v["touched"] < 30}
     state["waiting"].setdefault(ticket, dict(owner=owner, kind=kind, entered=now, touched=now))
     state["waiting"][ticket]["touched"] = now

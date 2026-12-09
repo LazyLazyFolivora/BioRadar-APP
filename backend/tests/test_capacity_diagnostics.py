@@ -38,7 +38,7 @@ class CapacityDiagnosticTests(unittest.TestCase):
         state = initial_state(s, 100)
         state["active"]["private-ticket"] = {"owner": "private-user", "touched": 100}
         result = coordination_summary(state, s, 300)
-        self.assertEqual(result["status"], "stale")
+        self.assertEqual(result["status"], "reserved_stale")
         self.assertEqual(result["stale"], 1)
         self.assertNotIn("private", json.dumps(result))
         state["maximum"] = 30
@@ -76,6 +76,13 @@ class CapacityDiagnosticTests(unittest.TestCase):
             self.assertEqual(inspect_capacity(s)["coordination"]["status"], "persistence_unavailable")
             gate.client.info.return_value = {"aof_enabled": 1, "aof_last_write_status": "ok"}
             self.assertTrue(inspect_capacity(s)["ready"])
+            state = initial_state(s, 0)
+            state['active']['uncertain'] = {'touched': -100}
+            gate.client.get.return_value = json.dumps(state)
+            result = inspect_capacity(s)
+            self.assertTrue(result['ready'])
+            self.assertEqual(result['coordination']['status'], 'reserved_stale')
+            self.assertTrue(result['warnings'])
             gate.client.get.return_value = '{"invalid": true}'
             self.assertEqual(inspect_capacity(s)["coordination"]["status"], "invalid_config_or_state")
 
