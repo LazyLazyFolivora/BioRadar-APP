@@ -63,27 +63,39 @@ class AdminAuth:
         if len(attempts) >= 8:
             raise HTTPException(429, "登录尝试过多，请稍后重试")
         attempts.append(moment)
+        with self.db.session() as session:
+            account = session.execute(
+                select(Administrator.id, Administrator.password_hash, Administrator.token_version)
+                .where(Administrator.username == payload.username)
+            ).one_or_none()
+        valid = password_valid(payload.password, account.password_hash if account else self.dummy)
+        if not account or not valid:
+            raise HTTPException(401, "管理员账号或密码错误")
+
         with self.db.session.begin() as session:
-            row = session.scalar(select(Administrator).where(Administrator.username == payload.username))
-            valid = password_valid(payload.password, row.password_hash if row else self.dummy)
-            if not row or not row.active or not valid:
+            row = session.get(Administrator, account.id, with_for_update=True)
+            if (
+                not row or not row.active or row.username != payload.username
+                or row.token_version != account.token_version or row.password_hash != account.password_hash
+            ):
                 raise HTTPException(401, "管理员账号或密码错误")
-            issued = int(time.time())
-            expiry = min(28800, self.settings.token_expire_seconds)
-            token = jwt.encode(
-                {
-                    "sub": row.id,
-                    "ver": row.token_version,
-                    "iat": issued,
-                    "exp": issued + expiry,
-                    "iss": "bioradar-mobile",
-                    "aud": "bioradar-admin",
-                },
-                self.settings.auth_secret,
-                algorithm="HS256",
-            )
-            session.add(AdminAudit(actor=row.username, action="auth.login", object_id=row.id))
-            return {"access_token": token, "expires_in": expiry, "username": row.username}
+            username = row.username
+            session.add(AdminAudit(actor=username, action="auth.login", object_id=account.id))
+        issued = int(time.time())
+        expiry = min(28800, self.settings.token_expire_seconds)
+        token = jwt.encode(
+            {
+                "sub": account.id,
+                "ver": account.token_version,
+                "iat": issued,
+                "exp": issued + expiry,
+                "iss": "bioradar-mobile",
+                "aud": "bioradar-admin",
+            },
+            self.settings.auth_secret,
+            algorithm="HS256",
+        )
+        return {"access_token": token, "expires_in": expiry, "username": username}
 
     def authenticate(self, authorization):
         if not authorization or not authorization.startswith("Bearer "):

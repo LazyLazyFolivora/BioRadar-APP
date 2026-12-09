@@ -38,6 +38,12 @@ class Settings(BaseSettings):
     db_pool_size: int = Field(default=5, ge=1, le=50)
     db_max_overflow: int = Field(default=5, ge=0, le=50)
     db_pool_timeout_seconds: int = Field(default=30, ge=1, le=120)
+    api_db_pool_size: int | None = Field(default=None, ge=1, le=50)
+    api_db_max_overflow: int | None = Field(default=None, ge=0, le=50)
+    api_db_pool_timeout_seconds: int | None = Field(default=None, ge=1, le=120)
+    worker_db_pool_size: int | None = Field(default=None, ge=1, le=50)
+    worker_db_max_overflow: int | None = Field(default=None, ge=0, le=50)
+    worker_db_pool_timeout_seconds: int | None = Field(default=None, ge=1, le=120)
     api_host: str = "127.0.0.1"
     api_port: int = Field(default=18765, ge=1, le=65535)
     api_limit_concurrency: int | None = Field(default=None, ge=8, le=10000)

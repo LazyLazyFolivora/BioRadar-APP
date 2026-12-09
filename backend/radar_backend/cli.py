@@ -228,7 +228,8 @@ def main():
     from .services import TopicService
     from .storage import Database
 
-    config, db = Configuration(settings), Database.from_settings(settings)
+    config = Configuration(settings)
+    db = Database.from_settings(settings, role="worker" if args.command == "worker" else None)
     jobs = Jobs(db, config)
     topics = TopicService(db, config, jobs)
     try:

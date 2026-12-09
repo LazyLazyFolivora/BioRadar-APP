@@ -1,3 +1,5 @@
+import logging
+import time
 from contextlib import asynccontextmanager
 from typing import Annotated
 from uuid import UUID
@@ -8,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from .auth import Auth
 from .config import ROOT, Configuration, Settings
@@ -28,11 +31,12 @@ from .storage import Database, GenerationJob, Notification, TopicSubscription
 from .workers import worker_status
 
 PREFIX = "/api/v1/mobile"
+logger = logging.getLogger(__name__)
 
 
 def create_app(settings: Settings | None = None, database: Database | None = None) -> FastAPI:
     settings = settings or Settings()
-    config, db = Configuration(settings), database or Database.from_settings(settings)
+    config, db = Configuration(settings), database or Database.from_settings(settings, role="api")
     jobs, auth = Jobs(db, config), Auth(settings)
     contents, topics = ContentService(db, config), TopicService(db, config, jobs)
 
@@ -58,7 +62,15 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
 
     @app.middleware("http")
     async def admin_security(request, call_next):
+        started = time.monotonic()
         response = await call_next(request)
+        duration_ms = round((time.monotonic() - started) * 1000)
+        if duration_ms >= 1000:
+            route = getattr(request.scope.get("route"), "path", "unmatched")
+            logger.warning(
+                "slow_request method=%s route=%s status=%s duration_ms=%s",
+                request.method, route, response.status_code, duration_ms,
+            )
         if request.url.path.startswith(("/admin", "/api/v1/admin")):
             response.headers["Cache-Control"] = "no-store"
             response.headers["X-Content-Type-Options"] = "nosniff"
@@ -78,6 +90,16 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
         allow_methods=["GET", "POST", "PUT"],
         allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Client-Version"],
     )
+
+    @app.exception_handler(PoolTimeoutError)
+    async def database_busy(request: Request, _exc: PoolTimeoutError):
+        route = getattr(request.scope.get("route"), "path", "unmatched")
+        logger.warning("database_pool_timeout method=%s route=%s", request.method, route)
+        return JSONResponse(
+            status_code=503,
+            headers={"Retry-After": "1"},
+            content={"code": 503, "status": "partial_coverage", "message": "服务繁忙，请稍后重试", "data": {}},
+        )
 
     @app.exception_handler(HTTPException)
     async def http_error(request, exc):

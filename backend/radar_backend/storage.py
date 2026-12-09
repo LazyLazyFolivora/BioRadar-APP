@@ -280,12 +280,16 @@ class Database:
         self.session = sessionmaker(self.engine, expire_on_commit=False)
 
     @classmethod
-    def from_settings(cls, settings):
+    def from_settings(cls, settings, *, role=None):
+        def pool_value(key):
+            override = getattr(settings, f"{role}_{key}") if role else None
+            return override if override is not None else getattr(settings, key)
+
         return cls(
             settings.database_url,
-            pool_size=settings.db_pool_size,
-            max_overflow=settings.db_max_overflow,
-            pool_timeout=settings.db_pool_timeout_seconds,
+            pool_size=pool_value("db_pool_size"),
+            max_overflow=pool_value("db_max_overflow"),
+            pool_timeout=pool_value("db_pool_timeout_seconds"),
         )
 
     def close(self):

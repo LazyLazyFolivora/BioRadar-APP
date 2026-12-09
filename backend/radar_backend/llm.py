@@ -236,14 +236,15 @@ class FixtureModel(Model):
             }
         cards = data["cards"]
         card = next((c for c in reversed(cards) if c.get("result_nature") == "fact"), cards[0])
+        summary = card.get("excerpt") or card.get("summary") or card.get("title") or "本次演示仅展示引用资料。"
         return {
             "title": "演示项目监管进展（合成测试）",
-            "summary": card["summary"],
+            "summary": summary,
             "tags": ["监管", "演示"],
             "sections": [
                 {
                     "heading": heading,
-                    "text": card["summary"] + " " + card.get("support_note", ""),
+                    "text": summary + " " + card.get("support_note", ""),
                     "nature": card["result_nature"],
                     "citation_ids": [card["card_id"]],
                 }

@@ -18,6 +18,15 @@ from urllib.request import ProxyHandler, build_opener
 
 SOURCE = Path(__file__).resolve().parents[2]
 MARKER = "# Managed by BioRadar native installer"
+SERVICE_POOL_FIELDS = {
+    f"{role}_{key}": bounds
+    for role in ("api", "worker")
+    for key, bounds in {
+        "db_pool_size": (1, 50),
+        "db_max_overflow": (0, 50),
+        "db_pool_timeout_seconds": (1, 120),
+    }.items()
+}
 
 
 class DeployError(Exception):
@@ -62,8 +71,9 @@ def validate(config, *, prepare=False):
     }
     require(set(config) == set(schema), "配置分组缺失或未知，请对照 deploy.toml.example")
     for section, keys in schema.items():
+        optional = SERVICE_POOL_FIELDS.keys() if section == "resources" else set()
         require(
-            isinstance(config[section], dict) and set(config[section]) == keys,
+            isinstance(config[section], dict) and keys <= config[section].keys() <= keys | optional,
             f"{section} 字段缺失或未知，请对照模板",
         )
     for section, keys in schema.items():
@@ -150,6 +160,9 @@ def validate(config, *, prepare=False):
         ("llm", "output_tokens", 256, None),
         ("llm", "timeout_seconds", 0, None),
     ]
+    bounds.extend(
+        ("resources", key, *limits) for key, limits in SERVICE_POOL_FIELDS.items() if key in resources
+    )
     for section, key, lower, upper in bounds:
         require(
             type(config[section][key]) is int and lower <= config[section][key] and (upper is None or config[section][key] <= upper),
@@ -251,6 +264,7 @@ def env_values(c):
         "RADAR_DB_MAX_OVERFLOW": r["db_max_overflow"],
         "RADAR_DB_POOL_TIMEOUT_SECONDS": r["db_pool_timeout_seconds"],
     }
+    values.update({"RADAR_" + key.upper(): r[key] for key in SERVICE_POOL_FIELDS if key in r})
     values.update({"RADAR_LLM_" + key.upper(): value for key, value in llm.items()})
     return values
 

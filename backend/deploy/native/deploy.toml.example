@@ -62,9 +62,17 @@ json_mode = "json_schema"
 
 [resources]
 api_limit_concurrency = 32
+# 未指定服务专用配置时使用这些通用值。CLI 运维命令也使用通用值。
 db_pool_size = 2
 db_max_overflow = 1
 db_pool_timeout_seconds = 30
+# 以下是单机初始配置。扩容时按所有进程的连接池上限合计。
+api_db_pool_size = 8
+api_db_max_overflow = 4
+api_db_pool_timeout_seconds = 5
+worker_db_pool_size = 2
+worker_db_max_overflow = 1
+worker_db_pool_timeout_seconds = 5
 # 单 API + 单串行 worker。以下为空表示不设置 systemd 硬限制；内存示例 "768M"。
 api_memory_max = ""
 worker_memory_max = ""

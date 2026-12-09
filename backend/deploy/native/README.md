@@ -174,6 +174,10 @@ RADAR_ENVIRONMENT=production 会关闭 App 开发账号登录；生产 App 会�
 
 ## 可选资源上限
 
+API 和生成 worker 独立配置数据库连接池。设置 `RADAR_API_DB_*` 和 `RADAR_WORKER_DB_*` 可分别覆盖对应的通用 `RADAR_DB_*` 值。旧配置仍可使用通用值。新模板的单机起点是 API 8 条池内连接和 4 条溢出连接、每个 worker 2 条池内连接和 1 条溢出连接，两者的池等待时间都是 5 秒。API 连接池等待超限时返回 HTTP 503。journal 中可按 `database_pool_timeout` 找到连接池超限，按 `slow_request` 找到耗时至少一秒的请求。
+
+上线前按各类进程数乘以各自的连接池上限，再加上数据库迁移、运维和其他应用的连接需求。数据库需保留日常运维容量。正式运行使用具有最小业务权限的数据库账号。生产 App 的身份网关、HTTPS 入口和压测容量需要在开放流量前验证。
+
 把 resources.conf.example 分别复制为 /etc/systemd/system/bioradar-api.service.d/resources.conf 和 /etc/systemd/system/bioradar-worker.service.d/resources.conf，按机器实际情况去掉所需行的注释并调整。执行 systemctl daemon-reload 后重启。示例不会默认施加内存硬上限，避免未经容量验证就让运行中任务因额度过低被终止。
 
 ## 更新已有服务器

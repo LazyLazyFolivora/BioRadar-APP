@@ -11,9 +11,10 @@ import httpx
 
 from radar_backend.config import ROOT, Budget, Configuration, Settings
 from radar_backend.errors import PipelineError
+from radar_backend.evidence_adapter import brief_writing_material
 from radar_backend.generation import Evidence, Pipeline, query
 from radar_backend.jobs import run_one
-from radar_backend.llm import Model
+from radar_backend.llm import FixtureModel, Model
 from radar_backend.research_memory import READ_RESULT, ResearchMemory
 from radar_backend.schemas import Draft
 
@@ -152,6 +153,20 @@ class BudgetConfigurationTests(unittest.TestCase):
 
 
 class ResearchExecutionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_fixture_model_writes_from_projected_brief_material(self):
+        card = brief_writing_material({
+            "card_id": "demo-regulatory",
+            "result_nature": "fact",
+            "summary": "演示项目进入受理阶段。",
+            "support_note": "合成监管记录。",
+        })
+        model = FixtureModel(settings())
+        result = await model.json(
+            "写一条演示快讯", {"cards": [card], "skill": {"sections": ["监管进展"]}}, Draft.model_json_schema()
+        )
+        self.assertEqual(result["summary"], "演示项目进入受理阶段。")
+        self.assertEqual(result["sections"][0]["citation_ids"], ["demo-regulatory"])
+
     async def test_weekly_preset_leaves_research_with_evidence_from_old_unbounded_snapshot(self):
         base = Configuration(settings())
         model, mcp = SequenceModel(75), MCP()
