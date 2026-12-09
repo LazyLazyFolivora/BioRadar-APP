@@ -38,6 +38,12 @@ def local_time(value):
 
 def summary_v11(item):
     data = item.model_dump(mode="json") if hasattr(item, "model_dump") else dict(item)
+    if "coverage" in data:
+        # Stored coverage contains full retrieval traces and upstream payloads.
+        # Readers only need the limitation notice; retain full provenance in storage.
+        data["coverage"] = {
+            "gaps": ["部分问题尚缺少资料支持。"] if data["coverage"].get("gaps") else []
+        }
     report = data.get("kind") == "topic_report" or data.get("doc_type") == "report"
     return {
         **data,
