@@ -36,7 +36,10 @@ def init_local():
 
 
 async def worker(jobs, pipeline, topics, *, once: bool, schedule: bool):
+    from .errors import PipelineError
     from .jobs import run_one
+    from .sync import sync_once
+    from .upstream import connect_mcp
     from .workers import HEARTBEAT_INTERVAL_SECONDS, TRANSIENT_DATABASE_ERRORS, WorkerHealth
 
     logger = logging.getLogger(__name__)
@@ -72,16 +75,43 @@ async def worker(jobs, pipeline, topics, *, once: bool, schedule: bool):
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, 30)
 
+    async def sync_feed():
+        settings = jobs.config.settings
+        while True:
+            delay = settings.upstream_sync_interval_seconds
+            try:
+                effective = await asyncio.to_thread(jobs.config.effective, jobs.db)
+                if effective.settings.mcp_mode == "http":
+                    async with asyncio.timeout(45):
+                        async with connect_mcp(effective.settings) as client:
+                            result = await sync_once(
+                                jobs.db, effective.settings, client, settings.upstream_consumer_id,
+                            )
+                    if result["inserted"]:
+                        logger.info(
+                            "upstream_sync inserted=%s invalidated=%s acknowledged=%s",
+                            result["inserted"], result["invalidated"], result["acked_seq"],
+                        )
+                    if result["has_more"] and not result["is_preview"] and result["inserted"]:
+                        delay = 1
+            except PipelineError as exc:
+                logger.warning("upstream_sync_failed code=%s", exc.code)
+            except (TimeoutError, OSError, ExceptionGroup, *TRANSIENT_DATABASE_ERRORS) as exc:
+                logger.warning("upstream_sync_failed error_type=%s", type(exc).__name__)
+            await asyncio.sleep(delay)
+
     pulse = asyncio.create_task(heartbeat())
     work = asyncio.create_task(consume())
+    tasks = [pulse, work]
+    if not once and jobs.config.settings.upstream_consumer_id:
+        tasks.append(asyncio.create_task(sync_feed()))
     try:
-        completed, _ = await asyncio.wait({pulse, work}, return_when=asyncio.FIRST_COMPLETED)
+        completed, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         # Unexpected heartbeat failure must not leave a consumer reporting false health.
-        if pulse in completed:
-            await pulse
-        await work
+        for task in completed:
+            await task
     finally:
-        for task in (pulse, work):
+        for task in tasks:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task

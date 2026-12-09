@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.exc import SQLAlchemyError
 
+from .card_contract import BEIJING
 from .config import Configuration
 from .errors import PipelineError
 from .generation import Pipeline
@@ -282,7 +283,10 @@ async def run_one(jobs: Jobs, pipeline: Pipeline, job_id: str | None = None) -> 
             async with asyncio.timeout(deadline or None):
                 progress.log("job_claimed")
                 await progress.event("worker 已领取任务")
-                output = await pipeline.run(job.input_json, job.owner_user_id or "platform")
+                payload = job.input_json
+                if payload.get("preset_key") == "regulatory-daily" and not payload.get("as_of_date"):
+                    payload = {**payload, "as_of_date": job.created_at.astimezone(BEIJING).date().isoformat()}
+                output = await pipeline.run(payload, job.owner_user_id or "platform")
                 await report_stage("persist", "正在保存生成结果和引用")
                 return output
         finally:

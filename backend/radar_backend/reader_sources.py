@@ -161,10 +161,15 @@ def reader_sources(card: dict) -> list[dict]:
                     published = date.fromisoformat(str(published)[:10]).isoformat()
                 except ValueError:
                     published = None
-                key = (url, published)
+                anchor = value.get("version_id")
+                version_id = anchor if isinstance(anchor, str) else None
+                key = (url, published, version_id)
                 if key not in seen:
                     seen.add(key)
-                    sources.append({"name": name, "title": title, "published_at": published, "url": url})
+                    sources.append({
+                        "name": name, "title": title, "published_at": published, "url": url,
+                        **({"version_id": version_id} if version_id else {}),
+                    })
             for key, child in value.items():
                 if key not in {"ontology_envelope", "coverage_ledger"} and isinstance(child, (list, dict)):
                     visit(child)

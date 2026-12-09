@@ -1,0 +1,2872 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bioradar.local/schemas/upstream_card_schema_v1.3.json",
+  "title": "BioRadar Upstream Card Schema v1.3 (Unified Zero-Missing-Keys Contract)",
+  "description": "Single unified contract bioradar.upstream_card.v1.3 for all BioRadar upstream cards (fact_card, lead_card, judgment_card, update_notice_card). Every top-level field and every required nested field is guaranteed present on every card (null or '库内暂无' when no data). Preview cards (is_preview=true) are excluded from live pull streams.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "schema_stage",
+    "is_preview",
+    "card_id",
+    "card_type",
+    "seq",
+    "event_key",
+    "revision",
+    "topic_id",
+    "column_code",
+    "tags",
+    "entity_tags",
+    "unlinked_mentions",
+    "algorithm_kind",
+    "detector_id",
+    "rule_version",
+    "subject_ids",
+    "subject_names",
+    "subject_context",
+    "headline_template",
+    "summary_zh",
+    "key_point",
+    "fact",
+    "mining",
+    "importance_score",
+    "push_tier",
+    "is_preprint",
+    "preprint_notice",
+    "evidence_badge",
+    "verify",
+    "confidence_parts",
+    "citations",
+    "commentary",
+    "commentary_stats",
+    "cover_media",
+    "cover_media_sha256",
+    "cover_media_url",
+    "cover_media_caption",
+    "cover_media_kind",
+    "cover_media_license",
+    "cover_media_attribution",
+    "corrections",
+    "guardrail_notice",
+    "methodology_note",
+    "lead",
+    "hypothesis",
+    "claim",
+    "why_flagged",
+    "evidence_strength",
+    "alternatives",
+    "falsifiers",
+    "review_due_date",
+    "replay_status",
+    "state_history",
+    "original_card_id",
+    "original_delivery_id",
+    "notice_kind",
+    "prior_summary",
+    "field_diffs",
+    "reason",
+    "new_evidence_refs",
+    "metrics",
+    "topic_fields",
+    "field_provenance",
+    "app_blocks",
+    "event_time",
+    "detected_at",
+    "as_of",
+    "result_nature",
+    "priority",
+    "alert_level",
+    "state"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "bioradar.upstream_card.v1.3",
+      "description": "Unique unified v1.3 upstream card schema identifier."
+    },
+    "schema_stage": {
+      "type": "string",
+      "enum": [
+        "v1-ga",
+        "v1-preview"
+      ],
+      "description": "Production live stream is fixed to 'v1-ga'; 'v1-preview' is filtered out of live pulls."
+    },
+    "is_preview": {
+      "type": "boolean",
+      "description": "Always false on live production & student 18591 streams; preview cards are filtered out."
+    },
+    "card_id": {
+      "type": "string",
+      "minLength": 4,
+      "maxLength": 64
+    },
+    "card_type": {
+      "type": "string",
+      "enum": [
+        "fact_card",
+        "lead_card",
+        "judgment_card",
+        "update_notice_card"
+      ]
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "event_key": {
+      "type": "string",
+      "minLength": 4,
+      "maxLength": 128
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "topic_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 64
+    },
+    "column_code": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "regulatory",
+        "industry",
+        "clinical",
+        "research",
+        "frontline",
+        null
+      ]
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "entity_tags": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/entityTag"
+      }
+    },
+    "unlinked_mentions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160
+      }
+    },
+    "algorithm_kind": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "detector_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "rule_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "subject_ids": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "subject_names": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "subject_context": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/subjectContext"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "headline_template": {
+      "type": "string",
+      "minLength": 1
+    },
+    "summary_zh": {
+      "type": "string",
+      "minLength": 1
+    },
+    "key_point": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Deterministic tight core fact sentence (never verbatim paper abstract; '库内暂无' if unavailable)."
+    },
+    "fact": {
+      "$ref": "#/$defs/factBlock"
+    },
+    "mining": {
+      "$ref": "#/$defs/miningBlock"
+    },
+    "importance_score": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "Top-level mirror of mining.importance_score."
+    },
+    "push_tier": {
+      "type": "string",
+      "enum": [
+        "daily_push",
+        "more"
+      ],
+      "description": "Top-level mirror of mining.push_tier."
+    },
+    "is_preprint": {
+      "type": "boolean"
+    },
+    "preprint_notice": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Fixed '预印本，未经同行评议' when is_preprint=true; null otherwise."
+    },
+    "evidence_badge": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Canonical evidence/verification display badge (preprints use '预印本原文一致', never '论文证实')."
+    },
+    "verify": {
+      "$ref": "#/$defs/verifyBlock"
+    },
+    "confidence_parts": {
+      "type": "object",
+      "required": [
+        "fact_verification",
+        "algorithm_replay",
+        "coverage_and_freshness",
+        "graph_hop_coverage",
+        "corroboration_or_isolation"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "fact_verification": {
+          "$ref": "#/$defs/confidenceSlot"
+        },
+        "algorithm_replay": {
+          "$ref": "#/$defs/confidenceSlot"
+        },
+        "coverage_and_freshness": {
+          "$ref": "#/$defs/confidenceSlot"
+        },
+        "graph_hop_coverage": {
+          "$ref": "#/$defs/confidenceSlot"
+        },
+        "corroboration_or_isolation": {
+          "$ref": "#/$defs/confidenceSlot"
+        }
+      }
+    },
+    "citations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/citation"
+      }
+    },
+    "commentary": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/commentaryItem"
+      }
+    },
+    "commentary_stats": {
+      "$ref": "#/$defs/commentaryStats"
+    },
+    "cover_media": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/coverMediaObject"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "cover_media_sha256": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Validated 64-hex SHA256 handle of the card cover image in MinIO."
+    },
+    "cover_media_url": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^/api/v1/upstream/media/[0-9a-f]{64}$",
+      "description": "Controlled relative upstream proxy URL (never external or presigned)."
+    },
+    "cover_media_caption": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Concise Chinese/original caption for the cover image."
+    },
+    "cover_media_kind": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "source_photo",
+        "pdf_figure",
+        "oa_paper_figure",
+        null
+      ],
+      "description": "Real-source cover media kind only (upstream MCP never generates images)."
+    },
+    "cover_media_license": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Copyright/license tier (e.g. 可嵌图, 可嵌图须署名, 内部可用不外给, 自有生成可嵌图)."
+    },
+    "cover_media_attribution": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Mandatory attribution / backlink notice for the cover image."
+    },
+    "corrections": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/correctionEntry"
+      }
+    },
+    "guardrail_notice": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "methodology_note": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "lead": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/leadInfo"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "hypothesis": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/hypothesisInfo"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "claim": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "why_flagged": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "evidence_strength": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "strong",
+        "moderate",
+        "weak",
+        "preliminary",
+        null
+      ]
+    },
+    "alternatives": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "falsifiers": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "review_due_date": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "replay_status": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "unreplayed",
+        "passed",
+        "failed",
+        null
+      ]
+    },
+    "state_history": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/stateHistoryEntry"
+      }
+    },
+    "original_card_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "original_delivery_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "notice_kind": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-known-values": [
+        "correction",
+        "retraction",
+        "terminal_closure",
+        "lead_promoted_to_official",
+        "lead_promoted_to_literature",
+        "lead_refuted_withdrawn",
+        "non_substantive_clarification"
+      ],
+      "x-unknown-value-policy": "warn_and_accept",
+      "description": "扩展型枚举（只加不改，读取时勿做严格枚举拦截；遇到不认识的取值给警告、不报错，按普通信息/普通通知兜底展示；标了 non_substantive_clarification / 非实质更新 的不要当成更正提醒用户）。当前已知取值：correction, retraction, terminal_closure, lead_promoted_to_official, lead_promoted_to_literature, lead_refuted_withdrawn, non_substantive_clarification。"
+    },
+    "prior_summary": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "field_diffs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/fieldDiff"
+      }
+    },
+    "reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "new_evidence_refs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/citation"
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "required": [
+        "items",
+        "raw"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/metricItem"
+          },
+          "description": "Human-readable structured numeric metrics with unit-consistent old_value/new_value/value (zero Python repr or internal structures)."
+        },
+        "raw": {
+          "type": "object",
+          "description": "Full lossless detector metrics payload (internal structures, step histories, holdout RR)."
+        }
+      }
+    },
+    "topic_fields": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "revision_kind": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-known-values": [
+            "substantive_content_update",
+            "non_substantive_metadata_update"
+          ],
+          "x-unknown-value-policy": "warn_and_accept",
+          "description": "扩展型枚举（只加不改，读取时勿做严格枚举拦截；遇到不认识的取值给警告、不报错，按普通修订兜底展示；标了 non_substantive_metadata_update / 非实质更新 的不要当成更正提醒用户）。当前已知取值：substantive_content_update, non_substantive_metadata_update。"
+        },
+        "revision_note_zh": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "修订性质中文标注（如“非实质更新”）。"
+        }
+      }
+    },
+    "field_provenance": {
+      "type": "object",
+      "description": "Optional Biolink KL/AT per-field provenance map explicitly distinguishing model-extracted fields (agent_type='text_mining_agent') from official structured registry/metadata fields (agent_type='automated_agent').",
+      "additionalProperties": {
+        "$ref": "#/$defs/fieldProvenance"
+      }
+    },
+    "app_blocks": {
+      "$ref": "#/$defs/appBlocksProjection"
+    },
+    "event_time": {
+      "type": "string",
+      "minLength": 7
+    },
+    "detected_at": {
+      "type": "string",
+      "minLength": 10
+    },
+    "as_of": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "result_nature": {
+      "type": "string",
+      "enum": [
+        "fact",
+        "lead",
+        "judgment"
+      ]
+    },
+    "priority": {
+      "type": "string",
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "alert_level": {
+      "type": "string",
+      "enum": [
+        "alert",
+        "worth_watching_hint",
+        "high_priority_notice"
+      ]
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "open",
+        "corroborated",
+        "confirmed",
+        "falsified",
+        "refuted",
+        "decayed",
+        "corrected",
+        "retracted",
+        "closed"
+      ]
+    },
+    "entities": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/entitiesBlock"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "v1.3.2 可选结构化写稿实体层（只加不改，旧卡缺省或 null 均合法）。包含发行人（issuer）、药物列表（drugs）、适应症（indications）、分期（phase）、交易对手方（counterparties）、监管机构（regulators）、试验登记号（trial_ids）、受理号（accept_nos）及召回专块（recall_info）。槽位空值语义：源记录客观缺失时填 null 或空数组 []；若需区分“源库未接入该维度”与“原文未披露”，可结合 topic_fields.coverage_gap_details 中的 status=\"slot_empty\" 或字段值 \"原文未披露\" 显式表达，严禁编造。"
+    },
+    "key_facts": {
+      "oneOf": [
+        {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "$ref": "#/$defs/keyFactItem"
+          }
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "v1.3.2 可选多要点写稿事实数组（上限 5 条，只加不改）。每条为经 BioCheck 核验的原文逐字事实句，覆盖核心事件、主要终点/统计指标、交易条款、监管决策等维度；非 batch_summary 项均强制要求非空 version_id 与非负整数 char_offset。"
+    },
+    "source_excerpt": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/sourceExcerptBlock"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "v1.3.2 可选法定公开披露原文摘录（上限 1500 字，只加不改）。严格白名单约束：仅允许法定公开披露/官方监管/临床试验注册源白名单（共 29 个 source_name：hkex, hkex_reports, cninfo, sec_8k, sec_filings, nmpa, cde, cde_xxgk, cde_gs, cde_hymlj, cde_zdyz, cde_ftjpz, atlas_claims:cde_accept, fda_press, fda_crl, fda_warning_letters, fda_api_enforcement, fda_drug_safety, fda_api_drug_label, fda_api_drugsfda, fda_drugsfda_files, fda_api_orangebook, fda_orangebook_files, ema, ema_medicines, who_don, clinicaltrials, chictr, cde_ctr）填充；版权期刊与预印本（pubmed, europe_pmc, biorxiv, medrxiv, arxiv）、商业媒体（bydrug_news, vcbeat_news, rss_press 等）与社媒源必须为 null。"
+    },
+    "key_point_provenance": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-known-values": [
+        "verbatim_source",
+        "deterministic_rule_template",
+        "batch_summary_template"
+      ],
+      "x-unknown-value-policy": "warn_and_accept",
+      "description": "v1.3.2 可选扩展型枚举：显式标明 key_point 来源性质（区分原文逐字摘录 verbatim_source、无散文监管表确定性模板 deterministic_rule_template、按日/批次聚合目录模板 batch_summary_template）；与既有顶层必填对象 field_provenance（Biolink KL/AT 按字段映射）并行共存、零破坏。"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "card_type": {
+            "const": "fact_card"
+          }
+        },
+        "required": [
+          "card_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "result_nature": {
+            "const": "fact"
+          },
+          "lead": {
+            "type": "null"
+          },
+          "hypothesis": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "card_type": {
+            "const": "judgment_card"
+          }
+        },
+        "required": [
+          "card_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "result_nature": {
+            "enum": [
+              "lead",
+              "judgment"
+            ]
+          },
+          "hypothesis": {
+            "$ref": "#/$defs/hypothesisInfo"
+          },
+          "claim": {
+            "type": "string",
+            "minLength": 1
+          },
+          "why_flagged": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence_strength": {
+            "type": "string",
+            "enum": [
+              "strong",
+              "moderate",
+              "weak",
+              "preliminary"
+            ]
+          },
+          "alternatives": {
+            "type": "array",
+            "minItems": 1
+          },
+          "falsifiers": {
+            "type": "array",
+            "minItems": 1
+          },
+          "review_due_date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "replay_status": {
+            "type": "string",
+            "enum": [
+              "unreplayed",
+              "passed",
+              "failed"
+            ]
+          },
+          "state_history": {
+            "type": "array",
+            "minItems": 1
+          },
+          "lead": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "card_type": {
+            "const": "judgment_card"
+          },
+          "replay_status": {
+            "enum": [
+              "unreplayed",
+              "failed"
+            ]
+          }
+        },
+        "required": [
+          "card_type",
+          "replay_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "alert_level": {
+            "const": "worth_watching_hint"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "algorithm_kind": {
+            "const": "PIZZA_H1"
+          }
+        },
+        "required": [
+          "algorithm_kind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "card_type": {
+            "const": "judgment_card"
+          },
+          "alert_level": {
+            "const": "worth_watching_hint"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "card_type": {
+            "const": "lead_card"
+          }
+        },
+        "required": [
+          "card_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "result_nature": {
+            "const": "lead"
+          },
+          "alert_level": {
+            "const": "worth_watching_hint"
+          },
+          "lead": {
+            "$ref": "#/$defs/leadInfo"
+          },
+          "verify": {
+            "properties": {
+              "allow_auto_publish": {
+                "const": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "card_type": {
+            "const": "update_notice_card"
+          }
+        },
+        "required": [
+          "card_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "notice_kind": {
+            "type": "string",
+            "minLength": 1,
+            "x-known-values": [
+              "correction",
+              "retraction",
+              "terminal_closure",
+              "lead_promoted_to_official",
+              "lead_promoted_to_literature",
+              "lead_refuted_withdrawn",
+              "non_substantive_clarification"
+            ],
+            "x-unknown-value-policy": "warn_and_accept",
+            "description": "扩展型枚举（只加不改，读取时勿做严格枚举拦截；遇到不认识的取值给警告、不报错，按普通信息/普通通知兜底展示；标了 non_substantive_clarification / 非实质更新 的不要当成更正提醒用户）。当前已知取值：correction, retraction, terminal_closure, lead_promoted_to_official, lead_promoted_to_literature, lead_refuted_withdrawn, non_substantive_clarification。"
+          },
+          "original_delivery_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "original_card_id": {
+            "type": "string",
+            "minLength": 4
+          },
+          "prior_summary": {
+            "type": "string",
+            "minLength": 1
+          },
+          "field_diffs": {
+            "type": "array",
+            "minItems": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "is_preprint": {
+            "const": true
+          }
+        },
+        "required": [
+          "is_preprint"
+        ]
+      },
+      "then": {
+        "properties": {
+          "preprint_notice": {
+            "const": "预印本，未经同行评议"
+          },
+          "evidence_badge": {
+            "not": {
+              "pattern": "论文证实"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verify": {
+            "properties": {
+              "biocheck_status": {
+                "not": {
+                  "enum": [
+                    "verified",
+                    "verified_biocheck",
+                    "verified_template",
+                    "supported"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "biocheck_status"
+            ]
+          }
+        },
+        "required": [
+          "verify"
+        ]
+      },
+      "then": {
+        "properties": {
+          "verify": {
+            "properties": {
+              "allow_auto_publish": {
+                "const": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "confidence_parts": {
+            "properties": {
+              "algorithm_replay": {
+                "properties": {
+                  "status": {
+                    "not": {
+                      "const": "present"
+                    }
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "algorithm_replay"
+            ]
+          }
+        },
+        "required": [
+          "confidence_parts"
+        ]
+      },
+      "then": {
+        "properties": {
+          "headline_template": {
+            "not": {
+              "pattern": "高危|预警|风险"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "namedEntityRef": {
+      "type": "object",
+      "required": [
+        "name",
+        "object_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "object_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Canonical Atlas/DrugBank object_id or explicit 'unresolved'."
+        }
+      }
+    },
+    "subjectContext": {
+      "type": "object",
+      "required": [
+        "subject_kind",
+        "brief_title",
+        "interventions",
+        "conditions",
+        "phase",
+        "sponsor"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "subject_kind": {
+          "type": "string",
+          "minLength": 1
+        },
+        "brief_title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "interventions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/namedEntityRef"
+          }
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/namedEntityRef"
+          }
+        },
+        "phase": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sponsor": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/namedEntityRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "abstract_text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "文献类事实卡的摘要原文（仅新文献类填充），供下游直接撰写导读。"
+        },
+        "applicant": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/namedEntityRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "具体申报法人主体（如子公司），与所属集团(parent_group)清晰拆分。"
+        },
+        "parent_group": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/namedEntityRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "所属集团/关注母公司，不与具体申报法人主体(applicant)混淆。"
+        },
+        "journal": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "文献类事实卡的期刊名或预印本平台名（仅新文献类填充）。"
+        },
+        "authors": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "文献类事实卡的作者列表（仅新文献类填充）。"
+        },
+        "related_targets_or_drugs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/namedEntityRef"
+          },
+          "description": "文献类事实卡关联的靶点或药物实体（不再将靶点误填入 sponsor）。"
+        }
+      }
+    },
+    "metricItem": {
+      "type": "object",
+      "required": [
+        "key",
+        "label",
+        "value",
+        "old_value",
+        "new_value",
+        "unit"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "type": [
+            "number",
+            "string",
+            "boolean",
+            "null"
+          ]
+        },
+        "old_value": {
+          "type": [
+            "number",
+            "string",
+            "boolean",
+            "null"
+          ]
+        },
+        "new_value": {
+          "type": [
+            "number",
+            "string",
+            "boolean",
+            "null"
+          ]
+        },
+        "unit": {
+          "type": "string"
+        },
+        "baseline_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "confidenceSlot": {
+      "type": "object",
+      "required": [
+        "slot",
+        "status",
+        "detail",
+        "missing_reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "slot": {
+          "type": "string",
+          "enum": [
+            "fact_verification",
+            "algorithm_replay",
+            "coverage_and_freshness",
+            "graph_hop_coverage",
+            "corroboration_or_isolation"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "present",
+            "missing",
+            "unreplayed",
+            "not_applicable"
+          ]
+        },
+        "detail": {
+          "type": "string"
+        },
+        "missing_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "citation": {
+      "type": "object",
+      "required": [
+        "version_id",
+        "source_id",
+        "record_id",
+        "parent_version_id",
+        "parent_record_id",
+        "snapshot_id",
+        "source_tier",
+        "proposer",
+        "support_level",
+        "support_note",
+        "observed_at",
+        "source_url",
+        "media_sha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Single provenance handle accepted directly by evidence_inspect."
+        },
+        "source_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "record_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "snapshot_id": {
+          "type": [
+            "integer",
+            "string",
+            "null"
+          ]
+        },
+        "source_tier": {
+          "type": "string",
+          "minLength": 1
+        },
+        "proposer": {
+          "type": "string",
+          "minLength": 1
+        },
+        "support_level": {
+          "type": "string",
+          "enum": [
+            "direct_quote",
+            "structured_field",
+            "derived_aggregate",
+            "title_only",
+            "graph_relation"
+          ]
+        },
+        "support_note": {
+          "type": "string"
+        },
+        "observed_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "media_sha256": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "MinIO media SHA256 handles linked to this original version, if any."
+        },
+        "parent_record_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Parent primary record ID when version_id points to a PDF/XML attachment; null for direct primary citations."
+        },
+        "parent_version_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Parent primary version_id when version_id points to a PDF/XML attachment; null for direct primary citations."
+        }
+      }
+    },
+    "fieldDiff": {
+      "type": "object",
+      "required": [
+        "field",
+        "before",
+        "after"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string"
+        },
+        "before": {},
+        "after": {},
+        "unit": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      }
+    },
+    "correctionEntry": {
+      "type": "object",
+      "required": [
+        "revision",
+        "notice_kind",
+        "notice_card_id",
+        "reason",
+        "changed_at",
+        "field_diffs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "notice_kind": {
+          "type": "string",
+          "minLength": 1,
+          "x-known-values": [
+            "correction",
+            "retraction",
+            "terminal_closure",
+            "lead_promoted_to_official",
+            "lead_promoted_to_literature",
+            "lead_refuted_withdrawn",
+            "non_substantive_clarification"
+          ],
+          "x-unknown-value-policy": "warn_and_accept",
+          "description": "扩展型枚举（只加不改，读取时勿做严格枚举拦截；遇到不认识的取值给警告、不报错，按普通信息/普通通知兜底展示；标了 non_substantive_clarification / 非实质更新 的不要当成更正提醒用户）。当前已知取值：correction, retraction, terminal_closure, lead_promoted_to_official, lead_promoted_to_literature, lead_refuted_withdrawn, non_substantive_clarification。"
+        },
+        "notice_card_id": {
+          "type": "string",
+          "minLength": 4
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "changed_at": {
+          "type": "string",
+          "minLength": 10
+        },
+        "field_diffs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fieldDiff"
+          }
+        }
+      }
+    },
+    "stateHistoryEntry": {
+      "type": "object",
+      "required": [
+        "state",
+        "action",
+        "revision",
+        "at",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "minLength": 1
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "at": {
+          "type": "string",
+          "minLength": 10
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "entityTag": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tag_id",
+        "kind",
+        "label"
+      ],
+      "properties": {
+        "tag_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180,
+          "description": "Opaque canonical tag identifier (org/drug from entity_resolve ref, target:<HGNC_SYMBOL>, indication:<MONDO_ID>, modality:<short_code>, event:<event_code>)."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "org",
+            "drug",
+            "target",
+            "indication",
+            "modality",
+            "event_type"
+          ]
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        }
+      }
+    },
+    "commentaryItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "commentary_id",
+        "author_name",
+        "author_handle",
+        "platform",
+        "account_tier",
+        "posted_at",
+        "source_url",
+        "quote_original",
+        "points_zh",
+        "stance",
+        "has_image_unread",
+        "verify_status"
+      ],
+      "properties": {
+        "commentary_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Deterministic stable commentary ID (e.g. 'x:<tweet_id>' or 'bsky:<rkey>')."
+        },
+        "author_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "author_handle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "platform": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "account_tier": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "posted_at": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Post timestamp (Beijing time or ISO-8601); used by APP backend to compute new_commentary_count."
+        },
+        "source_url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "quote_original": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "points_zh": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "stance": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "has_image_unread": {
+          "type": "boolean"
+        },
+        "verify_status": {
+          "type": "string",
+          "const": "opinion_extracted_unverified",
+          "description": "Always fixed to opinion_extracted_unverified; commentary is opinion and never verified fact."
+        }
+      }
+    },
+    "commentaryStats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "primary_source_count",
+        "commentator_count",
+        "folded_mention_count"
+      ],
+      "properties": {
+        "primary_source_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "commentator_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "folded_mention_count": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "leadInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "claim_zh",
+        "claimed_by",
+        "unverified_note",
+        "alternatives",
+        "confirm_if",
+        "refute_if",
+        "promoted_to_card_id",
+        "lead_days"
+      ],
+      "properties": {
+        "claim_zh": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "claimed_by": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "unverified_note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "alternatives": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "confirm_if": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "refute_if": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "promoted_to_card_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Populated via an updates_pull update to this lead_card once officially confirmed into a fact_card."
+        },
+        "lead_days": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Days ahead of official confirmation; delivered via updates_pull update on this lead_card."
+        }
+      }
+    },
+    "fieldProvenance": {
+      "type": "object",
+      "required": [
+        "knowledge_level",
+        "agent_type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "knowledge_level": {
+          "type": "string",
+          "enum": [
+            "knowledge_assertion",
+            "logical_entailment",
+            "prediction",
+            "statistical_association",
+            "observation",
+            "not_provided"
+          ]
+        },
+        "agent_type": {
+          "type": "string",
+          "enum": [
+            "text_mining_agent",
+            "automated_agent",
+            "manual_agent",
+            "computational_model",
+            "not_provided"
+          ]
+        },
+        "source_kind": {
+          "type": "string",
+          "x-known-values": [
+            "llm_extraction",
+            "official_registry",
+            "statutory_disclosure",
+            "corporate_news",
+            "press_release",
+            "industry_media",
+            "deterministic_template",
+            "verified_atlas_edge",
+            "literature_metadata",
+            "batch_summary_template"
+          ],
+          "x-unknown-value-policy": "warn_and_accept",
+          "description": "v1.3.2 扩展型枚举（x-known-values，新增 batch_summary_template）；消费端读取时不要做严格枚举校验，遇未知取值警告放行。"
+        },
+        "extraction_method": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "x-known-values": [
+            "verbatim_source",
+            "deterministic_rule_template",
+            "batch_summary_template",
+            "structured_source_field",
+            "llm_extraction"
+          ],
+          "x-unknown-value-policy": "warn_and_accept",
+          "description": "扩展型枚举：字段抽取方式（区分 verbatim_source / deterministic_rule_template / batch_summary_template / structured_source_field / llm_extraction）。"
+        }
+      }
+    },
+    "factBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key_point",
+        "fact_type",
+        "version_id",
+        "source_id",
+        "record_id",
+        "abstract_internal_only"
+      ],
+      "properties": {
+        "key_point": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fact_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "record_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "abstract_internal_only": {
+          "type": "boolean"
+        }
+      }
+    },
+    "landscapeCohort": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "project_count",
+        "sponsor_count",
+        "phase_breakdown",
+        "top_projects"
+      ],
+      "properties": {
+        "project_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sponsor_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "phase_breakdown": {
+          "type": "object"
+        },
+        "top_projects": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "competitiveLandscape": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "status",
+        "summary",
+        "scope_mode",
+        "targets_resolved",
+        "indication_filter",
+        "domestic",
+        "global",
+        "family_reference",
+        "evidence_ids"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "minLength": 1
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scope_mode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "targets_resolved": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "indication_filter": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "domestic": {
+          "$ref": "#/$defs/landscapeCohort"
+        },
+        "global": {
+          "$ref": "#/$defs/landscapeCohort"
+        },
+        "family_reference": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "ordinalRank": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "status",
+        "summary",
+        "rank",
+        "cohort_size",
+        "scope",
+        "milestone_kind",
+        "conflict_with_source",
+        "evidence_ids"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "minLength": 1
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "rank": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "cohort_size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "scope": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "milestone_kind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "conflict_with_source": {
+          "type": "boolean"
+        },
+        "evidence_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "priorMilestone": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "status",
+        "summary",
+        "date",
+        "match_level",
+        "source_id",
+        "ref_id",
+        "record_id",
+        "version_id",
+        "card_id",
+        "title",
+        "later_or_parallel_milestone"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "minLength": 1
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "date": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "match_level": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ref_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "record_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "card_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "later_or_parallel_milestone": {
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      }
+    },
+    "dealAmount": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "status",
+        "summary",
+        "total_amount",
+        "upfront",
+        "milestone",
+        "refund_amount",
+        "financing_amount",
+        "currency",
+        "source_quote",
+        "version_id"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "minLength": 1
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "total_amount": {
+          "type": [
+            "string",
+            "number",
+            "null"
+          ]
+        },
+        "upfront": {
+          "type": [
+            "string",
+            "number",
+            "null"
+          ]
+        },
+        "milestone": {
+          "type": [
+            "string",
+            "number",
+            "null"
+          ]
+        },
+        "refund_amount": {
+          "type": [
+            "string",
+            "number",
+            "null"
+          ]
+        },
+        "financing_amount": {
+          "type": [
+            "string",
+            "number",
+            "null"
+          ]
+        },
+        "currency": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_quote": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "royalties": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "可选：特许权使用费/销售分成条款原文表述（未披露时填 \"原文未披露\" 或 null）。"
+        },
+        "territory": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "可选：授权/合作地域范围（如“全球（不含中国内地、香港、澳门及台湾）”）。"
+        },
+        "counterparty": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "可选：交易对手方名称（被许可方/许可方/合作方/收购方）。"
+        },
+        "asset_names": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "可选：交易涉及的药物/管线/产品名称列表。"
+        },
+        "deal_type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-known-values": [
+            "license_out",
+            "license_in",
+            "collaboration",
+            "acquisition",
+            "financing"
+          ],
+          "x-unknown-value-policy": "warn_and_accept",
+          "description": "可选扩展型枚举：交易类型（license_out / license_in / collaboration / acquisition / financing；遇未知取值警告放行）。"
+        }
+      },
+      "description": "v1.3.2 交易金额与核心交易条款块。既有 10 项必填键不变；新增 5 项可选键（royalties, territory, counterparty, asset_names, deal_type）。空值约定：非交易公告或库内未涉及交易时 status=\"库内暂无\"；确认存在交易但公告未公开某项具体条款（如首付款/里程碑保密）时，对应字段可显式标注 \"原文未披露\"（或 null），严禁估算或编造金额。"
+    },
+    "importanceReason": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "rule",
+        "delta",
+        "reason"
+      ],
+      "properties": {
+        "rule": {
+          "type": "string",
+          "minLength": 1
+        },
+        "delta": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "miningBlock": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "competitive_landscape",
+        "ordinal_rank",
+        "prior_milestone",
+        "deal_amount",
+        "importance_score",
+        "importance_reasons",
+        "push_tier",
+        "provenance_mode",
+        "daily_rank"
+      ],
+      "properties": {
+        "competitive_landscape": {
+          "$ref": "#/$defs/competitiveLandscape"
+        },
+        "ordinal_rank": {
+          "$ref": "#/$defs/ordinalRank"
+        },
+        "prior_milestone": {
+          "$ref": "#/$defs/priorMilestone"
+        },
+        "deal_amount": {
+          "$ref": "#/$defs/dealAmount"
+        },
+        "importance_score": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "importance_reasons": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/importanceReason"
+          }
+        },
+        "push_tier": {
+          "type": "string",
+          "enum": [
+            "daily_push",
+            "more"
+          ]
+        },
+        "provenance_mode": {
+          "type": "string",
+          "minLength": 1
+        },
+        "daily_rank": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "guidance_domain_zh": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "可选：指导原则/技术规范所属专业领域中文标注（如药学质量与CMC标准、临床试验设计、化学仿制药等）。"
+        },
+        "prior_guidance_version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "可选：库内同主题前序指导原则或征求意见稿版本线索（无前序版本时为“库内暂无”或 null）。"
+        }
+      }
+    },
+    "verifyBlock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "biocheck_status",
+        "status",
+        "allow_auto_publish",
+        "mode",
+        "reason",
+        "label_zh",
+        "evidence_badge",
+        "receipt"
+      ],
+      "properties": {
+        "biocheck_status": {
+          "type": "string",
+          "enum": [
+            "verified",
+            "verified_biocheck",
+            "verified_template",
+            "contradicted",
+            "unverifiable",
+            "rejected_missing_citations",
+            "pending_verify",
+            "pending_review_blocked",
+            "blocked",
+            "pending_quota_exhausted",
+            "dry_run_unverified",
+            "supported",
+            "rule_gate_only_unverified",
+            "opinion_extracted_unverified",
+            "unverified_social_lead",
+            "system_verified_official_escalation",
+            "system_verified_literature_escalation",
+            "system_verified_evidence_withdrawal",
+            "unverified_reason_withdrawal"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "verified",
+            "verified_biocheck",
+            "verified_template",
+            "contradicted",
+            "unverifiable",
+            "rejected_missing_citations",
+            "pending_verify",
+            "pending_review_blocked",
+            "blocked",
+            "pending_quota_exhausted",
+            "dry_run_unverified",
+            "supported",
+            "rule_gate_only_unverified",
+            "opinion_extracted_unverified",
+            "unverified_social_lead",
+            "system_verified_official_escalation",
+            "system_verified_literature_escalation",
+            "system_verified_evidence_withdrawal",
+            "unverified_reason_withdrawal"
+          ],
+          "description": "v1.3 canonical alias equal to biocheck_status."
+        },
+        "allow_auto_publish": {
+          "type": "boolean"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "biocheck_live",
+            "self_template",
+            "biocheck_mock",
+            "dry_run",
+            "lifecycle_verified",
+            "rule_template_only",
+            "social_opinion_only",
+            "lead_unverified_quarantine"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label_zh": {
+          "type": "string",
+          "minLength": 1
+        },
+        "evidence_badge": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Display badge label aligned with top-level evidence_badge (never '论文证实' on preprints)."
+        },
+        "receipt": {
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      }
+    },
+    "coverMediaObject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sha256",
+        "url",
+        "kind",
+        "caption",
+        "license",
+        "attribution"
+      ],
+      "properties": {
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^/api/v1/upstream/media/[0-9a-f]{64}$"
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "source_photo",
+            "pdf_figure",
+            "oa_paper_figure",
+            null
+          ]
+        },
+        "caption": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "license": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "attribution": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "hypothesisInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "claim",
+        "why_flagged",
+        "alternatives",
+        "falsifiers",
+        "hint_tier",
+        "evidence_strength",
+        "review_due_date",
+        "replay_status",
+        "state_history"
+      ],
+      "properties": {
+        "claim": {
+          "type": "string",
+          "minLength": 1
+        },
+        "why_flagged": {
+          "type": "string",
+          "minLength": 1
+        },
+        "alternatives": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "falsifiers": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "hint_tier": {
+          "type": "string",
+          "enum": [
+            "alert",
+            "worth_watching_hint"
+          ]
+        },
+        "evidence_strength": {
+          "type": "string",
+          "enum": [
+            "strong",
+            "moderate",
+            "weak",
+            "preliminary"
+          ]
+        },
+        "review_due_date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "replay_status": {
+          "type": "string",
+          "enum": [
+            "unreplayed",
+            "passed",
+            "failed"
+          ]
+        },
+        "state_history": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/stateHistoryEntry"
+          }
+        }
+      }
+    },
+    "appBlocksProjection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "projection_version",
+        "card_id",
+        "card_type",
+        "schema_version",
+        "seq",
+        "event_key",
+        "as_of",
+        "blocks",
+        "conservation_check"
+      ],
+      "properties": {
+        "projection_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "card_id": {
+          "type": "string",
+          "minLength": 4
+        },
+        "card_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "schema_version": {
+          "type": "string",
+          "const": "bioradar.upstream_card.v1.3"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "event_key": {
+          "type": "string",
+          "minLength": 4
+        },
+        "as_of": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "blocks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object"
+          }
+        },
+        "conservation_check": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "verified",
+            "projected_number_count",
+            "source_number_count",
+            "missing_numbers"
+          ],
+          "properties": {
+            "verified": {
+              "type": "boolean"
+            },
+            "projected_number_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "source_number_count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "missing_numbers": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "issuerEntity": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "法定披露发行人/主体信息（100% 确定性取自交易所/监管结构化字段或公告抬头；缺失时填 null 或遵循 slot_empty 语义）。",
+      "properties": {
+        "name_zh": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name_en": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "short_name_zh": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stock_code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "exchange": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-known-values": [
+            "HKEX",
+            "SSE",
+            "SZSE",
+            "BSE",
+            "NASDAQ",
+            "NYSE",
+            "SEC"
+          ],
+          "x-unknown-value-policy": "warn_and_accept"
+        },
+        "slot_status": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-known-values": [
+            "present",
+            "slot_empty",
+            "undisclosed"
+          ],
+          "x-unknown-value-policy": "warn_and_accept"
+        }
+      }
+    },
+    "drugEntity": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "name_zh": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name_en": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "modality": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "targets": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "recallInfo": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "可选：FDA / NMPA 药品召回结构化字段（将企业/产品/分级/批号/编号与逐字 reason_for_recall 清晰拆离）。",
+      "properties": {
+        "recalling_firm": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "product_description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "classification": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lot": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "recall_number": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "voluntary_mandated": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "entitiesBlock": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "issuer": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/issuerEntity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "drugs": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/drugEntity"
+          }
+        },
+        "indications": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "phase": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "counterparties": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "regulators": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "trial_ids": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "accept_nos": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "recall_info": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/recallInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "keyFactItem": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "text",
+        "fact_type",
+        "version_id",
+        "char_offset"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fact_type": {
+          "type": "string",
+          "minLength": 1,
+          "x-known-values": [
+            "event",
+            "primary_endpoint",
+            "secondary_endpoint",
+            "safety",
+            "deal_terms",
+            "regulatory_decision",
+            "batch_summary"
+          ],
+          "x-unknown-value-policy": "warn_and_accept"
+        },
+        "source_quote": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "char_offset": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "spans": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "version_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "fact_type": {
+            "const": "batch_summary"
+          }
+        },
+        "required": [
+          "fact_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "version_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "char_offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "version_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "char_offset": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "description": "v1.3.2 写稿单条原文事实项：text、fact_type、version_id、char_offset 四项均为必填；仅当 fact_type == \"batch_summary\" 时允许 version_id 与 char_offset 为 null，其余所有 fact_type 均强制要求 version_id 为非空字符串（minLength: 1）且 char_offset 为非负整数（minimum: 0）。"
+    },
+    "sourceExcerptBlock": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "text",
+        "char_len",
+        "source_name",
+        "is_statutory_official"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "char_len": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1500
+        },
+        "source_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "is_statutory_official": {
+          "type": "boolean"
+        },
+        "truncated": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "version_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

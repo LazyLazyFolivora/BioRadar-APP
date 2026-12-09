@@ -626,7 +626,7 @@ class Installer:
                 }:
                     continue
                 destination = self.target / path.relative_to(SOURCE)
-                if directory == "config" and destination.exists():
+                if directory == "config" and destination.exists() and path.name != "upstream-card-v1.3.json":
                     continue  # Preserve the operator's existing research policies and presets.
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 if path.resolve() != destination.resolve():

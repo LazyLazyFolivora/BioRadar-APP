@@ -3,10 +3,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import case, func, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from .auth import Auth
+from .card_contract import key_facts, source_excerpt
 from .documents import document_lines, document_v11, export_docx, local_time, receive
 from .schemas import Envelope
 from .services import visible
@@ -420,7 +421,11 @@ def mobile_router(db, config, contents, topics):
                 select(ContentCitation)
                 .join(Content, Content.id == ContentCitation.content_id)
                 .where(
-                    ContentCitation.evidence_version_id == version_id,
+                    or_(
+                        ContentCitation.evidence_version_id == version_id,
+                        ContentCitation.snapshot_json.contains({"citations": [{"version_id": version_id}]}),
+                        ContentCitation.snapshot_json.contains({"key_facts": [{"version_id": version_id}]}),
+                    ),
                     visible(Content, owner),
                     Content.status.in_(["published", "withdrawn"]),
                     Content.published_at.is_not(None),
@@ -433,8 +438,16 @@ def mobile_router(db, config, contents, topics):
                 raise HTTPException(404, "未找到可访问的原件")
             from .reader_sources import reader_source_groups
 
-            sources = reader_source_groups([citation.snapshot_json])[0]
-            original = citation.snapshot_json.get("original") or {}
+            snapshot = citation.snapshot_json
+            all_sources = reader_source_groups([snapshot])[0]
+            sources = [source for source in all_sources if source.get("version_id") == version_id]
+            if not sources and citation.evidence_version_id == version_id:
+                sources = [source for source in all_sources if not source.get("version_id")]
+            original = snapshot.get("original") or {}
+            archive_excerpt = source_excerpt(snapshot, version_id=version_id)
+            excerpt = original.get("excerpt", "") if original.get("version_id") == version_id else ""
+            if archive_excerpt:
+                excerpt = archive_excerpt["text"]
             return Envelope(
                 status="partial_coverage",
                 coverage_statement="仅展示保存的来源和摘录，未提供的原图不作补造。",
@@ -443,7 +456,8 @@ def mobile_router(db, config, contents, topics):
                     "source_name": sources[0]["name"] if sources else "参考资料",
                     "original_url": sources[0].get("url") if sources else None,
                     "title": sources[0].get("title") if sources else "参考资料",
-                    "excerpt": original.get("excerpt", ""),
+                    "excerpt": excerpt,
+                    "key_facts": key_facts(snapshot, version_id=version_id),
                     "reader_sources": sources,
                     "related_media": [],
                     "confidence_parts": [],

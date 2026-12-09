@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     cors_origins: list[str] = Field(default_factory=list)
     mcp_mode: Literal["fixture", "http"] = "fixture"
     mcp_url: str = ""
+    upstream_consumer_id: str = Field(default="", max_length=128)
+    upstream_sync_interval_seconds: int = Field(default=60, ge=5, le=3600)
     mcp_headers: dict[str, str] = Field(default_factory=dict)
     mcp_student_token: SecretStr = Field(
         default=SecretStr(""), validation_alias="BIORADAR_MCP_STUDENT_TOKEN", exclude=True, repr=False

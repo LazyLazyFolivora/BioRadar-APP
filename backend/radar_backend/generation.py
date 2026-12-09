@@ -10,6 +10,7 @@ from datetime import date
 from pydantic import ValidationError
 
 from .config import Budget, Settings, Skill
+from .daily_brief import eligible_cards, event_window
 from .errors import PipelineError
 from .evidence_adapter import (
     brief_writing_material,
@@ -443,28 +444,48 @@ class Pipeline:
             )
             recipe.preferred_tools = [t for t in recipe.preferred_tools if t in READ_TOOLS]
             task["recipe"] = recipe.model_dump()
-        try:
-            await report_stage("research", "正在连接 MCP 并检索证据")
-            if focused_weekly:
-                await report_progress("按临床周报范围检索近 7 天的代表性进展")
-            async with self.transport_factory(settings) as transport:
-                mcp = CachedMCP(
-                    transport, self.db, settings, principal, snapshot["policy"]["cache_ttl_seconds"]
-                )
-                evidence = await query(model, mcp, task, skill, budget, focused_weekly=focused_weekly)
-        except PipelineError:
-            raise
-        except Exception as exc:
-            # The SDK's task group can wrap a model/budget error from inside the context.
-            pending = list(getattr(exc, "exceptions", []))
-            while pending:
-                child = pending.pop()
-                if isinstance(child, PipelineError):
-                    raise child from exc
-                pending.extend(getattr(child, "exceptions", []))
-            raise PipelineError(
-                "mcp_unavailable", "MCP 连接失败，请检查地址、认证和工具协议", retryable=True
-            ) from exc
+        daily_brief = (
+            settings.mcp_mode == "http"
+            and payload["source"] == "platform"
+            and payload["kind"] == "brief"
+            and payload.get("preset_key") == "regulatory-daily"
+            and not task["scope"]
+        )
+        if daily_brief:
+            await report_stage("research", "正在按事件日期筛选已同步的监管卡片")
+            start, end = event_window(task["as_of_date"], task["window"])
+            cards = await asyncio.to_thread(
+                eligible_cards, self.db, settings, start, end, limit=max(8, skill.min_cards)
+            )
+            task["window"] = {"start": start.isoformat(), "end": end.isoformat()}
+            task["prompt"] += "\n只报道时间范围内的监管事件。卡片的 event_date 是事件时间，历史信息只作背景。"
+            evidence = Evidence(
+                cards=cards, stop_reason="synced_cards" if cards else "coverage_gap",
+                gaps=[] if cards else ["指定时间范围内没有已同步且可引用的监管事实卡。"],
+            )
+        else:
+            try:
+                await report_stage("research", "正在连接 MCP 并检索证据")
+                if focused_weekly:
+                    await report_progress("按临床周报范围检索近 7 天的代表性进展")
+                async with self.transport_factory(settings) as transport:
+                    mcp = CachedMCP(
+                        transport, self.db, settings, principal, snapshot["policy"]["cache_ttl_seconds"]
+                    )
+                    evidence = await query(model, mcp, task, skill, budget, focused_weekly=focused_weekly)
+            except PipelineError:
+                raise
+            except Exception as exc:
+                # The SDK's task group can wrap a model/budget error from inside the context.
+                pending = list(getattr(exc, "exceptions", []))
+                while pending:
+                    child = pending.pop()
+                    if isinstance(child, PipelineError):
+                        raise child from exc
+                    pending.extend(getattr(child, "exceptions", []))
+                raise PipelineError(
+                    "mcp_unavailable", "MCP 连接失败，请检查地址、认证和工具协议", retryable=True
+                ) from exc
         await report_stage("prepare", f"检索结束，已获得 {len(evidence.cards)} 份证据，正在整理")
         details = {
             "query": evidence.summary(),
@@ -483,6 +504,10 @@ class Pipeline:
                 "preview": {"hits": len(evidence.cards), "cards": evidence.cards, "gaps": evidence.gaps},
                 "upstream_save_status": "not_requested",
             }
+        if daily_brief and len(evidence.cards) < skill.min_cards:
+            raise PipelineError(
+                "evidence_insufficient", "指定时间范围内的已同步监管事实卡不足，未生成快讯", details=details
+            )
         if not evidence.cards:
             raise PipelineError("evidence_insufficient", "未取得可引用卡片，未生成正文", details=details)
         writing_cards = evidence.cards
@@ -524,6 +549,8 @@ class Pipeline:
         revisions = []
         attempt = 0
         attempts = snapshot["policy"].get("draft_attempts", 6)
+        if daily_brief:
+            attempts = min(attempts or 3, 3)
         while not attempts or attempt < attempts:
             attempt += 1
             await report_stage("draft", f"正在写第 {attempt} 版草稿")

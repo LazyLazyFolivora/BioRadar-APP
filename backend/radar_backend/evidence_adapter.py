@@ -10,6 +10,8 @@ import copy
 import hashlib
 import json
 
+from .card_contract import CARD_V13, CARD_VERSIONS, key_facts, source_excerpt
+
 
 def envelope(payload: dict) -> dict:
     nested = payload.get("ontology_envelope")
@@ -39,24 +41,35 @@ def card_fields(raw: dict, payload: dict) -> dict:
     card = copy.deepcopy(raw)
     env = envelope(payload)
     card["is_preview"] = bool(payload.get("is_preview") or env.get("is_preview") or card.get("is_preview"))
-    if card.get("schema_version") == "bioradar.upstream_card.v1":
+    version = card.get("schema_version")
+    if isinstance(version, str) and version in CARD_VERSIONS:
         refs = card.get("citations") or []
-        current = next((r for r in refs if r.get("support_note") == "current_version"), None)
+        fact = card.get("fact")
+        anchor = fact.get("version_id") if isinstance(fact, dict) else None
+        current = next(
+            (r for r in refs if anchor and r.get("version_id") == anchor),
+            None,
+        ) or next((r for r in refs if r.get("support_note") == "current_version"), None)
         current = current or (refs[0] if refs else {})
         verification = card.get("verify") or {}
+        key_point = card.get("key_point")
         card.update(
             record_kind="upstream_card",
             card_revision=str(card.get("revision", "")),
             evidence_version_id=current.get("version_id"),
             source_name=current.get("proposer") or current.get("source_id") or "未提供来源名称",
             source_tier=current.get("source_tier"),
-            summary=card.get("headline_template", ""),
+            summary=key_point if key_point and key_point != "库内暂无" else (
+                card.get("summary_zh") or card.get("headline_template", "")
+            ),
             support_note=card.get("guardrail_notice", ""),
             as_of_date=card.get("as_of", env.get("as_of")),
             event_date=card.get("event_time"),
             verification_status=verification.get("biocheck_status", "pending"),
             is_preview=card["is_preview"],
         )
+        if version == CARD_V13:
+            card.setdefault("title", card.get("headline_template"))
         # Even an apparent success code cannot override an explicit publication veto.
         if (
             verification.get("allow_auto_publish") is not True
@@ -195,6 +208,23 @@ def brief_writing_material(card: dict) -> dict:
         "event_date", "as_of_date", "evidence_version_id", "support_note", "guardrail_notice",
     )
     material = {name: card[name] for name in fields if card.get(name)}
+    if card.get("schema_version") == CARD_V13:
+        material["excerpt"] = (card.get("summary") or "")[:2400]
+        if card.get("summary_zh") and card["summary_zh"] != card.get("summary"):
+            material["source_summary"] = card["summary_zh"][:800]
+        for key in ("entities", "key_point_provenance"):
+            if card.get(key):
+                material[key] = card[key]
+        facts = key_facts(card)
+        if facts:
+            material["key_facts"] = facts
+        excerpt = source_excerpt(card)
+        if excerpt:
+            material["source_excerpt"] = excerpt
+        deal = (card.get("mining") or {}).get("deal_amount")
+        if deal and deal.get("status") != "库内暂无":
+            material["deal_amount"] = deal
+        return material
     raw = card.get("raw_result")
     items = raw.get("items") if isinstance(raw, dict) else None
     if isinstance(items, list) and items:

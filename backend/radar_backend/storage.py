@@ -221,6 +221,9 @@ class UpstreamCardState(Base):
     revision: Mapped[str | None] = mapped_column(Text)
     blocked: Mapped[bool] = mapped_column(default=False)
     payload: Mapped[dict] = mapped_column(JSONB)
+    event_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    column_code: Mapped[str | None] = mapped_column(String(32))
+    __table_args__ = (Index("ix_upstream_cards_by_event", "namespace", "column_code", "event_time"),)
 
 
 class DocumentReceipt(Base):

@@ -81,6 +81,7 @@ class ReaderSource(BaseModel):
     title: str = ""
     published_at: str | None = None
     url: str | None = None
+    version_id: str | None = None
 
 
 class Citation(BaseModel):

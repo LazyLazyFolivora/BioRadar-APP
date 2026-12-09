@@ -334,8 +334,8 @@ async function openGeneratedArticle(id, report = false) {
       const sources = list(citation.reader_sources);
       const numbers = [];
       for (const source of sources.length ? sources : [{ name: citation.label || '参考资料', version_id: citation.version_id }]) {
-        const key = source.url ? source.url + '|' + (source.published_at || '')
-          : [source.name, source.title || ''].join('|');
+        const key = [source.url || source.name, source.version_id || source.published_at || '',
+          source.url ? '' : source.title || ''].join('|');
         if (!byKey.has(key)) {
           const ref = { ...source, number: references.length + 1 };
           references.push(ref); byKey.set(key, ref);

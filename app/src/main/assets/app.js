@@ -843,6 +843,7 @@ async function openProvenance(id) {
         data.source_tier && pill(levels[data.source_tier] || data.source_tier, 'navy')),
       kv('来源', data.source_name), kv('发布日期', data.disclosed_date), kv('补录说明', data.late_arrival_note),
       kv('资料说明', data.support_note),
+      ...list(data.key_facts).map(fact => node('p', 'content-paragraph', fact.text)),
       (data.quoted_excerpt || data.excerpt) && node('blockquote', 'provenance-excerpt', data.quoted_excerpt || data.excerpt));
     if (data.original_url && mobileApi.connected) {
       try {

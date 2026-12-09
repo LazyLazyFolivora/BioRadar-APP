@@ -35,7 +35,9 @@ def package(destination=None):
             for path in sorted((ROOT / directory).rglob("*")):
                 if path.is_file() and path.suffix in extensions and "__pycache__" not in path.parts:
                     archive.write(path, "backend/" + path.relative_to(ROOT).as_posix())
-        for directory, names in (("config", CONFIG_FILES), ("deploy/native", DEPLOY_FILES)):
+        for directory, names in (
+            ("config", (*CONFIG_FILES, "upstream-card-v1.3.json")), ("deploy/native", DEPLOY_FILES)
+        ):
             for name in names:
                 archive.write(ROOT / directory / name, "backend/" + directory + "/" + name)
         for name in (

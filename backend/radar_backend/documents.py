@@ -10,6 +10,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 
+from .card_contract import key_facts
 from .storage import (
     Content,
     ContentCitation,
@@ -195,6 +196,8 @@ def record_change(session, content, kind, reason, details=None):
                 snapshot_json=citation.snapshot_json,
             )
         )
+    if kind is None:
+        return
     change = DocumentChange(
         content_id=content.id,
         revision=content.current_revision,
@@ -250,6 +253,7 @@ def document_v11(session, article, owner):
                 "support_level": support or "unknown",
                 "support_note": support_note,
                 "reader_sources": sources,
+                "key_facts": key_facts(snapshot),
                 "citation_no": citation.citation_no,
             }
         )
