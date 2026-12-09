@@ -457,7 +457,15 @@ class Pipeline:
         if daily_brief:
             start, end = event_window(task["as_of_date"], task["window"])
             task["window"] = {"start": start.isoformat(), "end": end.isoformat()}
-            task["prompt"] += "\n只报道时间范围内的监管事件。卡片的 event_date 是事件时间，历史信息只作背景。"
+            task["prompt"] += (
+                "\n以 task.window 为准，只报道这个时间范围内的监管事件；它覆盖预置文案中的最近一天。"
+                "卡片的 event_date 是事件时间，历史信息只作背景。"
+                "本任务交付一篇聚焦单个事件的快讯，不是监管全景综述。"
+                "按日期查找监管事实，选出一项有来源支持的变化后，按需补充该事件的原文即可进入写作。"
+                "区分递交、受理与批准是准确表述事件阶段，不是要求三种阶段各找一个案例；"
+                "不要为凑齐未命中的阶段反复搜索同义词。已获得可写的受理事件时可以直接报道受理。"
+                "覆盖边界和未查到的类型如实记录即可，不需要穷尽全部事件、翻完所有分页或补齐所有监管状态。"
+            )
         from .research_store import research_store
         store = research_store.get()
         saved_evidence = await asyncio.to_thread(store.read, "evidence") if store else None

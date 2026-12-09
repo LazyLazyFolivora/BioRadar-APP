@@ -128,6 +128,31 @@ class SchedulingTests(unittest.TestCase):
             self.assertEqual(len(state['active']), 1)
         asyncio.run(exercise())
 
+    def test_lowered_limit_cannot_deadlock_behind_a_reserved_stale_slot(self):
+        s = settings(model_concurrency_initial=2, model_concurrency_max=3)
+        for lower_during_adjustment in (False, True):
+            with self.subTest(adjustment=lower_during_adjustment):
+                state = initial_state(s, 100)
+                transition(state, "acquire", "lost", "A", "topic", 100, s)
+                if lower_during_adjustment:
+                    state.update(completed=1, errors=1, duration=10)
+                else:
+                    state["limit"] = 1
+                self.assertTrue(transition(state, "acquire", "live", "B", "brief", 300, s))
+                self.assertEqual(state["limit"], 2)
+                self.assertIn("lost", state["active"])
+                self.assertFalse(transition(state, "acquire", "queued", "C", "brief", 301, s))
+                transition(state, "release", "live", "B", "brief", 302, s)
+                self.assertTrue(transition(state, "acquire", "queued", "C", "brief", 303, s))
+
+    def test_fresh_call_still_obeys_lowered_limit(self):
+        s = settings(model_concurrency_initial=2, model_concurrency_max=3)
+        state = initial_state(s, 100)
+        transition(state, "acquire", "live", "A", "topic", 100, s)
+        state["limit"] = 1
+        self.assertFalse(transition(state, "acquire", "next", "B", "brief", 101, s))
+        self.assertEqual(state["limit"], 1)
+
     def test_all_stale_slots_remain_reserved_during_repeated_admission(self):
         s = settings(model_concurrency_initial=2, model_concurrency_max=2)
         state = initial_state(s, 100)

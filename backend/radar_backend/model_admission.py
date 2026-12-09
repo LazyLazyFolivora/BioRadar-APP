@@ -67,6 +67,12 @@ def transition(state, action, ticket, owner, kind, now, settings, *, failed=Fals
         if n:
             state["previous_latency"] = latency
         state.update(window=now, completed=0, errors=0, duration=0)
+    # Retained uncertain calls cannot release themselves. A lowered limit must
+    # leave room for a live request, or there will be no completions to recover
+    # admission. Retained calls still count toward the configured hard maximum.
+    reserved = sum(now - item["touched"] > settings.model_lease_seconds
+                   for item in state["active"].values())
+    state["limit"] = min(state["maximum"], max(state["limit"], reserved + 1))
     if len(state["active"]) >= state["limit"]:
         return False
     counts, kinds = {}, {"brief": 0, "topic": 0}
