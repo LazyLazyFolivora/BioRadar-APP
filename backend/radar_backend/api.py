@@ -16,6 +16,7 @@ from .auth import Auth
 from .config import ROOT, Configuration, Settings
 from .documents import BEIJING, decorate_summaries, document_v11, receive, summary_v11
 from .jobs import Jobs
+from .insight_reports import insight_reports_router
 from .schemas import (
     ArticlePage,
     CreateTopicRequest,
@@ -60,6 +61,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     from .mobile_v11 import mobile_router
 
     app.include_router(mobile_router(db, config, contents, topics))
+    app.include_router(insight_reports_router(settings))
 
     @app.middleware("http")
     async def admin_security(request, call_next):

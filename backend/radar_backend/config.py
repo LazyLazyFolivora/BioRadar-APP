@@ -67,6 +67,7 @@ class Settings(BaseSettings):
     auth_users: dict[str, dict[str, str]] = Field(default_factory=dict)
     token_expire_seconds: int = Field(default=86400, ge=60, le=604800)
     cors_origins: list[str] = Field(default_factory=list)
+    insight_reports_dir: Path | None = None
     mcp_mode: Literal["fixture", "http"] = "fixture"
     mcp_url: str = ""
     upstream_consumer_id: str = Field(default="", max_length=128)
