@@ -703,3 +703,21 @@ button:enabled:active {
 .expert-commentary small { display: block; overflow-wrap: anywhere; }
 .expert-commentary ul { padding-left: 20px; }
 .commentary-count { font-size: 12px; color: #846024; }
+
+/* Keep reader metadata within narrow Android WebViews, including large text. */
+.app-body, .detail-content, .report-left { min-width: 0; }
+.content-article, .reader-article, .report-left, .document-notification { overflow-wrap: anywhere; }
+.content-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.content-tags .pill, .entity-tag { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.content-preview { font-size: 14px; line-height: 1.75; }
+.entity-tags:empty, .content-form-status:empty, #pulseSubTabs[hidden] { display: none; }
+.job-window { font-size: 13px; color: var(--text-2); line-height: 1.65; }
+.overlay-page > .page-top-white {
+  display: grid;
+  grid-template-columns: minmax(64px, 1fr) minmax(0, auto) minmax(64px, 1fr);
+  gap: 6px;
+  flex-shrink: 0;
+}
+.overlay-page > .page-top-white > :first-child { justify-self: start; }
+.overlay-page > .page-top-white > :nth-child(2) { text-align: center; overflow-wrap: anywhere; }
+.overlay-page > .page-top-white > :nth-child(3) { justify-self: end; }

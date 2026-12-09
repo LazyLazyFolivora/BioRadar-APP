@@ -292,7 +292,7 @@ function reportCard(report) {
   const detail = node('div', 'report-left', node('div', 'report-title', report.title),
     node('div', 'report-desc', report.lead || report.summary),
     node('div', 'report-foot', list(report.badges).map(label => pill(label, 'teal')), !mobileApi.contentBackend && checkBadge(report.biocheck_status),
-      node('span', '', report.published_at)));
+      node('span', '', readerTime(report.published_at))));
   const thumb = report.cover_media_sha256 && node('div', 'report-thumb');
   if (thumb) loadMedia(thumb, report.cover_media_sha256, '研报配图');
   const card = node('article', 'card report-card', detail, thumb);
@@ -985,6 +985,7 @@ function refreshConnection() {
   generatedFeed.mine = false;
   generatedFeed.cursors = [null];
   generatedFeed.page = 1;
+  $('pulseSubTabs').hidden = false;
   closeProvenance();
   closeObjectPage();
   closeSearch();
@@ -1004,9 +1005,10 @@ window.bioBack = function () {
     ['mcpBuilderOverlay', closeMcpBuilder], ['objectOverlay', closeObjectPage],
     ['searchOverlay', closeSearch], ['scopeBackdrop', closeScopePanel]
   ];
-  for (const [id, close] of layers) {
-    if ($(id).classList.contains('open')) { close(); return true; }
-  }
+  // Close the visible top layer first, keeping the article underneath intact.
+  const top = layers.filter(([id]) => $(id).classList.contains('open'))
+    .sort(([a], [b]) => Number(getComputedStyle($(b)).zIndex) - Number(getComputedStyle($(a)).zIndex))[0];
+  if (top) { top[1](); return true; }
   if (state.tab === 'pulse') return false;
   switchTab('pulse');
   return true;

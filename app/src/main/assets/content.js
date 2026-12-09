@@ -17,11 +17,41 @@ function socialSource(url) {
   } catch (_) { return null; }
 }
 
+function readerDate(value) {
+  if (!value) return null;
+  const text = String(value).trim();
+  // Contract timestamps without an offset are already in Beijing time.
+  const local = /^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?$/.test(text);
+  const normalized = local ? text.replace(' ', 'T') + (text.length === 10 ? 'T00:00:00' : '') + '+08:00' : text;
+  const date = new Date(normalized);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function readerTime(value, dateOnly = false) {
+  const date = value instanceof Date ? value : readerDate(value);
+  if (!date || Number.isNaN(date.getTime())) return '';
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).formatToParts(date).map(part => [part.type, part.value]));
+  const day = `${parts.year}-${parts.month}-${parts.day}`;
+  return dateOnly || /^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? day : `${day} ${parts.hour}:${parts.minute}`;
+}
+
+function eventWindowLabel(window) {
+  const start = readerDate(window?.start), end = readerDate(window?.end);
+  if (!start || !end || start >= end) return '时间范围待确认';
+  const midnight = date => (date.getTime() + 8 * 3600000) % 86400000 === 0;
+  if (midnight(start) && midnight(end)) {
+    const first = readerTime(start, true), last = readerTime(new Date(end.getTime() - 1), true);
+    return first === last ? `${first}（北京时间）` : `${first} 至 ${last}（北京时间，含首尾日期）`;
+  }
+  return `${readerTime(start)} 至 ${readerTime(end)}（北京时间，不含结束时刻）`;
+}
+
 function commentaryTime(value) {
-  if (!value) return '';
-  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(value)) return value + '（北京时间）';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) + '（北京时间）';
+  const time = readerTime(value);
+  return time ? time + '（北京时间）' : '';
 }
 
 async function openTagPage(tagId, page = 1, column = '') {
@@ -57,7 +87,7 @@ function documentNotices(article) {
   return list(article.corrections).slice().reverse().map(change => node('aside',
     'document-change ' + (change.type === 'withdrawal' ? 'withdrawal-notice' : ''),
     node('strong', '', (change.type === 'withdrawal' ? (article.withdrawn ? '本文已撤回' : '历史撤回记录') : ({ terminal_closure: '事项已结案', correction: '内容已更正' })[change.type]) || '内容更新'),
-    change.at && node('small', '', change.at),
+    change.at && node('small', '', readerTime(change.at)),
     node('p', '', change.summary || change.reason),
     ...(change.before || change.after ? [node('details', '', node('summary', '', '查看变更'),
       change.before && node('p', '', '此前：' + change.before), change.after && node('p', '', '现在：' + change.after))] : [])));
@@ -210,7 +240,7 @@ async function openNotifications(page = 1) {
       (['correction', 'withdrawal', 'terminal_closure'].includes(item.type) ? ' important-notice' : ''),
       node('strong', '', (item.read ? '' : '● ') + item.title), node('p', '', item.summary),
       ...list(item.field_diffs).map(d => node('p', '', d.label + '：' + String(d.before ?? '—') + ' → ' + String(d.after ?? '—'))),
-      node('p', 'inline-status', item.created_at),
+      node('p', 'inline-status', readerTime(item.created_at)),
       button('查看内容', async () => {
         try {
           await mobileApi.request('/notifications/read', { body: { notice_ids: [item.notice_id] } });
@@ -243,6 +273,7 @@ async function openDataInfo() {
 setInterval(() => { if (!document.hidden && mobileApi.contentBackend && state.tab === 'pulse' && !$('contentOverlay').classList.contains('open')) renderGeneratedFeed(); }, 300000);
 
 async function renderGeneratedFeed() {
+  $('pulseSubTabs').hidden = generatedFeed.mine;
   $('digestScopeTag').textContent = generatedFeed.mine ? '仅本人可见' : '平台快讯';
   const serial = nextSerial('generated-feed');
   const target = $('pulseSignalList');
@@ -292,18 +323,19 @@ async function renderGeneratedFeed() {
 function generatedArticleCard(item) {
   return node('article', 'card content-article',
     button(item.title, () => openGeneratedArticle(item.doc_id || item.id, item.doc_type === 'report' || item.kind === 'topic_report'), 'text-button content-title'),
-    node('p', '', item.lead || item.summary),
-    node('div', 'form-row', item.withdrawn ? pill('已撤回', 'clue') : item.has_correction && pill('已更正', 'clue'), item.is_demo && pill('合成测试', 'clue'),
+    node('p', 'content-preview', item.lead || item.summary),
+    node('div', 'content-tags', item.withdrawn ? pill('已撤回', 'clue') : item.has_correction && pill('已更正', 'clue'), item.is_demo && pill('合成测试', 'clue'),
       readerColumns[item.column_code] && pill(readerColumns[item.column_code]), item.card_kind === 'lead' && pill('线索 · 未经官方证实', 'clue'),
       ...list(item.tags).map(t => pill(t))), entityTagChips(item.entity_tags),
     item.commentary_count > 0 && node('p', 'commentary-count', '专家评议 ' + item.commentary_count + ' 条' + (item.has_new_commentary ? ' · 新增 ' + (item.new_commentary_count || '') + ' 条评议' : '')),
-    node('div', 'inline-status', item.published_at || ''));
+    node('div', 'inline-status', readerTime(item.published_at)));
 }
 
 function openContentPanel(title) {
   nextSerial('content');
   $('contentTitle').textContent = title;
   $('contentBody').replaceChildren();
+  $('contentBody').scrollTop = 0;
   openLayer('contentOverlay');
   return state.serials.get('content');
 }
@@ -358,7 +390,7 @@ async function openGeneratedArticle(id, report = false) {
         node('summary', '', '[' + source.number + '] ' + (source.name || '参考资料')),
         source.title && node('p', '', source.title),
         !source.title && !source.url && node('p', '', '本文依据所引用的研究资料整理。'),
-        source.published_at && node('p', 'article-source-date', '资料发布日期：' + source.published_at));
+        source.published_at && node('p', 'article-source-date', '资料发布日期：' + readerTime(source.published_at)));
       try {
         const url = new URL(source.url);
         if (['https:', 'http:'].includes(url.protocol) && !url.username && !url.password) {
@@ -375,7 +407,7 @@ async function openGeneratedArticle(id, report = false) {
       node('div', 'article-kicker', report ? '专题研究' : '药研快讯'),
       node('h2', '', article.title),
       ...(article.is_demo || response.mock ? [notice('合成测试内容，用于验收流程，不代表真实行业事件。', 'coverage')] : []),
-      node('div', 'article-meta', article.published_at ? '发布于 ' + article.published_at : ''),
+      node('div', 'article-meta', article.published_at ? '发布于 ' + readerTime(article.published_at) + '（北京时间）' : ''),
       node('p', 'content-summary', readerProse(article.lead || article.summary)),
       entityTagChips(article.entity_tags),
       list(article.unlinked_mentions).length > 0 && node('p', 'article-limitation', '文中另提及：' + article.unlinked_mentions.join('、')),
@@ -435,13 +467,15 @@ function openBriefComposer() {
   }};
   start.onchange = end.onchange = () => { period.value = 'custom'; };
   period.value = '7'; period.onchange();
-  const status = node('div', 'notice');
+  const status = node('div', 'notice content-form-status');
   status.setAttribute('role', 'status');
   const submit = button('生成快讯', async () => {
+    status.classList.remove('content-failure');
     const prompt = input.value.trim();
     if (prompt.length < 2) { status.textContent = '请填写需要研究的问题。'; return; }
     if (!start.value || !end.value || start.value > end.value) { status.textContent = '请选择有效日期，开始日期不能晚于结束日期。'; return; }
     submit.disabled = true;
+    status.textContent = '正在提交任务…';
     try {
       const response = await mobileApi.request('/articles/generate', { body: { prompt, date_range: { start: start.value, end: end.value } } });
       const job = await waitForContentJob(response.data.job_id, () => current('content', serial),
@@ -481,8 +515,8 @@ async function openContentJobs() {
     const rows = list(response.data).map(job => node('article', 'card content-article',
       node('strong', '', ({ compile: '专题编译', brief: '快讯生成', topic_report: '专题运行' })[job.kind] || job.kind),
       node('p', '', ({ queued: '排队中', running: '处理中', succeeded: '已完成', failed: '未生成' })[job.status]),
-      job.window && node('p', '', '事件范围：' + job.window.start + ' 至 ' + job.window.end + '（不含结束时刻）'),
-      node('div', 'inline-status', job.error_message || new Date(job.created_at).toLocaleString()),
+      job.window && node('p', 'job-window', '事件范围：' + eventWindowLabel(job.window)),
+      node('div', 'inline-status', job.error_message || commentaryTime(job.created_at)),
       job.result_id && button('查看内容', () => openGeneratedArticle(job.result_id, job.kind === 'topic_report')),
       job.kind === 'compile' && job.status === 'succeeded' && button('继续保存专题', () => resumeCompiledTopic(job.job_id))));
     target.replaceChildren(button('刷新', openContentJobs), ...rows, ...(!rows.length ? [notice('暂无任务。')] : []));
