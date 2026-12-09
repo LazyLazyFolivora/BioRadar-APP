@@ -6,6 +6,8 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_FILES = ("policy.toml", "skills.json", "presets.json")
 DEPLOY_FILES = (
+    "CAPACITY.md",
+    "capacity.env.example",
     "auto-deploy.py",
     "auto-deploy.toml.example",
     "AUTO_DEPLOY.md",

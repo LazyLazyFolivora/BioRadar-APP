@@ -1,0 +1,336 @@
+import asyncio
+import importlib.util
+import json
+import os
+import tempfile
+import threading
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
+from uuid import uuid4
+
+import sqlalchemy as sa
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from fastapi import HTTPException
+
+from radar_backend.config import ROOT, Configuration, Settings
+from radar_backend.errors import PipelineError
+from radar_backend.jobs import Jobs
+from radar_backend.model_admission import ModelAdmission, initial_state, transition
+from radar_backend.research_store import TaskStore
+from radar_backend.response_cache import ResponseCache
+from radar_backend.services import ContentService
+from radar_backend.storage import Base, CacheEpoch, Content, ContentRevision, Database, now
+
+
+def settings(**kwargs):
+    return Settings(_env_file=None, auth_secret="capacity-test-" + "x"*40,
+                    llm_tokenize_url="", **kwargs)
+
+
+class SchedulingTests(unittest.TestCase):
+    def test_sustained_backlog_expands_to_32_and_stops_there(self):
+        s = settings()
+        state = initial_state(s, 100)
+        ticket = 0
+        for window in range(10):
+            stamp = 101 + window * 31
+            for item in state["active"].values():
+                item["touched"] = stamp
+            while len(state["active"]) < state["limit"]:
+                ticket += 1
+                transition(state, "acquire", str(ticket), "A", "brief", stamp, s)
+            state.update(completed=10, errors=0, duration=100)
+            ticket += 1
+            transition(state, "acquire", str(ticket), "A", "brief", stamp + 30, s)
+            self.assertLessEqual(state["limit"], 32)
+            self.assertLessEqual(len(state["active"]), 32)
+        self.assertEqual(state["limit"], 32)
+
+    def test_cancellation_after_acquire_commit_reclaims_unused_permit(self):
+        s = settings()
+        state = initial_state(s, 100)
+        committed, allow_return = threading.Event(), threading.Event()
+        gate = ModelAdmission.__new__(ModelAdmission)
+        gate.settings = s
+        def step(action, ticket, owner, kind, **kwargs):
+            result = transition(state, action, ticket, owner, kind, 101, s, **kwargs)
+            if action == "acquire":
+                committed.set()
+                allow_return.wait(3)
+            return result
+        gate.step = step
+        async def exercise():
+            async def request():
+                async with gate.permit():
+                    self.fail("Cancelled acquisition must not reach HTTP")
+            task = asyncio.create_task(request())
+            self.assertTrue(await asyncio.to_thread(committed.wait, 3))
+            task.cancel()
+            allow_return.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        asyncio.run(exercise())
+        self.assertEqual(state["active"], {})
+        self.assertEqual(state["waiting"], {})
+
+    def test_capacity_command_uses_effective_admin_connection(self):
+        from radar_backend.capacity import effective_settings
+        with patch("radar_backend.capacity.Database") as database, patch("radar_backend.capacity.Configuration") as configuration:
+            expected = settings(llm_base_url="http://admin-model/v1")
+            configuration.return_value.effective.return_value.settings = expected
+            self.assertIs(effective_settings(settings(llm_base_url="http://env-model/v1")), expected)
+            configuration.return_value.effective.assert_called_once_with(database.from_settings.return_value)
+            database.from_settings.return_value.close.assert_called_once()
+
+    def test_new_user_gets_next_opportunity_and_classes_borrow(self):
+        s = settings(model_concurrency_initial=2, model_concurrency_max=2)
+        state = initial_state(s, 100)
+        self.assertTrue(transition(state, "acquire", "a1", "A", "topic", 101, s))
+        self.assertTrue(transition(state, "acquire", "a2", "A", "topic", 101, s))
+        self.assertFalse(transition(state, "acquire", "a3", "A", "topic", 102, s))
+        self.assertFalse(transition(state, "acquire", "b1", "B", "brief", 102, s))
+        transition(state, "release", "a1", "A", "topic", 103, s)
+        self.assertFalse(transition(state, "acquire", "a3", "A", "topic", 104, s))
+        self.assertTrue(transition(state, "acquire", "b1", "B", "brief", 104, s))
+        self.assertEqual(len(state["active"]), 2)
+
+    def test_stale_remote_call_blocks_new_admission_without_expiring_it(self):
+        s = settings()
+        state = initial_state(s, 100)
+        transition(state, "acquire", "a", "A", "topic", 100, s)
+        with self.assertRaisesRegex(PipelineError, "失联"):
+            transition(state, "acquire", "b", "B", "brief", 300, s)
+        self.assertIn("a", state["active"])
+
+    def test_adaptive_capacity_never_exceeds_max_and_backs_off_on_errors(self):
+        s = settings(model_concurrency_initial=20, model_concurrency_max=32)
+        state = initial_state(s, 100)
+        for i in range(20):
+            transition(state, "acquire", str(i), "A", "topic", 101, s)
+        state.update(completed=10, duration=100, errors=0)
+        transition(state, "acquire", "extra", "B", "brief", 131, s)
+        self.assertEqual(state["limit"], 22)
+        for item in state["active"].values():
+            item["touched"] = 161
+        state.update(completed=10, duration=200, errors=3)
+        transition(state, "acquire", "next", "C", "brief", 162, s)
+        self.assertEqual(state["limit"], 20)
+
+    def test_materials_and_checkpoints_survive_new_store_instances(self):
+        with tempfile.TemporaryDirectory() as root:
+            store = TaskStore(root, "job", {"owner": "A"})
+            items = store.materials()
+            items["evidence"] = ("source", "x"*100000+"tail")
+            self.assertEqual(items["evidence"][1][-4:], "tail")
+            self.assertEqual(items.catalog()[0]["total_chars"], 100004)
+            self.assertEqual(items.index["evidence"], ("source", 100004))
+            store.write("evidence", {"facts": ["complete"]})
+            self.assertEqual(TaskStore(root, "job", {"owner": "A"}).read("evidence"), {"facts": ["complete"]})
+            self.assertIsNone(TaskStore(root, "job", {"owner": "B"}).read("evidence"))
+
+
+@unittest.skipUnless(os.environ.get("RADAR_TEST_REDIS_URL"), "requires isolated Redis test URL")
+class RedisTests(unittest.TestCase):
+    def setUp(self):
+        self.settings = settings(redis_coordination_url=os.environ["RADAR_TEST_REDIS_URL"],
+                                 redis_namespace="test"+uuid4().hex,
+                                 model_concurrency_initial=3, model_concurrency_max=3)
+        self.gate = ModelAdmission(self.settings)
+        self.gate.initialize()
+
+    def tearDown(self):
+        self.gate.client.delete(self.gate.key)
+        self.gate.client.close()
+
+    def test_concurrent_workers_share_exact_capacity(self):
+        def acquire(i):
+            return self.gate.step("acquire", str(i), str(i), "brief")
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(acquire, range(8)))
+        self.assertEqual(sum(results), 3)
+        state = json.loads(self.gate.client.get(self.gate.key))
+        self.assertEqual(len(state["active"]), 3)
+
+    def test_64_calls_across_clients_fill_32_slots_then_drain(self):
+        self.settings = self.settings.model_copy(update={"model_concurrency_initial": 32, "model_concurrency_max": 32})
+        self.gate.settings = self.settings
+        self.gate.initialize(reset=True)
+        async def exercise():
+            full, release = asyncio.Event(), asyncio.Event()
+            active, peak, completed = 0, 0, 0
+            async def request():
+                nonlocal active, peak, completed
+                gate = ModelAdmission(self.settings)
+                try:
+                    async with gate.permit():
+                        active += 1
+                        peak = max(peak, active)
+                        if active == 32:
+                            full.set()
+                        await release.wait()
+                        await asyncio.sleep(0.01)
+                        active -= 1
+                    completed += 1
+                finally:
+                    gate.client.close()
+            tasks = [asyncio.create_task(request()) for _ in range(64)]
+            try:
+                await asyncio.wait_for(full.wait(), 30)
+                self.assertEqual(peak, 32)
+                release.set()
+                await asyncio.wait_for(asyncio.gather(*tasks), 30)
+                self.assertEqual(completed, 64)
+                self.assertEqual(peak, 32)
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+        asyncio.run(exercise())
+        state = json.loads(self.gate.client.get(self.gate.key))
+        self.assertEqual(state["active"], {})
+        self.assertEqual(state["waiting"], {})
+
+    def test_diagnostic_is_read_only_and_reports_missing_state(self):
+        from radar_backend.capacity import inspect_capacity
+        before = self.gate.client.get(self.gate.key)
+        result = inspect_capacity(self.settings)
+        self.assertTrue(result["ready"])
+        self.assertEqual(self.gate.client.get(self.gate.key), before)
+        self.gate.client.delete(self.gate.key)
+        result = inspect_capacity(self.settings)
+        self.assertFalse(result["ready"])
+        self.assertEqual(result["coordination"]["status"], "uninitialized")
+        self.assertIsNone(self.gate.client.get(self.gate.key))
+
+    def test_lost_coordination_never_reinitializes_during_acquire(self):
+        self.gate.client.delete(self.gate.key)
+        with self.assertRaisesRegex(PipelineError, "状态丢失"):
+            self.gate.step("acquire", "id", "user", "topic")
+        self.assertIsNone(self.gate.client.get(self.gate.key))
+
+    def test_cache_reuses_responses_and_limits_payload_size(self):
+        cache = ResponseCache(os.environ["RADAR_TEST_REDIS_URL"], self.settings.redis_namespace, 1024, 2)
+        calls = []
+        def load():
+            calls.append(1)
+            return {"body": "article"}
+        self.assertEqual(cache.remember(["article", 1], 10, load), {"body": "article"})
+        self.assertEqual(cache.remember(["article", 1], 10, load), {"body": "article"})
+        self.assertEqual(len(calls), 1)
+        cache.remember(["article", 2], 10, load)
+        self.assertEqual(len(calls), 2)
+        cache.put(cache.key(["large"]), {"body": "x"*2000}, 10)
+        self.assertIsNone(cache.get(cache.key(["large"])))
+        for key in cache.client.scan_iter(match=cache.prefix+"*"):
+            cache.client.delete(key)
+        cache.client.close()
+
+    def test_simultaneous_cache_misses_share_one_loader(self):
+        cache = ResponseCache(os.environ["RADAR_TEST_REDIS_URL"], self.settings.redis_namespace, 1024, 2)
+        calls = []
+        def load():
+            calls.append(1)
+            time.sleep(0.15)
+            return {"body": "one load"}
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            values = list(pool.map(lambda _: cache.remember(["shared"], 10, load), range(8)))
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(all(value == {"body": "one load"} for value in values))
+        for key in cache.client.scan_iter(match=cache.prefix+"*"):
+            cache.client.delete(key)
+        cache.client.close()
+
+
+@unittest.skipUnless(os.environ.get("RADAR_TEST_DATABASE_URL"), "requires isolated PostgreSQL test URL")
+class PostgresCapacityTests(unittest.TestCase):
+    def setUp(self):
+        self.admin = sa.create_engine(os.environ["RADAR_TEST_DATABASE_URL"])
+        self.schema = "capacity_"+uuid4().hex
+        with self.admin.begin() as connection:
+            connection.execute(sa.schema.CreateSchema(self.schema))
+        url = sa.engine.make_url(os.environ["RADAR_TEST_DATABASE_URL"])
+        url = url.update_query_dict({"options": "-csearch_path="+self.schema})
+        self.settings = settings(database_url=url.render_as_string(hide_password=False),
+                                 redis_cache_url=os.environ.get("RADAR_TEST_REDIS_URL", ""),
+                                 redis_namespace="test"+uuid4().hex)
+        self.db = Database.from_settings(self.settings)
+        tables = [t for t in Base.metadata.sorted_tables if t.name not in {"scheduler_users", "cache_epoch", "notification_outbox"}]
+        Base.metadata.create_all(self.db.engine, tables=tables)
+        spec = importlib.util.spec_from_file_location("capacity_migration", ROOT/"migrations/versions/e83f190ac252_fair_scheduler.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with self.db.engine.begin() as connection:
+            module.op = Operations(MigrationContext.configure(connection))
+            module.upgrade()
+        self.config = Configuration(self.settings)
+        self.config.policy.max_pending_per_user = 100
+        self.jobs = Jobs(self.db, self.config)
+
+    def tearDown(self):
+        self.db.close()
+        with self.admin.begin() as connection:
+            connection.execute(sa.schema.DropSchema(self.schema, cascade=True))
+        self.admin.dispose()
+
+    def test_later_user_gets_next_turn_before_first_users_backlog(self):
+        for i in range(100):
+            self.jobs.submit(kind="brief", owner="A", prompt="研究", scope={}, key=str(i))
+        first = self.jobs.claim()
+        self.assertEqual(first.owner_user_id, "A")
+        self.jobs.submit(kind="brief", owner="B", prompt="研究", scope={}, key="B")
+        self.assertEqual(self.jobs.claim().owner_user_id, "B")
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            claimed = list(pool.map(lambda _: self.jobs.claim(), range(4)))
+        self.assertEqual(len({j.id for j in claimed}), 4)
+
+    def test_notification_outbox_batches_and_deduplicates(self):
+        from radar_backend.documents import dispatch_notifications, notify_publication
+        from radar_backend.storage import Notification, NotificationOutbox, Topic, TopicSubscription
+        self.assertFalse(dispatch_notifications(self.db))
+        with self.db.session.begin() as session:
+            topic = Topic(source="platform", title="Research", prompt="Research")
+            session.add(topic)
+            session.flush()
+            content = Content(kind="topic_report", source="platform", topic_id=topic.id,
+                              requested_at=now(), published_at=now(), status="published", dedupe_key="outbox")
+            session.add(content)
+            session.flush()
+            for owner in ("A", "B", "C"):
+                session.add(TopicSubscription(user_id=owner, topic_id=topic.id))
+            notify_publication(session, content)
+            notify_publication(session, content)
+        self.assertTrue(dispatch_notifications(self.db, 2))
+        with self.db.session() as session:
+            self.assertEqual(session.scalar(sa.select(sa.func.count()).select_from(Notification)), 2)
+            self.assertFalse(session.scalar(sa.select(NotificationOutbox.done)))
+        self.assertTrue(dispatch_notifications(self.db, 2))
+        self.assertFalse(dispatch_notifications(self.db, 2))
+        with self.db.session() as session:
+            self.assertEqual(session.scalar(sa.select(sa.func.count()).select_from(Notification)), 3)
+
+    def test_revision_trigger_and_authorization_guard_cached_content(self):
+        with self.db.session.begin() as session:
+            content = Content(kind="brief", source="user", owner_user_id="A", requested_at=now(),
+                              published_at=now(), status="published", dedupe_key="test")
+            session.add(content)
+            session.flush()
+            identity = content.id
+            session.add(ContentRevision(content_id=identity, revision=1, title="Old", summary="Summary",
+                                        body="Original article", sections_json=[], subject_tags=[], coverage_json={}))
+        service = ContentService(self.db, self.config)
+        self.assertEqual(service.detail(identity, "A").title, "Old")
+        with self.assertRaises(HTTPException):
+            service.detail(identity, "B")
+        with self.db.session.begin() as session:
+            before = session.scalar(sa.select(CacheEpoch.version))
+            session.execute(sa.update(ContentRevision).values(title="New"))
+            self.assertGreater(session.scalar(sa.select(CacheEpoch.version)), before)
+        self.assertEqual(service.detail(identity, "A").title, "New")
+        with self.db.session.begin() as session:
+            session.execute(sa.update(Content).values(status="withdrawn"))
+        with self.assertRaises(HTTPException):
+            service.detail(identity, "A")
+        self.assertEqual(service.detail(identity, "A", include_withdrawn=True).title, "New")

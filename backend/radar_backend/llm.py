@@ -8,6 +8,7 @@ from jsonschema import ValidationError, validate
 from .config import Settings
 from .errors import PipelineError
 from .job_progress import observe_call
+from .model_admission import model_permit
 
 
 class Model:
@@ -92,7 +93,7 @@ class Model:
                 timeout=httpx.Timeout(self.settings.llm_timeout_seconds or None, connect=30), trust_env=False
             ) as client:
                 while True:
-                    async with observe_call("model", "completion"):
+                    async with model_permit(self.settings), observe_call("model", "completion"):
                         response = await client.post(
                             self.settings.llm_base_url.rstrip("/") + "/chat/completions",
                             json=payload,

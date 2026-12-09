@@ -60,6 +60,29 @@ output_tokens = 16384
 timeout_seconds = 900
 json_mode = "json_schema"
 
+[redis]
+# 使用已安装的 Redis；安装脚本不安装 Redis，也不自动初始化/重置协调状态。
+# 两个地址为空时保持原有单消费者模式。启用时必须是两个独立实例。
+# 示例：redis://用户名:URL编码的口令@127.0.0.1:6379/0
+cache_url = ""
+coordination_url = ""
+# 协调实例建议端口 6380，必须 noeviction；生产需健康的 AOF。
+namespace = "bioradar"
+cache_ttl_seconds = 60
+cache_max_bytes = 1048576
+cache_origin_concurrency = 8
+
+[capacity]
+# 配置协调 Redis 并初始化后，才会启用多消费者；MCP 等待不占模型名额。
+worker_concurrency = 40
+running_jobs_limit = 64
+running_jobs_per_user = 32
+model_concurrency_initial = 20
+model_concurrency_max = 32
+model_brief_share = 0.3
+model_adjust_seconds = 30
+model_lease_seconds = 120
+
 [resources]
 api_limit_concurrency = 32
 # 未指定服务专用配置时使用这些通用值。CLI 运维命令也使用通用值。
@@ -73,7 +96,7 @@ api_db_pool_timeout_seconds = 5
 worker_db_pool_size = 2
 worker_db_max_overflow = 1
 worker_db_pool_timeout_seconds = 5
-# 单 API + 单串行 worker。以下为空表示不设置 systemd 硬限制；内存示例 "768M"。
+# 单 API + 单 worker 进程（进程内并发由 capacity 配置）。以下为空表示不设置硬限制。
 api_memory_max = ""
 worker_memory_max = ""
 # 0 表示不限制，100 表示一个逻辑 CPU 的额度。数据库资源独立配置。

@@ -297,6 +297,26 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
                 view.result = compile_view(job)
             return Envelope(data=view)
 
+    @app.get(PREFIX + "/jobs/{job_id}/status", response_model=Envelope[dict])
+    def get_job_status(job_id: UUID, owner: User):
+        from sqlalchemy.orm import defer
+
+        from .response_cache import cache_for
+        with db.session() as session:
+            job = session.scalar(select(GenerationJob).options(defer(GenerationJob.result_json),
+                                 defer(GenerationJob.input_json)).where(
+                                     GenerationJob.id == str(job_id), GenerationJob.owner_user_id == owner))
+            if not job:
+                raise HTTPException(404, "任务不存在或无权访问")
+            cache = cache_for(config.settings)
+            progress = cache.get(cache.key(["progress", job.id, job.lease_token])) if cache and job.status == "running" else None
+            if progress is None:
+                progress = session.scalar(select(GenerationJob.result_json["progress"]).where(
+                    GenerationJob.id == job.id)) or {}
+            return Envelope(data={"job_id": job.id, "status": job.status, "progress": progress,
+                                  "result_id": job.result_content_id, "error_code": job.error_code,
+                                  "error_message": job.error_message})
+
     @app.post(PREFIX + "/topics/mcp-compile", status_code=202, response_model=Envelope[JobView])
     def compile_topic(payload: GenerateRequest, owner: User, key: Key):
         job = jobs.submit(kind="compile", owner=owner, key=key, **payload.model_dump())

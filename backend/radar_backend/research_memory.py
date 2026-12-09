@@ -44,8 +44,10 @@ MEMORY_INSTRUCTION = (
 
 class ResearchMemory:
     def __init__(self, model, page_chars=0):
+        from .research_store import research_store
         self.model = model
-        self.items: dict[str, tuple[str, str]] = {}
+        store = research_store.get()
+        self.items = store.materials() if store else {}
         self.page_chars = max(64, min(page_chars or model.input_limit // 2, model.input_limit // 2))
         self.compactions = 0
         self.reads = 0
@@ -74,7 +76,7 @@ class ResearchMemory:
             raise PipelineError("research_read_invalid", "资料读取参数无效")
         if key == "catalog":
             text = json.dumps(
-                [
+                self.items.catalog() if hasattr(self.items, "catalog") else [
                     {"result_id": identity, "label": label, "total_chars": len(body)}
                     for identity, (label, body) in self.items.items()
                 ],

@@ -54,13 +54,9 @@ async def worker(jobs, pipeline, topics, *, once: bool, schedule: bool):
             await asyncio.sleep(HEARTBEAT_INTERVAL_SECONDS)
 
     async def consume():
-        next_schedule = 0
         delay = 1
         while True:
             try:
-                if schedule and time.monotonic() >= next_schedule:
-                    await asyncio.to_thread(topics.schedule)
-                    next_schedule = time.monotonic() + 30
                 ran = await run_one(jobs, pipeline)
                 if once:
                     return
@@ -74,6 +70,24 @@ async def worker(jobs, pipeline, topics, *, once: bool, schedule: bool):
                 logger.warning("Worker database unavailable (%s); retrying in %ss", type(exc).__name__, delay)
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, 30)
+
+    async def schedule_loop():
+        while True:
+            try:
+                await asyncio.to_thread(topics.schedule)
+            except TRANSIENT_DATABASE_ERRORS as exc:
+                logger.warning("Scheduler database unavailable (%s)", type(exc).__name__)
+            await asyncio.sleep(30)
+
+    async def notifications_loop():
+        from .documents import dispatch_notifications
+        while True:
+            try:
+                ran = await asyncio.to_thread(dispatch_notifications, jobs.db)
+            except TRANSIENT_DATABASE_ERRORS as exc:
+                logger.warning("Notification database unavailable (%s)", type(exc).__name__)
+                ran = False
+            await asyncio.sleep(0.1 if ran else 2)
 
     async def sync_feed():
         settings = jobs.config.settings
@@ -101,8 +115,15 @@ async def worker(jobs, pipeline, topics, *, once: bool, schedule: bool):
             await asyncio.sleep(delay)
 
     pulse = asyncio.create_task(heartbeat())
-    work = asyncio.create_task(consume())
-    tasks = [pulse, work]
+    settings = jobs.config.settings
+    concurrency = settings.worker_concurrency if settings.redis_coordination_url and not once else 1
+    if once and schedule:
+        await asyncio.to_thread(topics.schedule)
+    tasks = [pulse, *[asyncio.create_task(consume()) for _ in range(concurrency)]]
+    if not once:
+        tasks.append(asyncio.create_task(notifications_loop()))
+    if schedule and not once:
+        tasks.append(asyncio.create_task(schedule_loop()))
     if not once and jobs.config.settings.upstream_consumer_id:
         tasks.append(asyncio.create_task(sync_feed()))
     try:

@@ -1,5 +1,5 @@
 [Unit]
-Description=BioRadar generation worker (one job at a time)
+Description=BioRadar generation worker (configured fair concurrency)
 Wants=network-online.target
 After=network-online.target
 
@@ -11,6 +11,7 @@ WorkingDirectory=/opt/bioradar/backend
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHONDONTWRITEBYTECODE=1
 # systemd supervises the worker directly; do not add a second supervisor.
+ExecStartPre=-/opt/bioradar/backend/.venv/bin/python -m radar_backend.capacity check
 ExecStart=/opt/bioradar/backend/.venv/bin/python -m radar_backend.cli worker --schedule
 Restart=on-failure
 RestartSec=5

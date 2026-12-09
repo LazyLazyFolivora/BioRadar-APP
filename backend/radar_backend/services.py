@@ -6,6 +6,7 @@ from uuid import UUID
 import jwt
 from fastapi import HTTPException
 from sqlalchemy import and_, case, func, or_, select, text
+from sqlalchemy.orm import load_only
 
 from .config import Configuration
 from .jobs import Jobs
@@ -105,6 +106,27 @@ class ContentService:
     def detail(
         self, content_id: str, owner: str, kind: str | None = None, *, include_withdrawn=False
     ) -> ArticleDetail:
+        from .response_cache import cache_for
+        from .storage import CacheEpoch
+        cache = cache_for(self.config.settings)
+        if not cache:
+            return self._detail(content_id, owner, kind, include_withdrawn=include_withdrawn)
+        with self.db.session() as session:
+            content = session.scalar(select(Content).where(Content.id == content_id, visible(Content, owner)))
+            if (not content or content.status not in (["published", "withdrawn"] if include_withdrawn else ["published"])
+                or content.published_at is None or (kind and content.kind != kind)
+                or (self.config.settings.environment == "production" and content.is_demo)):
+                raise HTTPException(404, "内容不存在或无权访问")
+            epoch = session.scalar(select(CacheEpoch.version).where(CacheEpoch.id == 1))
+            parts = ["detail-v1", self.config.settings.environment, epoch, content_id, content.current_revision,
+                     content.status, include_withdrawn, kind]
+        value = cache.remember(parts, self.config.settings.cache_ttl_seconds,
+            lambda: self._detail(content_id, owner, kind, include_withdrawn=include_withdrawn).model_dump(mode="json"))
+        return ArticleDetail.model_validate(value)
+
+    def _detail(
+        self, content_id: str, owner: str, kind: str | None = None, *, include_withdrawn=False
+    ) -> ArticleDetail:
         with self.db.session() as session:
             content = session.scalar(
                 select(Content).where(
@@ -152,7 +174,21 @@ class ContentService:
                 citations=citations,
             )
 
-    def page(
+    def page(self, owner: str, **kwargs) -> ArticlePage:
+        from .response_cache import cache_for
+        from .storage import CacheEpoch
+        cache = cache_for(self.config.settings)
+        if not cache:
+            return self._page(owner, **kwargs)
+        public = not (kwargs.get("mine") or kwargs.get("topic_id") or kwargs.get("entity_tag"))
+        principal = "public" if public else owner
+        with self.db.session() as session:
+            epoch = session.scalar(select(CacheEpoch.version).where(CacheEpoch.id == 1))
+        parts = ["page-v1", self.config.settings.environment, epoch, principal, kwargs]
+        return ArticlePage.model_validate(cache.remember(parts, self.config.settings.cache_ttl_seconds,
+            lambda: self._page(principal, **kwargs).model_dump(mode="json")))
+
+    def _page(
         self,
         owner: str,
         *,
@@ -277,6 +313,8 @@ class ContentService:
         ).subquery()
         query = (
             select(Content, ContentRevision, ranked.c.score)
+            .options(load_only(ContentRevision.content_id, ContentRevision.revision, ContentRevision.title,
+                               ContentRevision.summary, ContentRevision.subject_tags, ContentRevision.as_of_date))
             .join(
                 ContentRevision,
                 and_(

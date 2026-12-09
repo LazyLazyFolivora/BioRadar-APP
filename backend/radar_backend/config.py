@@ -34,6 +34,21 @@ class Settings(BaseSettings):
         env_prefix="RADAR_", env_file=ROOT / ".env", extra="ignore", populate_by_name=True
     )
     environment: Literal["development", "test", "production"] = "development"
+    redis_cache_url: str = Field(default="", repr=False)
+    redis_coordination_url: str = Field(default="", repr=False)
+    redis_namespace: str = Field(default="bioradar", pattern=r"^[a-zA-Z0-9_-]{1,60}$")
+    research_store_dir: Path = ROOT / "var/research"
+    cache_ttl_seconds: int = Field(default=60, ge=1)
+    cache_max_bytes: int = Field(default=1048576, ge=1024)
+    cache_origin_concurrency: int = Field(default=8, ge=1)
+    worker_concurrency: int = Field(default=40, ge=1, le=256)
+    running_jobs_limit: int = Field(default=64, ge=1)
+    running_jobs_per_user: int = Field(default=32, ge=1)
+    model_concurrency_initial: int = Field(default=20, ge=1, le=32)
+    model_concurrency_max: int = Field(default=32, ge=1, le=32)
+    model_brief_share: float = Field(default=0.3, gt=0, lt=1)
+    model_adjust_seconds: int = Field(default=30, ge=5)
+    model_lease_seconds: int = Field(default=120, ge=30)
     database_url: str = "postgresql+psycopg://radar_app:radar_local_only@127.0.0.1:55438/radar_app"
     db_pool_size: int = Field(default=5, ge=1, le=50)
     db_max_overflow: int = Field(default=5, ge=0, le=50)
@@ -76,6 +91,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_environment(self):
+        if self.model_concurrency_initial > self.model_concurrency_max:
+            raise ValueError("Initial model concurrency must not exceed maximum")
+        if self.redis_cache_url and self.redis_cache_url == self.redis_coordination_url:
+            raise ValueError("Cache and coordination require separate Redis instances")
+        if self.running_jobs_per_user >= self.running_jobs_limit:
+            raise ValueError("Reserve running task capacity for other users")
         self.mcp_student_token = SecretStr(normalize_mcp_token(self.mcp_student_token.get_secret_value()))
         if not self.database_url.startswith("postgresql+psycopg://"):
             raise ValueError("Only PostgreSQL via psycopg is supported")

@@ -6,6 +6,7 @@ Arbitrary tool text never becomes a fact card.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 from contextlib import asynccontextmanager
@@ -275,13 +276,7 @@ class CachedMCP:
         key = digest([self.namespace, name, self.tools[name]["function"]["parameters"], arguments])
         ttl = max(0, self.ttl.get(name, 0))
         if ttl:
-            with self.db.session() as session:
-                cached = session.get(MCPCache, key)
-                moment = now()
-                if cached and min(cached.expires_at, cached.fetched_at + timedelta(seconds=ttl)) > moment:
-                    result = cached.response_json
-                else:
-                    result = None
+            result = await asyncio.to_thread(self.cached_result, key, ttl)
             if result is not None:
                 await report_progress(f"已读取 MCP 缓存 · {name}")
                 return result, True
@@ -296,7 +291,17 @@ class CachedMCP:
                 fetched_at=now(),
                 expires_at=now() + timedelta(seconds=ttl),
             )
-            with self.db.session.begin() as session:
-                stmt = insert(MCPCache).values(**values)
-                session.execute(stmt.on_conflict_do_update(index_elements=[MCPCache.cache_key], set_=values))
+            await asyncio.to_thread(self.save_result, values)
         return result, False
+
+    def cached_result(self, key, ttl):
+        with self.db.session() as session:
+            cached = session.get(MCPCache, key)
+            if cached and min(cached.expires_at, cached.fetched_at + timedelta(seconds=ttl)) > now():
+                return cached.response_json
+        return None
+
+    def save_result(self, values):
+        with self.db.session.begin() as session:
+            stmt = insert(MCPCache).values(**values)
+            session.execute(stmt.on_conflict_do_update(index_elements=[MCPCache.cache_key], set_=values))

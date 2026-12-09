@@ -6,6 +6,8 @@
 
 ## 启动
 
+并发研究与缓存已提供可选接入：按用户公平领取任务、快讯/专题分别调度、模型初始 20 路最高 32 路、Redis 热点缓存与轻量进度。启用步骤见 [容量配置说明](deploy/native/CAPACITY.md)，独立参数见 [capacity.env.example](deploy/native/capacity.env.example)。未配置协调 Redis 时保持单消费者；实际容量仍需模型压力测试确认。
+
 服务器使用已有的 PostgreSQL。复制并填写 [deploy.toml.example](deploy/native/deploy.toml.example)，在仓库根目录执行 `bash backend/deploy/native/install.sh --config "$PWD/deploy.toml"`，生成 `backend/.env` 并准备 Python 运行环境。启动步骤见 [原生部署](deploy/native/README.md)。下列 Docker 启动方式仅为现有本机开发环境保留。
 
 从仓库根目录执行 `bash backend/scripts/start-linux.sh`。脚本使用 `.env` 连接已有 PostgreSQL，按需创建目标业务库并执行迁移，然后在同一个终端启动 API 和 worker。

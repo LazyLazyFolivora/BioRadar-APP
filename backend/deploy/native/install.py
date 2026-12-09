@@ -11,6 +11,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -27,6 +28,66 @@ SERVICE_POOL_FIELDS = {
         "db_pool_timeout_seconds": (1, 120),
     }.items()
 }
+REDIS_DEFAULTS = {
+    "cache_url": "", "coordination_url": "", "namespace": "bioradar",
+    "cache_ttl_seconds": 60, "cache_max_bytes": 1048576, "cache_origin_concurrency": 8,
+}
+CAPACITY_DEFAULTS = {
+    "worker_concurrency": 40, "running_jobs_limit": 64, "running_jobs_per_user": 32,
+    "model_concurrency_initial": 20, "model_concurrency_max": 32, "model_brief_share": 0.3,
+    "model_adjust_seconds": 30, "model_lease_seconds": 120,
+}
+CAPACITY_BOUNDS = {
+    "worker_concurrency": (1, 256), "running_jobs_limit": (2, None), "running_jobs_per_user": (1, None),
+    "model_concurrency_initial": (1, 32), "model_concurrency_max": (1, 32),
+    "model_adjust_seconds": (5, None), "model_lease_seconds": (30, None),
+}
+
+
+def capacity_env_values(config):
+    values = {}
+    if "redis" in config:
+        for key, value in (REDIS_DEFAULTS | config["redis"]).items():
+            prefix = "RADAR_REDIS_" if key in {"cache_url", "coordination_url", "namespace"} else "RADAR_"
+            values[prefix + key.upper()] = value
+    if "capacity" in config:
+        values.update({"RADAR_" + key.upper(): value for key, value in (CAPACITY_DEFAULTS | config["capacity"]).items()})
+    return values
+
+
+def validate_capacity(config):
+    for section, defaults in (("redis", REDIS_DEFAULTS), ("capacity", CAPACITY_DEFAULTS)):
+        require(isinstance(config.get(section, {}), dict), f"{section} 必须为配置分组")
+        require(config.get(section, {}).keys() <= defaults.keys(), f"{section} 包含未知字段")
+    redis = REDIS_DEFAULTS | config.get("redis", {})
+    capacity = CAPACITY_DEFAULTS | config.get("capacity", {})
+    endpoints = []
+    for key in ("cache_url", "coordination_url"):
+        value = redis[key]
+        require(isinstance(value, str) and not any(c in value for c in ("\n", "\r", "\x00", "${")), f"redis.{key} 必须为单行地址")
+        if not value:
+            continue
+        try:
+            parsed = urlsplit(value)
+            valid = (parsed.scheme in {"redis", "rediss"} and parsed.hostname and not parsed.fragment
+                     and not parsed.query and re.fullmatch(r"/(?:[0-9]+)?", parsed.path or "/")
+                     and (parsed.port is None or 1 <= parsed.port <= 65535))
+            endpoint = (parsed.hostname.lower() if parsed.hostname else None, parsed.port or 6379)
+        except ValueError:
+            valid = False
+        require(valid, f"redis.{key} 必须是 redis(s)://地址/数据库编号；凭据请 URL 编码，不支持查询参数")
+        endpoints.append(endpoint)
+    require(len(endpoints) < 2 or endpoints[0] != endpoints[1], "缓存与协调必须使用独立 Redis 实例，仅改变 DB 编号或认证不够")
+    require(isinstance(redis["namespace"], str) and re.fullmatch(r"[A-Za-z0-9_-]{1,60}", redis["namespace"]), "redis.namespace 格式无效")
+    for key, lower in (("cache_ttl_seconds", 1), ("cache_max_bytes", 1024), ("cache_origin_concurrency", 1)):
+        require(type(redis[key]) is int and redis[key] >= lower, f"redis.{key} 不在允许范围")
+    for key, (lower, upper) in CAPACITY_BOUNDS.items():
+        value = capacity[key]
+        require(type(value) is int and value >= lower and (upper is None or value <= upper), f"capacity.{key} 不在允许范围")
+    share = capacity["model_brief_share"]
+    require(type(share) in {float, int} and 0 < share < 1, "capacity.model_brief_share 必须在 0 与 1 之间")
+    require(capacity["model_concurrency_initial"] <= capacity["model_concurrency_max"], "初始模型并发不能大于最大并发")
+    require(capacity["running_jobs_per_user"] < capacity["running_jobs_limit"], "必须为其他用户保留运行任务容量")
 
 
 class DeployError(Exception):
@@ -69,7 +130,8 @@ def validate(config, *, prepare=False):
         },
         "https": {"enabled", "domain", "certificate", "certificate_key"},
     }
-    require(set(config) == set(schema), "配置分组缺失或未知，请对照 deploy.toml.example")
+    require(set(schema) <= set(config) <= set(schema) | {"redis", "capacity"}, "配置分组缺失或未知，请对照 deploy.toml.example")
+    validate_capacity(config)
     for section, keys in schema.items():
         optional = SERVICE_POOL_FIELDS.keys() if section == "resources" else set()
         require(
@@ -218,11 +280,16 @@ def validate(config, *, prepare=False):
     return config
 
 
-def load_config(path, *, prepare=False):
+def load_config(path, *, prepare=False, capacity_only=False):
     import tomllib
 
     try:
-        return validate(tomllib.loads(path.read_text("utf-8-sig")), prepare=prepare)
+        config = tomllib.loads(path.read_text("utf-8-sig"))
+        if capacity_only:
+            require({"redis", "capacity"} <= config.keys(), "更新容量配置需要显式填写 [redis] 和 [capacity]")
+            validate_capacity(config)
+            return config
+        return validate(config, prepare=prepare)
     except (OSError, ValueError, TypeError) as exc:
         raise DeployError(
             f"无法解析配置文件，请检查路径、TOML 语法与字段类型（{type(exc).__name__}）"
@@ -266,7 +333,41 @@ def env_values(c):
     }
     values.update({"RADAR_" + key.upper(): r[key] for key in SERVICE_POOL_FIELDS if key in r})
     values.update({"RADAR_LLM_" + key.upper(): value for key, value in llm.items()})
+    values.update(capacity_env_values(c))
     return values
+
+
+def check_capacity_env_owner(env_file):
+    require(env_file.is_file() and not env_file.is_symlink(), "需要现有普通 backend/.env 文件")
+    if os.name != "nt":
+        require(os.geteuid() == env_file.stat().st_uid, "请用 .env 所属账号更新容量配置，避免 sudo 改变文件所有者")
+
+
+def update_capacity_env(values, env_file):
+    """Run with the project's venv; replace only allowlisted settings atomically."""
+    from dotenv import set_key
+
+    allowed = capacity_env_values({"redis": {}, "capacity": {}}).keys()
+    require(isinstance(values, dict) and values.keys() == allowed, "容量配置字段不完整或包含未知字段")
+    check_capacity_env_owner(env_file)
+    original = env_file.read_text("utf-8")
+    fd, filename = tempfile.mkstemp(prefix=".capacity-", dir=env_file.parent)
+    temporary = Path(filename)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(original)
+        for key, value in values.items():
+            require(type(value) in {str, int, float} and not any(c in str(value) for c in ("\n", "\r", "\x00", "${")), "容量配置值格式无效")
+            set_key(temporary, key, str(value), quote_mode="always")
+        backup = env_file.with_name(".env.capacity-backup-" + str(time.time_ns()))
+        backup_fd = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(backup_fd, "w", encoding="utf-8") as stream:
+            stream.write(original)
+        temporary.chmod(0o600)
+        temporary.replace(env_file)
+    finally:
+        temporary.unlink(missing_ok=True)
+    print("已备份 .env 并仅更新 Redis/容量字段；重启后生效。请运行容量检查。")
 
 
 def dotenv(values):
@@ -375,6 +476,7 @@ User={user}
 WorkingDirectory={root}/backend
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHONDONTWRITEBYTECODE=1
+{f'ExecStartPre=-{root}/backend/.venv/bin/python -m radar_backend.capacity check' if worker else ''}
 ExecStart={root}/backend/.venv/bin/python -m radar_backend.cli {command}
 Restart=on-failure
 RestartSec=5
@@ -467,6 +569,13 @@ class Installer:
             previous == self.c["app"]["auth_secret"],
             "auth_secret 与现有部署不同，不能直接覆盖（会影响会话及已加密凭据）",
         )
+        if not {"redis", "capacity"} <= self.c.keys():
+            enabled = self.run(
+                ["runuser", "-u", self.user, "--", self.python, "-c",
+                 "import sys; from dotenv import dotenv_values; v=dotenv_values(sys.argv[1]); print(int(bool(v.get('RADAR_REDIS_CACHE_URL') or v.get('RADAR_REDIS_COORDINATION_URL'))))",
+                 old_env], "核对已有 Redis 配置", sensitive=True,
+            )
+            require(enabled == "0", "已有环境启用了 Redis；请在 deploy.toml 显式补齐 [redis] 与 [capacity]，避免完整部署清除现有配置")
 
     def preflight(self):
         require(
@@ -623,6 +732,8 @@ class Installer:
                     "bioradar-api.service",
                     "bioradar-worker.service",
                     "README.md",
+                    "CAPACITY.md",
+                    "capacity.env.example",
                 }:
                     continue
                 destination = self.target / path.relative_to(SOURCE)
@@ -721,6 +832,15 @@ class Installer:
             sensitive=True,
         )
         self.app(["import-presets"], "导入平台研究配置")
+        try:
+            diagnostic = self.run(
+                ["runuser", "-u", self.user, "--", self.python, "-m", "radar_backend.capacity", "check"],
+                "检查 Redis 与模型并发协调状态",
+            )
+            print(diagnostic)
+        except DeployError as exc:
+            print(str(exc), file=sys.stderr)
+            print("容量检查未通过，继续启动阅读服务；研究生成可能不可用。请按 CAPACITY.md 修复，脚本不会自动重置名额。", file=sys.stderr)
         for worker in (False, True):
             self.write(
                 Path("/etc/systemd/system/bioradar-" + ("worker" if worker else "api") + ".service"),
@@ -815,6 +935,9 @@ def bootstrap_admin():
 
 
 def main():
+    if sys.argv[1:] == ["--update-capacity-from-stdin"]:
+        update_capacity_env(json.load(sys.stdin), SOURCE / ".env")
+        return
     if sys.argv[1:] == ["--bootstrap-admin"]:
         bootstrap_admin()
         return
@@ -832,14 +955,24 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--deploy", action="store_true", help="显式执行完整的系统服务部署")
     mode.add_argument("--create-database", action="store_true", help="用现有 PostgreSQL 账号按需创建业务库")
+    mode.add_argument("--update-capacity", action="store_true", help="仅更新现有 .env 的 Redis/容量配置，保留业务连接和凭据")
     args = parser.parse_args()
-    config = load_config(args.config.resolve(), prepare=not args.deploy)
+    config = load_config(args.config.resolve(), prepare=not args.deploy, capacity_only=args.update_capacity)
+    if args.update_capacity:
+        require({"redis", "capacity"} <= config.keys(), "更新容量配置需要显式填写 [redis] 和 [capacity]")
     if args.check:
         print("配置格式检查通过；未安装、未修改系统，也未验证网络、证书和数据库。")
         print("目标目录：" + (config["deployment"]["install_dir"] if args.deploy else str(SOURCE)))
         return
     os.umask(0o077)
-    if args.deploy:
+    if args.update_capacity:
+        check_capacity_env_owner(SOURCE / ".env")
+        python = SOURCE / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        require(python.is_file(), "请先准备项目虚拟环境")
+        result = subprocess.run([python, Path(__file__).resolve(), "--update-capacity-from-stdin"],
+                                input=json.dumps(capacity_env_values(config)), text=True, cwd=SOURCE)
+        require(result.returncode == 0, "容量配置更新失败，请查看上方提示")
+    elif args.deploy:
         Installer(config).install()
     else:
         prepare_environment(config, create_database=args.create_database)

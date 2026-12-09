@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -118,6 +119,18 @@ class ContentCitation(Base):
             ["content_id", "revision"], ["content_revisions.content_id", "content_revisions.revision"]
         ),
     )
+
+
+class SchedulerUser(Base):
+    __tablename__ = "scheduler_users"
+    principal: Mapped[str] = mapped_column(String(180), primary_key=True)
+    last_served: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class CacheEpoch(Base):
+    __tablename__ = "cache_epoch"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    version: Mapped[int] = mapped_column(BigInteger)
 
 
 class GenerationJob(Base):
@@ -259,6 +272,15 @@ class Notification(Base):
     read: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     __table_args__ = (UniqueConstraint("user_id", "event_key", name="uq_notice_event_user"),)
+
+
+class NotificationOutbox(Base):
+    __tablename__ = "notification_outbox"
+    event_key: Mapped[str] = mapped_column(String(160), primary_key=True)
+    content_id: Mapped[str] = mapped_column(ForeignKey("contents.id"))
+    after_user: Mapped[str] = mapped_column(String(128), default="")
+    done: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
 class TopicSubscription(Base):

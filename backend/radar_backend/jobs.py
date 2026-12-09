@@ -3,11 +3,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 from copy import deepcopy
 from datetime import timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func, or_, select, text, update
+from sqlalchemy import and_, case, func, or_, select, text, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 
 from .card_contract import BEIJING
@@ -15,7 +17,16 @@ from .config import Configuration
 from .errors import PipelineError
 from .generation import Pipeline
 from .job_progress import JobProgress, close_progress, current_progress, report_stage
-from .storage import Content, ContentCitation, ContentRevision, Database, GenerationJob, new_id, now
+from .storage import (
+    Content,
+    ContentCitation,
+    ContentRevision,
+    Database,
+    GenerationJob,
+    SchedulerUser,
+    new_id,
+    now,
+)
 from .upstream import digest
 from .workers import TRANSIENT_DATABASE_ERRORS
 
@@ -25,6 +36,7 @@ logger = logging.getLogger(__name__)
 class Jobs:
     def __init__(self, db: Database, config: Configuration):
         self.db, self.config = db, config
+        self._progress_saved = {}
 
     def submit(
         self,
@@ -101,14 +113,38 @@ class Jobs:
 
     def claim(self, job_id: str | None = None) -> GenerationJob | None:
         with self.db.session.begin() as session:
+            # Short transaction serializes admission across consumers, not task execution.
+            session.execute(text("SELECT pg_advisory_xact_lock(48131621)"))
+            settings = self.config.settings
+            principal = func.coalesce(GenerationJob.owner_user_id, "platform")
+            running = session.execute(
+                select(principal, GenerationJob.kind, func.count()).where(
+                    GenerationJob.status == "running", GenerationJob.lease_until >= now()
+                ).group_by(principal, GenerationJob.kind)
+            ).all()
+            if sum(row[2] for row in running) >= settings.running_jobs_limit:
+                return None
+            counts = {}
+            kinds = {"brief": 0, "topic": 0}
+            for user, kind, count in running:
+                counts[user] = counts.get(user, 0) + count
+                kinds["brief" if kind == "brief" else "topic"] += count
+            preferred = "brief" if kinds["brief"] / settings.model_brief_share <= kinds["topic"] / (1-settings.model_brief_share) else "topic"
             eligible = or_(
                 and_(GenerationJob.status == "queued", GenerationJob.available_at <= now()),
                 and_(GenerationJob.status == "running", GenerationJob.lease_until < now()),
             )
-            stmt = select(GenerationJob).where(eligible).order_by(GenerationJob.created_at, GenerationJob.id)
+            excluded = [user for user, count in counts.items() if count >= settings.running_jobs_per_user]
+            queue = case((GenerationJob.kind == "brief", "brief"), else_="topic")
+            stmt = (select(GenerationJob).outerjoin(SchedulerUser, SchedulerUser.principal == principal)
+                    .where(eligible, principal.not_in(excluded))
+                    .order_by(case((queue == preferred, 0), else_=1),
+                              case(counts, value=principal, else_=0) if counts else 0 + GenerationJob.attempt_count * 0,
+                              SchedulerUser.last_served.asc().nulls_first(),
+                              GenerationJob.created_at, GenerationJob.id))
             if job_id:
                 stmt = stmt.where(GenerationJob.id == job_id)
-            job = session.scalar(stmt.with_for_update(skip_locked=True).limit(1))
+            job = session.scalar(stmt.with_for_update(skip_locked=True, of=GenerationJob).limit(1))
             if not job:
                 return None
             policy = job.input_json["config"]["policy"]
@@ -120,6 +156,10 @@ class Jobs:
                 }
                 return None
             job.status = "running"
+            user = job.owner_user_id or "platform"
+            session.execute(insert(SchedulerUser).values(principal=user, last_served=now())
+                            .on_conflict_do_update(index_elements=[SchedulerUser.principal],
+                                                   set_={"last_served": now()}))
             job.attempt_count += 1
             job.lease_token = new_id()
             job.lease_until = now() + timedelta(seconds=policy["lease_seconds"])
@@ -128,6 +168,12 @@ class Jobs:
             return job
 
     def record_progress(self, job: GenerationJob, progress: dict):
+        from .response_cache import cache_for
+        cache = cache_for(self.config.settings)
+        if cache:
+            cache.put(cache.key(["progress", job.id, job.lease_token]), progress, 120)
+            if time.monotonic() - self._progress_saved.get(job.id, 0) < 5:
+                return
         try:
             with self.db.session.begin() as session:
                 session.execute(
@@ -136,6 +182,7 @@ class Jobs:
                            GenerationJob.lease_token == job.lease_token)
                     .values(result_json={"progress": progress})
                 )
+            self._progress_saved[job.id] = time.monotonic()
         except SQLAlchemyError as exc:
             logger.warning("job_id=%s event=progress_write_failed error_type=%s", job.id, type(exc).__name__)
 
@@ -152,6 +199,7 @@ class Jobs:
             return True
 
     def finish(self, job: GenerationJob, output: dict):
+        self._progress_saved.pop(job.id, None)
         with self.db.session.begin() as session:
             from .sync import assert_current_materials
 
@@ -238,6 +286,7 @@ class Jobs:
             return True
 
     def fail(self, job: GenerationJob, exc: PipelineError):
+        self._progress_saved.pop(job.id, None)
         with self.db.session.begin() as session:
             current = session.scalar(
                 select(GenerationJob).where(GenerationJob.id == job.id).with_for_update()
@@ -271,6 +320,10 @@ async def run_one(jobs: Jobs, pipeline: Pipeline, job_id: str | None = None) -> 
                 raise PipelineError("lease_lost", "任务租约已由另一工作进程接管")
 
     async def execute():
+        from .model_admission import research_identity
+        from .research_store import TaskStore, research_store
+        identity_token = research_identity.set((job.owner_user_id or "platform",
+                                                "brief" if getattr(job, "kind", None) == "brief" else "topic"))
         # Overall execution is independent of search and individual request timeouts.
         deadline = job.input_json["config"]["policy"].get("task_timeout_seconds", 0)
 
@@ -279,6 +332,9 @@ async def run_one(jobs: Jobs, pipeline: Pipeline, job_id: str | None = None) -> 
 
         progress = JobProgress(job.id, job.attempt_count, save)
         token = current_progress.set(progress)
+        store = (TaskStore(jobs.config.settings.research_store_dir, job.id, job.input_json)
+                 if hasattr(jobs, "config") else None)
+        store_token = research_store.set(store)
         try:
             async with asyncio.timeout(deadline or None):
                 progress.log("job_claimed")
@@ -286,11 +342,21 @@ async def run_one(jobs: Jobs, pipeline: Pipeline, job_id: str | None = None) -> 
                 payload = job.input_json
                 if payload.get("preset_key") == "regulatory-daily" and not payload.get("as_of_date"):
                     payload = {**payload, "as_of_date": job.created_at.astimezone(BEIJING).date().isoformat()}
-                output = await pipeline.run(payload, job.owner_user_id or "platform")
+                output = None
+                if store:
+                    effective = await asyncio.to_thread(jobs.config.effective, jobs.db)
+                    if payload["config"].get("connection_fingerprint") in (None, effective.connection_fingerprint):
+                        output = await asyncio.to_thread(store.read, "output")
+                if output is None:
+                    output = await pipeline.run(payload, job.owner_user_id or "platform")
+                    if store:
+                        await asyncio.to_thread(store.write, "output", output)
                 await report_stage("persist", "正在保存生成结果和引用")
                 return output
         finally:
             current_progress.reset(token)
+            research_identity.reset(identity_token)
+            research_store.reset(store_token)
 
     pulse = asyncio.create_task(heartbeat())
     work = asyncio.create_task(execute())

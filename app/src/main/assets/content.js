@@ -398,12 +398,13 @@ async function openGeneratedArticle(id, report = false) {
 async function waitForContentJob(id, active, update) {
   for (let attempt = 0; attempt < 240; attempt++) {
     if (!active()) return null;
-    const response = await mobileApi.request('/jobs/' + encodeURIComponent(id));
+    const response = await mobileApi.request('/jobs/' + encodeURIComponent(id) + '/status');
     if (!active()) return null;
     const job = response.data;
-    if (job.status === 'succeeded') return job;
+    if (job.status === 'succeeded') return (await mobileApi.request('/jobs/' + encodeURIComponent(id))).data;
     if (job.status === 'failed') throw new Error(job.error_message || '生成失败，详见任务记录。');
-    update(job.status === 'queued' ? '任务已排队，可稍后在任务记录查看。' : '正在查询资料并生成内容…');
+    update(job.status === 'queued' ? '任务已排队，可稍后在任务记录查看。' :
+      (job.progress?.last_progress || '正在查询资料并生成内容…'));
     await new Promise(resolve => setTimeout(resolve, 2000));
   }
   throw new Error('任务仍在后台处理，可从首页的任务记录继续查看。');

@@ -139,22 +139,40 @@ def add_notice(session, owner, content, kind, summary, event_key, details=None):
 def notify_publication(session, content):
     if content.status != "published" or not content.topic_id:
         return
-    for owner in session.scalars(
-        select(TopicSubscription.user_id).where(
-            TopicSubscription.topic_id == content.topic_id, TopicSubscription.push.is_(True)
-        )
-    ):
-        if content.source != "platform" and content.owner_user_id != owner:
-            continue
-        receive(session, owner, content.id)
-        add_notice(
-            session,
-            owner,
-            content,
-            "topic_update",
-            "专题已发布新的研究内容。",
-            f"published:{content.id}:{content.current_revision}",
-        )
+    from .storage import NotificationOutbox
+    session.execute(insert(NotificationOutbox).values(
+        event_key=f"published:{content.id}:{content.current_revision}", content_id=content.id,
+        after_user="", done=False, created_at=now()).on_conflict_do_nothing())
+
+
+def dispatch_notifications(db, batch_size=100):
+    from .storage import NotificationOutbox
+    from .sync import PUBLICATION_LOCK
+    with db.session.begin() as session:
+        # Acquire the publication lock before content row locks, matching receive().
+        session.execute(text("SELECT pg_advisory_xact_lock_shared(:key)"), {"key": PUBLICATION_LOCK})
+        event = session.scalar(select(NotificationOutbox).where(NotificationOutbox.done.is_(False))
+                               .order_by(NotificationOutbox.created_at)
+                               .with_for_update(skip_locked=True).limit(1))
+        if not event:
+            return False
+        content = session.get(Content, event.content_id, with_for_update=True)
+        if not content or content.status != "published":
+            event.done = True
+            return True
+        query = select(TopicSubscription.user_id).where(
+            TopicSubscription.topic_id == content.topic_id, TopicSubscription.push.is_(True),
+            TopicSubscription.user_id > event.after_user)
+        if content.source != "platform":
+            query = query.where(TopicSubscription.user_id == content.owner_user_id)
+        owners = session.scalars(query.order_by(TopicSubscription.user_id).limit(batch_size)).all()
+        for owner in owners:
+            receive(session, owner, content.id)
+            add_notice(session, owner, content, "topic_update", "专题已发布新的研究内容。", event.event_key)
+        if owners:
+            event.after_user = owners[-1]
+        event.done = len(owners) < batch_size
+        return True
 
 
 def record_change(session, content, kind, reason, details=None):

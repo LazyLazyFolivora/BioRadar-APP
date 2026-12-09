@@ -2,7 +2,7 @@
 
 已有 `start-linux.sh` 环境需要自动跟随 `dev` 更新时，见 [服务器自动部署](AUTO_DEPLOY.md)：填写一份配置后，由 systemd 托管当前启动脚本并定时检查远程提交和 CI。
 
-适用：Linux + systemd，Python 3.12+，原生或已有 PostgreSQL（项目验证版本 17）。不运行 Docker、Redis、Celery、浏览器或本地模型。尚未取得目标服务器配置，因此以下是可审核的起始配置，不是资源容量测试结论。
+适用：Linux + systemd，Python 3.12+，原生或已有 PostgreSQL（项目验证版本 17）。基础模式不依赖 Redis；启用并发调度与缓存时需准备两个独立 Redis 实例，见 [容量配置和运行诊断](CAPACITY.md)。不需要 Docker、Celery、浏览器或本地模型。尚未取得目标服务器配置，因此以下是可审核的起始配置，不是资源容量测试结论。
 
 ## MCP 认证默认值
 
@@ -24,6 +24,8 @@ bash backend/deploy/native/install.sh --config "$PWD/deploy.toml"
 ```
 
 默认入口用当前账号在源码目录准备 `backend/.venv` 和 `backend/.env`。已有 `.env` 会保留，后续配置变更直接编辑该文件。数据库迁移和 API/worker 启动由运维单独执行。Python 从 PATH 或 `/opt/bioradar-python` 查找，也可通过 `BIORADAR_PYTHON` 显式指定解释器。
+
+Redis 和并发参数填写在 `deploy.toml` 的 `[redis]`、`[capacity]` 中，新建环境时自动写入 `.env`。旧 TOML 没有这两个分组仍可用于基础模式。已有环境仅更新这两组参数可执行 `backend/.venv/bin/python backend/deploy/native/install.py --config "$PWD/deploy.toml" --update-capacity`，会备份 `.env` 并保留其他配置，详见 [容量接入步骤](CAPACITY.md)。`--check` 仅校验格式；实际 Redis 连接、认证与协调状态由启动入口的 `capacity check` 检查。脚本不自动安装 Redis 或重置其状态。
 
 请用运行后端的账号执行默认准备命令。如果此前用 `sudo` 准备过，先用 `ls -ld backend/.venv backend/.env` 核对现有环境的所有者。
 

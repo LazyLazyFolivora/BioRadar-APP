@@ -392,7 +392,7 @@ class Pipeline:
         snapshot = payload["config"]
         from .config import Configuration
 
-        effective = Configuration(self.settings).effective(self.db)
+        effective = await asyncio.to_thread(Configuration(self.settings).effective, self.db)
         if snapshot.get("connection_fingerprint") and snapshot["connection_fingerprint"] != getattr(
             effective, "connection_fingerprint", None
         ):
@@ -451,7 +451,13 @@ class Pipeline:
             and payload.get("preset_key") == "regulatory-daily"
             and not task["scope"]
         )
-        if daily_brief:
+        from .research_store import research_store
+        store = research_store.get()
+        saved_evidence = await asyncio.to_thread(store.read, "evidence") if store else None
+        if saved_evidence:
+            evidence = Evidence(**saved_evidence)
+            await report_progress("已恢复上次完成的检索证据")
+        elif daily_brief:
             await report_stage("research", "正在按事件日期筛选已同步的监管卡片")
             start, end = event_window(task["as_of_date"], task["window"])
             cards = await asyncio.to_thread(
@@ -486,6 +492,8 @@ class Pipeline:
                 raise PipelineError(
                     "mcp_unavailable", "MCP 连接失败，请检查地址、认证和工具协议", retryable=True
                 ) from exc
+        if store and not saved_evidence:
+            await asyncio.to_thread(store.write, "evidence", asdict(evidence))
         await report_stage("prepare", f"检索结束，已获得 {len(evidence.cards)} 份证据，正在整理")
         details = {
             "query": evidence.summary(),
