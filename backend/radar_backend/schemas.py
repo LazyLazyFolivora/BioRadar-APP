@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Generic, Literal, TypeVar
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 T = TypeVar("T")
 
@@ -23,7 +23,33 @@ class Envelope(BaseModel, Generic[T]):
     data: T
 
 
-class GenerateRequest(BaseModel):
+class DateRange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    start: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    end: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+    @model_validator(mode="after")
+    def valid_dates(self):
+        if date.fromisoformat(self.start) > date.fromisoformat(self.end):
+            raise ValueError("开始日期不能晚于结束日期")
+        # Ensure the exclusive upper boundary can be represented.
+        try:
+            date.fromisoformat(self.end) + timedelta(days=1)
+        except OverflowError as exc:
+            raise ValueError("结束日期超出支持范围") from exc
+        return self
+
+    def window(self):
+        return {"start": self.start + "T00:00:00+08:00",
+                "end": (date.fromisoformat(self.end) + timedelta(days=1)).isoformat() + "T00:00:00+08:00"}
+
+
+class TimeRangeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    date_range: DateRange | None = None
+
+
+class GenerateRequest(TimeRangeRequest):
     model_config = ConfigDict(extra="forbid")
     prompt: str = Field(min_length=2, max_length=4000)
     scope: dict[str, str] = Field(default_factory=dict, max_length=20)
@@ -64,6 +90,7 @@ class LoginRequest(BaseModel):
 
 
 class JobView(BaseModel):
+    window: dict | None = None
     job_id: str
     kind: str
     status: Literal["queued", "running", "succeeded", "failed"]

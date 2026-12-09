@@ -22,6 +22,7 @@ def visible(model, owner: str):
 
 def job_view(job: GenerationJob) -> JobView:
     return JobView(
+        window=(job.input_json or {}).get("window"),
         job_id=job.id,
         kind=job.kind,
         status=job.status,

@@ -419,14 +419,31 @@ function openBriefComposer() {
   input.placeholder = '例如：核对某项目最近的监管进展，说明已经确认和仍待核实的事项。';
   const label = node('label', 'form-label', '你希望了解什么？');
   label.htmlFor = input.id;
+  const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+  const period = node('select', 'form-field');
+  period.id = 'briefPeriod';
+  for (const [value, text] of [['1', '今天'], ['7', '近 7 天'], ['30', '近 30 天'], ['custom', '自定义']]) {
+    const option = node('option', '', text); option.value = value; period.append(option);
+  }
+  const periodLabel = node('label', 'form-label', '事件时间范围（北京时间）'); periodLabel.htmlFor = period.id;
+  const start = node('input', 'form-field'), end = node('input', 'form-field');
+  start.type = end.type = 'date'; start.id = 'briefStart'; end.id = 'briefEnd';
+  const startLabel = node('label', 'form-label', '开始日期（含当天）'); startLabel.htmlFor = start.id;
+  const endLabel = node('label', 'form-label', '结束日期（含当天）'); endLabel.htmlFor = end.id;
+  period.onchange = () => { const days = Number(period.value); if (days) {
+    start.value = new Date(Date.parse(today + 'T00:00:00Z') - (days - 1) * 86400000).toISOString().slice(0, 10); end.value = today;
+  }};
+  start.onchange = end.onchange = () => { period.value = 'custom'; };
+  period.value = '7'; period.onchange();
   const status = node('div', 'notice');
   status.setAttribute('role', 'status');
   const submit = button('生成快讯', async () => {
     const prompt = input.value.trim();
     if (prompt.length < 2) { status.textContent = '请填写需要研究的问题。'; return; }
+    if (!start.value || !end.value || start.value > end.value) { status.textContent = '请选择有效日期，开始日期不能晚于结束日期。'; return; }
     submit.disabled = true;
     try {
-      const response = await mobileApi.request('/articles/generate', { body: { prompt } });
+      const response = await mobileApi.request('/articles/generate', { body: { prompt, date_range: { start: start.value, end: end.value } } });
       const job = await waitForContentJob(response.data.job_id, () => current('content', serial),
         text => { status.textContent = text; });
       if (job) openGeneratedArticle(job.result_id);
@@ -436,7 +453,7 @@ function openBriefComposer() {
       }
     }
   }, 'primary-btn');
-  $('contentBody').replaceChildren(label, input, submit, status,
+  $('contentBody').replaceChildren(label, input, periodLabel, period, startLabel, start, endLabel, end, submit, status,
     notice('结果可在「我的快讯」查看，进度可在「任务记录」查看。'));
 }
 
@@ -464,6 +481,7 @@ async function openContentJobs() {
     const rows = list(response.data).map(job => node('article', 'card content-article',
       node('strong', '', ({ compile: '专题编译', brief: '快讯生成', topic_report: '专题运行' })[job.kind] || job.kind),
       node('p', '', ({ queued: '排队中', running: '处理中', succeeded: '已完成', failed: '未生成' })[job.status]),
+      job.window && node('p', '', '事件范围：' + job.window.start + ' 至 ' + job.window.end + '（不含结束时刻）'),
       node('div', 'inline-status', job.error_message || new Date(job.created_at).toLocaleString()),
       job.result_id && button('查看内容', () => openGeneratedArticle(job.result_id, job.kind === 'topic_report')),
       job.kind === 'compile' && job.status === 'succeeded' && button('继续保存专题', () => resumeCompiledTopic(job.job_id))));

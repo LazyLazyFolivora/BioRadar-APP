@@ -239,7 +239,25 @@ async function presets() {
       empty("先创建一个研究规则","输入你希望持续关注的研究问题。"));
 }
 async function runPreset(preset) {
-  const result=await post("/presets/"+encodeURIComponent(preset.key)+"/runs",null,{"Idempotency-Key":requestKey()});
+  if(preset.kind==="brief") {
+    const today=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
+    const form=el("form",{},el("p",{},"按事件日期选择，起止日期均包含当天（北京时间）。资料不足时可扩大范围重新生成。"),
+      selectField("时间范围","period",[["1","今天"],["7","近 7 天"],["30","近 30 天"],["custom","自定义"]],"1"),
+      field("开始日期","start",today,{type:"date",required:true}),field("结束日期","end",today,{type:"date",required:true}),
+      el("p",{class:"inline-error",role:"alert"}),el("button",{type:"submit",class:"primary"},"按所选范围生成"));
+    form.elements.period.onchange=()=>{const days=Number(form.elements.period.value);if(days){form.elements.start.value=new Date(Date.parse(today+"T00:00:00Z")-(days-1)*86400000).toISOString().slice(0,10);form.elements.end.value=today;}};
+    for(const key of ["start","end"])form.elements[key].onchange=()=>{form.elements.period.value="custom";};
+    form.onsubmit=event=>{event.preventDefault();submitForm(form,async()=>{
+      const start=form.elements.start.value,end=form.elements.end.value;
+      if(!start||!end||start>end)throw new Error("请选择有效日期，开始日期不能晚于结束日期。");
+      await submitPreset(preset,{date_range:{start,end}});
+    });};
+    modal("生成快讯 · "+preset.title,form);return;
+  }
+  await submitPreset(preset,null);
+}
+async function submitPreset(preset,body) {
+  const result=await post("/presets/"+encodeURIComponent(preset.key)+"/runs",body,{"Idempotency-Key":requestKey()});
   toast("任务已提交。"+(preset.publication_mode==="auto"?"校验通过后自动发布。":"生成完成后进入待审核列表。"));
   await showJob(result.job_id);
 }
@@ -355,6 +373,7 @@ function renderJob(j) {
   },"primary"));
   modal("任务详情",el("div",{},el("div",{},badge(j.status)," ",badge(kind(j.kind))),
     el("h3",{class:"article-title"},j.input.prompt),
+    j.window?keyline("事件时间范围",j.window.start+" 至 "+j.window.end+"（不含结束时刻）"):null,
     keyline("任务编号",j.job_id),keyline("创建时间",date(j.created_at)),keyline("完成时间",date(j.finished_at)),
     keyline("执行尝试",j.attempt_count),keyline("发布策略",j.input.publication_mode==="auto"?"自动发布":"人工审核"),
     j.error_message?el("div",{class:"notice"},j.error_code+" · "+j.error_message):null,

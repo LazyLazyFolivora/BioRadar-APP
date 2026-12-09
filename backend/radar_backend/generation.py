@@ -404,6 +404,9 @@ class Pipeline:
         skill = Skill.model_validate(snapshot["skill"])
         budget = Budget.model_validate(snapshot["budget"])
         task = {k: payload.get(k) for k in ("kind", "prompt", "scope", "as_of_date", "recipe", "window")}
+        if task["window"]:
+            task["prompt"] += ("\n用户指定事件时间范围（北京时间，含开始、不含结束）："
+                               + str(task["window"]) + "。按此范围检索和成稿，范围外材料只作背景，不得自行扩大事件范围。")
         focused_weekly = (
             payload.get("preset_key") == "clinical-weekly"
             and payload["kind"] == "topic_report"
@@ -451,6 +454,8 @@ class Pipeline:
             and payload.get("preset_key") == "regulatory-daily"
             and not task["scope"]
         )
+        if daily_brief:
+            start, end = event_window(task["as_of_date"], task["window"])
         from .research_store import research_store
         store = research_store.get()
         saved_evidence = await asyncio.to_thread(store.read, "evidence") if store else None
@@ -459,7 +464,6 @@ class Pipeline:
             await report_progress("已恢复上次完成的检索证据")
         elif daily_brief:
             await report_stage("research", "正在按事件日期筛选已同步的监管卡片")
-            start, end = event_window(task["as_of_date"], task["window"])
             cards = await asyncio.to_thread(
                 eligible_cards, self.db, settings, start, end, limit=max(8, skill.min_cards)
             )
@@ -514,7 +518,9 @@ class Pipeline:
             }
         if daily_brief and len(evidence.cards) < skill.min_cards:
             raise PipelineError(
-                "evidence_insufficient", "指定时间范围内的已同步监管事实卡不足，未生成快讯", details=details
+                "evidence_insufficient",
+                f"北京时间 {start.isoformat()} 至 {end.isoformat()}（不含结束时刻）的已同步监管事实卡不足，未生成快讯。可调整日期范围后重新生成；这不代表该期间没有监管事件。",
+                details=details
             )
         if not evidence.cards:
             raise PipelineError("evidence_insufficient", "未取得可引用卡片，未生成正文", details=details)

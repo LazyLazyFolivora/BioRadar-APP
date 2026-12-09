@@ -52,11 +52,15 @@ class Jobs:
         skill_id: str | None = None,
         preset_key: str | None = None,
         window: dict | None = None,
+        date_range: dict | None = None,
         publication_mode: str = "manual",
         retry_of: str | None = None,
         _session=None,
         _config=None,
     ) -> GenerationJob:
+        if date_range is not None:
+            from .schemas import DateRange
+            window = DateRange.model_validate(date_range).window()
         config = _config or self.config.effective(self.db)
         identity = f"user:{owner}:{kind}" if owner else f"platform:{preset_key}:{kind}"
         request = {

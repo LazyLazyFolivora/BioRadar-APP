@@ -13,7 +13,7 @@ from sqlalchemy import and_, func, select
 
 from .auth import password_hash, password_valid
 from .runtime_config import ConfigUpdate, RuntimeConfigService, configuration_snapshot
-from .schemas import Envelope, LoginRequest
+from .schemas import Envelope, LoginRequest, TimeRangeRequest
 from .services import job_view
 from .storage import (
     AdminAudit,
@@ -227,7 +227,7 @@ def make_admin_router(db, config, jobs):
         return Envelope(data=configs.save(payload, admin.username))
 
     @router.post("/presets/{preset_key}/runs", response_model=Envelope[dict], status_code=202)
-    def run_preset(preset_key: str, admin: Admin, request_key: Key):
+    def run_preset(preset_key: str, admin: Admin, request_key: Key, payload: TimeRangeRequest | None = None):
         with configuration_snapshot(config, db) as (effective, session):
             preset = next((p for p in effective.presets if p.key == preset_key), None)
             if not preset:
@@ -245,6 +245,7 @@ def make_admin_router(db, config, jobs):
                 prompt=preset.prompt,
                 scope=preset.scope,
                 key=request_key,
+                date_range=payload.date_range.model_dump() if payload and payload.date_range else None,
                 skill_id=preset.skill_id,
                 preset_key=preset.key,
                 topic_id=topic.id if topic else None,
