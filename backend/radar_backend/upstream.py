@@ -247,11 +247,15 @@ async def connect_mcp(settings: Settings):
 
 
 class CachedMCP:
-    def __init__(self, transport, db: Database, settings: Settings, principal: str, ttl: dict[str, int]):
+    def __init__(
+        self, transport, db: Database, settings: Settings, principal: str, ttl: dict[str, int],
+        *, refresh: bool = False,
+    ):
         self.transport = transport
         self.settings = settings
         self.db = db
         self.ttl = ttl
+        self.refresh = refresh
         # Auth scope is part of the key. Tokens themselves are never stored.
         self.namespace = digest(
             [settings.mcp_mode, settings.mcp_url, settings.effective_mcp_headers(), principal]
@@ -275,7 +279,7 @@ class CachedMCP:
             raise PipelineError("tool_arguments_invalid", f"工具参数不符合定义：{exc.message[:300]}") from exc
         key = digest([self.namespace, name, self.tools[name]["function"]["parameters"], arguments])
         ttl = max(0, self.ttl.get(name, 0))
-        if ttl:
+        if ttl and not self.refresh:
             result = await asyncio.to_thread(self.cached_result, key, ttl)
             if result is not None:
                 await report_progress(f"已读取 MCP 缓存 · {name}")

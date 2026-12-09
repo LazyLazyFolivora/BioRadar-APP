@@ -456,6 +456,8 @@ class Pipeline:
         )
         if daily_brief:
             start, end = event_window(task["as_of_date"], task["window"])
+            task["window"] = {"start": start.isoformat(), "end": end.isoformat()}
+            task["prompt"] += "\n只报道时间范围内的监管事件。卡片的 event_date 是事件时间，历史信息只作背景。"
         from .research_store import research_store
         store = research_store.get()
         saved_evidence = await asyncio.to_thread(store.read, "evidence") if store else None
@@ -467,22 +469,41 @@ class Pipeline:
             cards = await asyncio.to_thread(
                 eligible_cards, self.db, settings, start, end, limit=max(8, skill.min_cards)
             )
-            task["window"] = {"start": start.isoformat(), "end": end.isoformat()}
-            task["prompt"] += "\n只报道时间范围内的监管事件。卡片的 event_date 是事件时间，历史信息只作背景。"
             evidence = Evidence(
                 cards=cards, stop_reason="synced_cards" if cards else "coverage_gap",
                 gaps=[] if cards else ["指定时间范围内没有已同步且可引用的监管事实卡。"],
             )
         else:
+            evidence = Evidence()
+        # The sync feed is an optional cache, not a prerequisite for live research.
+        # Re-check incomplete checkpoints too: retries must not reuse a cache miss forever.
+        live_query = (daily_brief and len(evidence.cards) < skill.min_cards) or (
+            not daily_brief and not saved_evidence
+        )
+        if live_query:
             try:
                 await report_stage("research", "正在连接 MCP 并检索证据")
+                if daily_brief:
+                    await report_progress("本地监管材料不足，正在按指定日期向 MCP 实时查询")
                 if focused_weekly:
                     await report_progress("按临床周报范围检索近 7 天的代表性进展")
                 async with self.transport_factory(settings) as transport:
                     mcp = CachedMCP(
-                        transport, self.db, settings, principal, snapshot["policy"]["cache_ttl_seconds"]
+                        transport, self.db, settings, principal, snapshot["policy"]["cache_ttl_seconds"],
+                        refresh=daily_brief,
                     )
-                    evidence = await query(model, mcp, task, skill, budget, focused_weekly=focused_weekly)
+                    live_evidence = await query(model, mcp, task, skill, budget, focused_weekly=focused_weekly)
+                    if daily_brief:
+                        # Keep partial local evidence; a new revision takes precedence,
+                        # including a revision that withdraws permission to publish.
+                        combined = {card["card_id"]: card for card in evidence.cards}
+                        combined.update({card["card_id"]: card for card in live_evidence.cards})
+                        live_evidence = replace(
+                            live_evidence, cards=list(combined.values()),
+                            coverage=evidence.coverage + live_evidence.coverage,
+                            trace=evidence.trace + live_evidence.trace,
+                        )
+                    evidence = live_evidence
             except PipelineError:
                 raise
             except Exception as exc:
@@ -496,7 +517,7 @@ class Pipeline:
                 raise PipelineError(
                     "mcp_unavailable", "MCP 连接失败，请检查地址、认证和工具协议", retryable=True
                 ) from exc
-        if store and not saved_evidence:
+        if store and (not saved_evidence or live_query):
             await asyncio.to_thread(store.write, "evidence", asdict(evidence))
         await report_stage("prepare", f"检索结束，已获得 {len(evidence.cards)} 份证据，正在整理")
         details = {
@@ -519,7 +540,7 @@ class Pipeline:
         if daily_brief and len(evidence.cards) < skill.min_cards:
             raise PipelineError(
                 "evidence_insufficient",
-                f"北京时间 {start.isoformat()} 至 {end.isoformat()}（不含结束时刻）的已同步监管事实卡不足，未生成快讯。可调整日期范围后重新生成；这不代表该期间没有监管事件。",
+                f"已实时查询 MCP，但北京时间 {start.isoformat()} 至 {end.isoformat()}（不含结束时刻）的可用监管材料仍不足，未生成快讯。可调整日期范围后重新生成；这不代表该期间没有监管事件。",
                 details=details
             )
         if not evidence.cards:
