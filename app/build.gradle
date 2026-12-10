@@ -10,8 +10,8 @@ android {
         applicationId 'cn.bioradar.mobile'
         minSdk 30
         targetSdk 35
-        versionCode = (project.findProperty('appVersionCode') ?: '23').toString().toInteger()
-        versionName = (project.findProperty('appVersionName') ?: '1.8.0').toString()
+        versionCode = (project.findProperty('appVersionCode') ?: '24').toString().toInteger()
+        versionName = (project.findProperty('appVersionName') ?: '1.8.1').toString()
     }
 
     compileOptions {

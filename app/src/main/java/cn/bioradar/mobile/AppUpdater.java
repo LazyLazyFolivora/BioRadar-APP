@@ -43,6 +43,10 @@ final class AppUpdater {
     private long lastCheck;
     private String lastOrigin = "";
     private AlertDialog dialog;
+    private Toast feedback;
+    // UI-thread state: a manual tap can subscribe to an automatic check in flight.
+    private boolean checking;
+    private boolean manualCheck;
     private File pendingInstall;
     private Release pendingRelease;
 
@@ -58,7 +62,13 @@ final class AppUpdater {
 
     void check(String base, boolean manual) {
         if (closed) return;
-        if (busy.get()) { if (manual) toast("正在检查或下载更新，请稍候"); return; }
+        if (busy.get()) {
+            if (manual) {
+                if (checking) manualCheck = true;
+                toast(checking ? "正在检查更新…" : "正在处理更新，请稍候");
+            }
+            return;
+        }
         long now = SystemClock.elapsedRealtime();
         if (!manual && base.equals(lastOrigin) && now - lastCheck < 300000) return;
         final URI origin;
@@ -73,6 +83,8 @@ final class AppUpdater {
         } catch (Exception error) { if (manual) toast("更新服务器地址无效，请检查我的 → 配置"); return; }
         lastCheck = now; lastOrigin = base;
         if (!busy.compareAndSet(false, true)) return;
+        checking = true;
+        manualCheck = manual;
         if (manual) toast("正在检查更新…");
         executor.execute(() -> {
             try {
@@ -90,18 +102,23 @@ final class AppUpdater {
                 } finally { connection.disconnect(); activeConnection = null; }
                 JSONObject result = new JSONObject(new String(bytes, StandardCharsets.UTF_8)).getJSONObject("data");
                 if (!result.optBoolean("update_available")) {
-                    busy.set(false);
-                    if (manual) ui(() -> toast(result.isNull("latest") ? "服务器暂未发布更新版本" : "当前已是最新版本"));
+                    ui(() -> finishCheck(result.isNull("latest") ? "服务器暂未发布更新版本" : "当前已是最新版本"));
                     return;
                 }
                 Release release = new Release(result.getJSONObject("latest"));
-                if (release.code <= current) { busy.set(false); if (manual) ui(() -> toast("当前已是最新版本")); return; }
+                if (release.code <= current) { ui(() -> finishCheck("当前已是最新版本")); return; }
                 ui(() -> offer(origin, release));
             } catch (Exception error) {
-                busy.set(false);
-                if (manual) ui(() -> toast("检查更新失败，请检查网络或服务器版本配置"));
+                ui(() -> finishCheck("检查更新失败，请检查网络或服务器版本配置"));
             }
         });
+    }
+
+    private void finishCheck(String message) {
+        checking = false;
+        busy.set(false);
+        if (manualCheck) toast(message);
+        manualCheck = false;
     }
 
     private HttpURLConnection connect(URI uri) throws IOException {
@@ -118,6 +135,9 @@ final class AppUpdater {
     }
 
     private void offer(URI origin, Release release) {
+        checking = false;
+        manualCheck = false;
+        clearFeedback();
         dialog = new AlertDialog.Builder(activity).setTitle("发现新版本 " + release.name)
             .setMessage(String.format(java.util.Locale.CHINA, "安装包 %.1f MB\n\n%s", release.size / 1048576.0, release.notes))
             .setNegativeButton("稍后再说", (d, which) -> busy.set(false))
@@ -249,10 +269,19 @@ final class AppUpdater {
     }
 
     private void ui(Runnable action) { activity.runOnUiThread(() -> {if (!closed && !activity.isFinishing()) action.run();}); }
-    private void toast(String text) { Toast.makeText(activity, text, Toast.LENGTH_LONG).show(); }
+    private void clearFeedback() {
+        if (feedback != null) { feedback.cancel(); feedback = null; }
+    }
+
+    private void toast(String text) {
+        clearFeedback();
+        feedback = Toast.makeText(activity, text, Toast.LENGTH_LONG);
+        feedback.show();
+    }
 
     void close() {
         closed = true; cancelDownload(); executor.shutdownNow();
+        clearFeedback();
         if (dialog != null) dialog.dismiss();
     }
 
