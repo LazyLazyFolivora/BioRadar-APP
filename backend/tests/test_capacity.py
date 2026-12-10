@@ -418,3 +418,88 @@ class PostgresCapacityTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             service.detail(identity, "A")
         self.assertEqual(service.detail(identity, "A", include_withdrawn=True).title, "New")
+
+    def personal_topic(self, owner="A", source="user"):
+        from radar_backend.storage import Topic
+        with self.db.session.begin() as session:
+            topic = Topic(source=source, owner_user_id=owner, title="Research", prompt="研究临床进展",
+                          recipe_json={"objective":"研究临床进展", "questions":["发生了什么变化？"]})
+            session.add(topic)
+            session.flush()
+            return topic.id
+
+    def test_personal_schedule_auth_deduplication_window_and_disable(self):
+        from datetime import datetime, timedelta, timezone
+        from radar_backend.services import TopicService
+        from radar_backend.storage import GenerationJob
+        from radar_backend.topic_schedule import TopicScheduleRequest
+        service = TopicService(self.db, self.config, self.jobs)
+        self.config.presets = []
+        identity = self.personal_topic()
+        settings = TopicScheduleRequest(enabled=True, frequency="daily", hour=9, lookback_days=7)
+        stamp = datetime(2026, 12, 10, 0, tzinfo=timezone.utc)
+        with patch("radar_backend.services.now", return_value=stamp):
+            with self.assertRaises(HTTPException) as rejected:
+                service.configure_schedule(identity, "B", settings)
+            self.assertEqual(rejected.exception.status_code, 404)
+            first = service.configure_schedule(identity, "A", settings)
+            repeated = service.configure_schedule(identity, "A", settings)
+            self.assertEqual(first.schedule_config, repeated.schedule_config)
+            self.assertEqual(service.schedule(), [])
+        stamp += timedelta(hours=1)
+        with patch("radar_backend.services.now", return_value=stamp):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                ids = sum(list(pool.map(lambda _: service.schedule(), range(2))), [])
+            self.assertEqual(len(ids), 1)
+            # A manual click also reuses the active scheduled run.
+            self.assertEqual(service.run(identity, "A", "manual-click").id, ids[0])
+        with self.db.session() as session:
+            job = session.get(GenerationJob, ids[0])
+            self.assertEqual(job.owner_user_id, "A")
+            self.assertEqual(job.input_json["window"], {
+                "start":"2026-12-03T01:00:00+00:00", "end":"2026-12-10T01:00:00+00:00"})
+        with patch("radar_backend.services.now", return_value=stamp + timedelta(days=1)):
+            self.assertEqual(service.schedule(), [])
+            self.assertEqual(service.get(identity, "A").schedule_config["last_status"], "waiting_previous")
+            service.configure_schedule(identity, "A", settings.model_copy(update={"enabled":False}))
+            self.assertEqual(service.schedule(), [])
+        with self.db.session() as session:
+            self.assertEqual(session.get(GenerationJob, ids[0]).status, "queued")
+
+    def test_schedule_restart_submits_latest_only_and_full_queue_is_isolated(self):
+        from datetime import datetime, timedelta, timezone
+        from radar_backend.services import TopicService
+        from radar_backend.storage import GenerationJob
+        from radar_backend.topic_schedule import TopicScheduleRequest
+        service = TopicService(self.db, self.config, self.jobs)
+        self.config.presets = []
+        self.config.policy.max_pending_per_user = 1
+        topic_a, topic_b = self.personal_topic(), self.personal_topic("B")
+        platform = self.personal_topic("A", "platform")
+        settings = TopicScheduleRequest(enabled=True, frequency="daily", hour=9)
+        stamp = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        with patch("radar_backend.services.now", return_value=stamp):
+            with self.assertRaises(HTTPException):
+                service.configure_schedule(platform, "A", settings)
+            service.configure_schedule(topic_a, "A", settings)
+            service.configure_schedule(topic_b, "B", settings)
+        self.jobs.submit(kind="brief", owner="A", prompt="研究", scope={}, key="occupy")
+        with patch("radar_backend.services.now", return_value=stamp + timedelta(days=9, hours=2)):
+            ids = service.schedule()
+            self.assertEqual(len(ids), 1)
+            self.assertEqual(service.get(topic_a, "A").schedule_config["last_status"], "waiting_capacity")
+            self.assertEqual(service.schedule(), [])
+        with self.db.session() as session:
+            job = session.get(GenerationJob, ids[0])
+            self.assertEqual(job.owner_user_id, "B")
+            self.assertEqual(job.input_json["window"]["end"], "2026-12-10T01:00:00+00:00")
+
+    def test_personal_schedulers_do_not_take_opposite_user_locks_in_parallel(self):
+        from radar_backend.services import TopicService
+        service = TopicService(self.db, self.config, self.jobs)
+        self.config.presets = []
+        # A second scheduler must leave before locking any topic/user in its batch.
+        with self.db.session.begin() as session:
+            session.execute(sa.text("SELECT pg_advisory_xact_lock(48131622)"))
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                self.assertEqual(pool.submit(service.schedule).result(timeout=5), [])

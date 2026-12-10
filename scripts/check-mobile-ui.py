@@ -140,6 +140,41 @@ def verify_notifications(page):
     assert not page.locator('#inAppNotice').is_visible()
 
 
+def verify_schedule(page):
+    page.evaluate("""() => {
+      window.savedSchedule=null;
+      const original=mobileApi.request;
+      mobileApi.request=async (path,options) => {
+        if(path==='/topics/schedule-test/schedule') {
+          savedSchedule=options.body;
+          return {data:{schedule:{...savedSchedule,next_run_at:'2026-12-14T01:30:00Z'}}};
+        }
+        if(path==='/topics/schedule-test') return {data:{source:'user',label:'定时测试专题',schedule:{}}};
+        return original(path,options);
+      };
+      openTopicSchedule('schedule-test');
+    }""")
+    page.get_by_label('开启定时生成').wait_for()
+    assert not page.get_by_label('开启定时生成').is_checked()
+    page.get_by_label('开启定时生成').check()
+    page.get_by_label('执行频率').select_option('daily')
+    assert not page.locator('#scheduleWeekday').is_visible()
+    page.get_by_label('执行频率').select_option('weekly')
+    assert page.locator('#scheduleWeekday').is_visible()
+    page.get_by_label('星期', exact=True).select_option('0')
+    page.get_by_label('提交时间（北京时间）').fill('09:30')
+    page.get_by_label('每次查询最近多少天').fill('0')
+    page.get_by_role('button', name='保存定时设置', exact=True).click()
+    assert page.evaluate('savedSchedule') is None
+    page.get_by_label('每次查询最近多少天').fill('7')
+    page.get_by_role('button', name='保存定时设置', exact=True).click()
+    page.get_by_text('已保存。', exact=False).wait_for()
+    assert page.evaluate('savedSchedule') == {"enabled":True,"frequency":"weekly","weekday":0,
+                                             "hour":9,"minute":30,"lookback_days":7}
+    assert '2026-12-14 09:30' in page.locator('#contentBody').inner_text()
+    page.evaluate("closeContentPanel()")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--browser", default="chrome", choices=["chrome", "chromium"])
@@ -161,6 +196,7 @@ def main():
             for width in (320, 360, 412):
                 verify(page, width, output)
             verify_notifications(page)
+            verify_schedule(page)
             values = page.evaluate("""[
               readerTime('2026-12-09T18:00:00Z'),readerTime('2026-12-09 16:10'),readerTime('bad-date'),
               eventWindowLabel({start:'2026-12-09T16:00:00Z',end:'2026-12-10T16:00:00Z'}),

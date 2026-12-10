@@ -72,11 +72,15 @@ async def worker(jobs, pipeline, topics, *, once: bool, schedule: bool):
                 delay = min(delay * 2, 30)
 
     async def schedule_loop():
+        from fastapi import HTTPException
+
         while True:
             try:
                 await asyncio.to_thread(topics.schedule)
             except TRANSIENT_DATABASE_ERRORS as exc:
                 logger.warning("Scheduler database unavailable (%s)", type(exc).__name__)
+            except (HTTPException, ValueError) as exc:
+                logger.warning("Scheduler submission rejected (%s); retrying next tick", type(exc).__name__)
             await asyncio.sleep(30)
 
     async def notifications_loop():

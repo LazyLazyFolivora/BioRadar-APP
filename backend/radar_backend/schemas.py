@@ -168,6 +168,7 @@ class TopicView(BaseModel):
     push_enabled: bool
     execution_mode: Literal["local_agent"]
     created_at: datetime
+    schedule: dict = Field(default_factory=dict)
 
 
 class ReportSummary(ArticleSummary):

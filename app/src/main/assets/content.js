@@ -554,6 +554,74 @@ async function generateTopicReport(id) {
   }
 }
 
+function topicScheduleLabel(schedule = {}) {
+  if (schedule.last_status === 'invalid_skill') return '定时生成已暂停，研究配置需要管理员更新。';
+  if (!schedule.enabled) return '定时生成未开启；可手动运行专题。';
+  const frequency = schedule.frequency === 'daily' ? '每天' : '每周' + '一二三四五六日'[schedule.weekday ?? 0];
+  const time = String(schedule.hour ?? 9).padStart(2, '0') + ':' + String(schedule.minute ?? 0).padStart(2, '0');
+  const waiting = ({waiting_previous:'上一轮仍在处理，完成后再安排。',waiting_capacity:'任务较多，正在等待提交。'})[schedule.last_status] || '';
+  return frequency + ' ' + time + '（北京时间），查询最近 ' + (schedule.lookback_days || 7) + ' 天。' +
+    (waiting || (schedule.next_run_at ? '下次计划：' + readerTime(schedule.next_run_at) + '。' : ''));
+}
+
+async function openTopicSchedule(id) {
+  const serial = openContentPanel('定时生成');
+  const target = $('contentBody');
+  target.replaceChildren(notice('正在加载定时设置…'));
+  try {
+    const response = await mobileApi.request('/topics/' + encodeURIComponent(id), { params: {limit:1} });
+    if (!current('content', serial)) return;
+    if (response.data.source !== 'user') { target.replaceChildren(notice('平台专题的生成计划由管理员设置。')); return; }
+    const schedule = response.data.schedule || {};
+    const enabled = node('input'); enabled.type = 'checkbox'; enabled.checked = Boolean(schedule.enabled);
+    const frequency = node('select', 'form-field'); frequency.id = 'scheduleFrequency';
+    for (const [value, label] of [['daily','每天'],['weekly','每周']]) {
+      const option = node('option', '', label); option.value = value; frequency.append(option);
+    }
+    frequency.value = schedule.frequency || 'weekly';
+    const weekday = node('select', 'form-field'); weekday.id = 'scheduleWeekday';
+    [...'一二三四五六日'].forEach((day, index) => {
+      const option = node('option', '', '星期' + day); option.value = index; weekday.append(option);
+    });
+    weekday.value = String(schedule.weekday ?? 0);
+    const time = node('input', 'form-field'); time.type = 'time'; time.id = 'scheduleTime';
+    time.value = String(schedule.hour ?? 9).padStart(2,'0') + ':' + String(schedule.minute ?? 0).padStart(2,'0');
+    const lookback = node('input', 'form-field'); lookback.type = 'number'; lookback.min = '1'; lookback.max = '365';
+    lookback.id = 'scheduleLookback'; lookback.value = String(schedule.lookback_days || 7);
+    const field = (label, input) => { const el = node('label', 'form-label', label); el.htmlFor = input.id; return node('div', '', el, input); };
+    const dayField = field('星期', weekday);
+    frequency.onchange = () => { dayField.hidden = frequency.value !== 'weekly'; };
+    frequency.onchange();
+    const status = node('div', 'notice content-form-status'); status.setAttribute('role', 'status');
+    const save = button('保存定时设置', async () => {
+      const days = Number(lookback.value);
+      if (!/^\d{2}:\d{2}$/.test(time.value) || !Number.isInteger(days) || days < 1 || days > 365) {
+        status.textContent = '请选择有效时间，查询范围为 1～365 天。'; return;
+      }
+      const [hour, minute] = time.value.split(':').map(Number);
+      save.disabled = true; status.textContent = '正在保存…';
+      try {
+        const result = await mobileApi.request('/topics/' + encodeURIComponent(id) + '/schedule', {body:{
+          enabled:enabled.checked, frequency:frequency.value, weekday:Number(weekday.value), hour, minute, lookback_days:days
+        }});
+        if (!current('content', serial)) return;
+        target.replaceChildren(notice('已保存。' + topicScheduleLabel(result.data.schedule)),
+          button('返回专题', () => { closeContentPanel(); selectTopic(id); }, 'primary-btn'));
+      } catch (error) {
+        if (current('content', serial)) { status.textContent = message(error); save.disabled = false; }
+      }
+    }, 'primary-btn');
+    target.replaceChildren(node('h3', '', response.data.label),
+      node('label', 'form-label', enabled, ' 开启定时生成'), field('执行频率', frequency), dayField,
+      field('提交时间（北京时间）', time), field('每次查询最近多少天', lookback),
+      notice('到点后自动提交，完成时间取决于排队和资料量。每次按这里的最近天数查询，替代原需求中的日期范围；成功生成后通过应用内通知提醒。'),
+      notice('上一轮尚未完成时会等待；服务恢复后只安排最近一期。关闭定时不会取消已提交的任务。'),
+      save, status);
+  } catch (error) {
+    if (current('content', serial)) target.replaceChildren(notice(message(error), '', () => openTopicSchedule(id)));
+  }
+}
+
 async function openContentJobs() {
   const serial = openContentPanel('任务记录');
   const target = $('contentBody');

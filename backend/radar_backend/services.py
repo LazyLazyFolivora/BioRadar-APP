@@ -69,6 +69,7 @@ def topic_view(topic: Topic) -> dict:
         "push_enabled": False,
         "execution_mode": "local_agent",
         "created_at": topic.created_at,
+        "schedule": topic.schedule_config if topic.source == "user" else {},
     }
 
 
@@ -488,11 +489,16 @@ class TopicService:
         from .runtime_config import configuration_snapshot
 
         with configuration_snapshot(self.config, self.db) as (config, session):
-            topic = session.scalar(select(Topic).where(Topic.id == topic_id, visible(Topic, owner)))
+            topic = session.scalar(select(Topic).where(Topic.id == topic_id, visible(Topic, owner)).with_for_update())
             if not topic:
                 raise HTTPException(404, "专题不存在或无权访问")
             if topic.status != "active":
                 raise HTTPException(409, "专题已停用")
+            active = session.scalar(select(GenerationJob).where(
+                GenerationJob.topic_id == topic.id, GenerationJob.owner_user_id == owner,
+                GenerationJob.status.in_(["queued", "running"])).order_by(GenerationJob.created_at).limit(1))
+            if active:
+                return active
             skill_id = topic.recipe_json.get("skill_id")
             if skill_id and skill_id not in config.skills:
                 raise HTTPException(409, "专题指定的 Skill 已移除，请更新专题研究配置")
@@ -525,7 +531,92 @@ class TopicService:
         from .runtime_config import configuration_snapshot
 
         with configuration_snapshot(self.config, self.db) as (config, session):
-            return self._schedule(config, session, force=force)
+            ids = self._schedule(config, session, force=force)
+        # Personal schedules commit independently of platform preset submission.
+        with configuration_snapshot(self.config, self.db) as (config, session):
+            ids.extend(self._schedule_personal(config, session))
+        return ids
+
+    def configure_schedule(self, topic_id, owner, payload):
+        from .topic_schedule import next_slot
+
+        with self.db.session.begin() as session:
+            topic = session.scalar(select(Topic).where(
+                Topic.id == topic_id, Topic.owner_user_id == owner, Topic.source == "user",
+                Topic.status == "active").with_for_update())
+            if not topic:
+                raise HTTPException(404, "个人专题不存在或无权修改")
+            previous = topic.schedule_config or {}
+            values = payload.model_dump()
+            # A retry of the same save must not postpone the next run.
+            if all(previous.get(k) == v for k, v in values.items()):
+                return topic
+            topic.schedule_config = {
+                **values, "timezone": "Asia/Shanghai",
+                "revision": previous.get("revision", 0) + 1,
+                "next_run_at": next_slot(payload, now()).isoformat() if payload.enabled else None,
+                "last_job_id": previous.get("last_job_id"),
+                "last_submitted_at": previous.get("last_submitted_at"),
+                "last_status": "scheduled" if payload.enabled else "disabled",
+            }
+            session.flush()
+            return topic
+
+    def _schedule_personal(self, config, session):
+        from .topic_schedule import latest_slot, next_slot, settings_from_state
+
+        # Different batches may contain the same users in opposite order. Only one
+        # scheduler can acquire per-user submission locks across a batch at a time.
+        if not session.scalar(text("SELECT pg_try_advisory_xact_lock(48131622)")):
+            return []
+        stamp = now()
+        due = session.scalars(select(Topic).where(
+            Topic.source == "user", Topic.owner_user_id.is_not(None), Topic.status == "active",
+            Topic.schedule_config["enabled"].as_boolean().is_(True),
+            Topic.schedule_config["next_run_at"].as_string() <= stamp.isoformat(),
+            or_(Topic.schedule_config["retry_after"].as_string().is_(None),
+                Topic.schedule_config["retry_after"].as_string() <= stamp.isoformat()),
+        ).order_by(Topic.schedule_config["next_run_at"].as_string(), Topic.id)
+          .limit(100).with_for_update(skip_locked=True)).all()
+        ids = []
+        for topic in due:
+            state = dict(topic.schedule_config)
+            schedule = settings_from_state(state)
+            # Manual runs and scheduled runs share the same topic; never stack recurring work.
+            active = session.scalar(select(GenerationJob.id).where(
+                GenerationJob.topic_id == topic.id, GenerationJob.owner_user_id == topic.owner_user_id,
+                GenerationJob.status.in_(["queued", "running"])).limit(1))
+            if active:
+                topic.schedule_config = {**state, "last_status": "waiting_previous",
+                                         "retry_after": (stamp + timedelta(seconds=60)).isoformat()}
+                continue
+            slot = latest_slot(schedule, stamp)
+            skill_id = topic.recipe_json.get("skill_id")
+            if skill_id and skill_id not in config.skills:
+                topic.schedule_config = {**state, "enabled": False, "next_run_at": None,
+                                         "last_status": "invalid_skill"}
+                continue
+            try:
+                with session.begin_nested():
+                    job = self.jobs.submit(
+                        kind="topic_report", owner=topic.owner_user_id, topic_id=topic.id,
+                        prompt=topic.prompt, scope=topic.scope_json, skill_id=skill_id,
+                        recipe={**topic.recipe_json, "config_revision": topic.config_revision},
+                        key=f"schedule:{topic.id}:{state['revision']}:{slot.isoformat()}",
+                        window={"start": (slot - timedelta(days=schedule.lookback_days)).isoformat(),
+                                "end": slot.isoformat()}, _config=config, _session=session,
+                    )
+            except HTTPException as exc:
+                if exc.status_code != 429:
+                    raise
+                topic.schedule_config = {**state, "last_status": "waiting_capacity",
+                                         "retry_after": (stamp + timedelta(seconds=60)).isoformat()}
+                continue
+            ids.append(job.id)
+            topic.schedule_config = {**state, "next_run_at": next_slot(schedule, stamp).isoformat(),
+                                     "retry_after": None, "last_job_id": job.id,
+                                     "last_submitted_at": stamp.isoformat(), "last_status": "submitted"}
+        return ids
 
     def _schedule(self, config, session, *, force: bool) -> list[str]:
         ids = []

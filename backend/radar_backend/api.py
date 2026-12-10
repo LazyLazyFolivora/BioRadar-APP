@@ -29,6 +29,7 @@ from .schemas import (
 from .services import ContentService, TopicService, compile_view, job_view, topic_view
 from .storage import Database, GenerationJob, Notification, TopicSubscription
 from .workers import worker_status
+from .topic_schedule import TopicScheduleRequest
 
 PREFIX = "/api/v1/mobile"
 logger = logging.getLogger(__name__)
@@ -410,6 +411,11 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     @app.post(PREFIX + "/topics/{topic_id}/runs", status_code=202, response_model=Envelope[JobView])
     def run_topic(topic_id: UUID, owner: User, key: Key):
         return Envelope(data=job_view(topics.run(str(topic_id), owner, key)), message="专题运行任务已提交")
+
+    @app.post(PREFIX + "/topics/{topic_id}/schedule", response_model=Envelope[TopicDetail])
+    def configure_topic_schedule(topic_id: UUID, payload: TopicScheduleRequest, owner: User):
+        topics.configure_schedule(str(topic_id), owner, payload)
+        return topic_detail(topic_id, owner, limit=1, cursor=None)
 
     @app.get(PREFIX + "/pulse", response_model=Envelope[dict])
     def pulse(

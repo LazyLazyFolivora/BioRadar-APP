@@ -350,6 +350,7 @@ async function renderReports() {
       overlapStatus(response),
       selected?.recipe && mobileApi.contentBackend && node('div', 'form-row content-actions',
         mobileApi.canGenerate && button('运行专题', () => generateTopicReport(topicId)),
+        mobileApi.canGenerate && selected.source === 'user' && button('定时生成', () => openTopicSchedule(topicId)),
         button(selected.subscribed ? '取消关注' : '关注专题', async () => {
           try {
             const result = await mobileApi.request('/topics/' + encodeURIComponent(topicId) + '/subscribe', { body: { push: !selected.subscribed } });
@@ -357,6 +358,7 @@ async function renderReports() {
             if (current('topics', serial)) renderReports();
           } catch (error) { toast(message(error)); }
         })),
+      selected?.source === 'user' && node('p', 'inline-status', topicScheduleLabel(selected.schedule)),
       ...reports.map(reportCard),
       !reports.length && fallbackEmpty(response, '该专题暂无可阅读的报告。'),
       node('div', 'form-row content-actions',
