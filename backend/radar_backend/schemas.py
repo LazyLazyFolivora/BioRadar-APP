@@ -89,6 +89,7 @@ class ResearchStartRequest(GenerateRequest):
     request_id: UUID
     kind: Literal["brief", "topic_report"]
     title: str = Field(default="", max_length=200)
+    additional_requirements: str = Field(default="", max_length=2000)
     lookback_days: int = Field(default=7, ge=1, le=365)
     schedule: TopicScheduleRequest | None = None
     template_id: UUID | None = None

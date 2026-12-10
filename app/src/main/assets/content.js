@@ -84,7 +84,11 @@ async function openTagPage(tagId, page = 1, column = '') {
 }
 
 function documentNotices(article) {
-  return list(article.corrections).slice().reverse().map(change => node('aside',
+  const changes = list(article.corrections).slice();
+  if (article.withdrawn && !changes.some(change => change.type === 'withdrawal')) {
+    changes.push({type:'withdrawal', summary:'此报告已撤回，保留正文供核对，不应继续作为当前结论引用。'});
+  }
+  return changes.reverse().map(change => node('aside',
     'document-change ' + (change.type === 'withdrawal' ? 'withdrawal-notice' : ''),
     node('strong', '', (change.type === 'withdrawal' ? (article.withdrawn ? '本文已撤回' : '历史撤回记录') : ({ terminal_closure: '事项已结案', correction: '内容已更正' })[change.type]) || '内容更新'),
     change.at && node('small', '', readerTime(change.at)),
@@ -446,7 +450,7 @@ function readerProse(value) {
 
 async function openGeneratedArticle(id, report = false) {
   readerRoute('article:' + id, () => openGeneratedArticle(id, report));
-  const serial = openContentPanel(report ? '专题简报' : '快讯正文');
+  const serial = openContentPanel(report ? '专题报告' : '快讯正文');
   const target = $('contentBody');
   target.replaceChildren(notice('加载正文…'));
   try {
@@ -498,7 +502,7 @@ async function openGeneratedArticle(id, report = false) {
     const body = node('article', 'reader-article' + (report ? ' reader-report' : '') + (article.withdrawn ? ' withdrawn-document' : ''),
       node('div', 'article-kicker', report ? '专题研究' : '药研快讯'),
       node('h2', '', article.title),
-      ...(article.is_demo || response.mock ? [notice('合成测试内容，用于验收流程，不代表真实行业事件。', 'coverage')] : []),
+      ...(article.is_demo || response.mock ? [notice('演示数据：用于验收流程，不代表真实行业事件。', 'coverage')] : []),
       node('div', 'article-meta', article.published_at ? '发布于 ' + readerTime(article.published_at) + '（北京时间）' : ''),
       node('p', 'content-summary', readerProse(article.lead || article.summary)),
       entityTagChips(article.entity_tags),
@@ -506,7 +510,7 @@ async function openGeneratedArticle(id, report = false) {
       article.commentary_stats?.folded_mention_count > 0 && node('p', 'article-limitation', '另有 ' + article.commentary_stats.folded_mention_count + ' 位提及；评议人数不代表事实可靠程度。'),
       ...(list(article.coverage?.gaps).length ? [node('p', 'article-limitation', '本文依据已取得的资料整理，部分问题尚需更多资料支持。')] : []),
       ...documentNotices(article),
-      ...(list(article.toc).length ? [node('nav', 'article-toc', node('strong', '', '目录'), ...article.toc.map(t => button(t.text, () => document.getElementById('block-' + t.block_id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 'text-button')))] : []),
+      ...(list(article.toc).length ? [node('details', 'reader-options article-toc', node('summary', '', '目录'), ...article.toc.map(t => button(t.text, () => document.getElementById('block-' + t.block_id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 'text-button')))] : []),
       ...sections, node('footer', 'article-sources', node('h3', '', '参考来源'), ...citations),
       documentConfidence(article), documentFeedback(article),
       ...(report ? list(article.exportable_formats).filter(f => ['md', 'docx'].includes(f)).map(format => button('导出 ' + format.toUpperCase(), async () => {

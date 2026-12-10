@@ -7616,6 +7616,12 @@
             "title": "Title",
             "default": ""
           },
+          "additional_requirements": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Additional Requirements",
+            "default": ""
+          },
           "lookback_days": {
             "type": "integer",
             "maximum": 365.0,

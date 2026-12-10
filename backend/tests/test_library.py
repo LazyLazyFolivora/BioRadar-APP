@@ -98,6 +98,96 @@ class LibraryTests(unittest.TestCase):
             self.assertEqual(session.scalar(sa.select(sa.func.count()).select_from(GenerationJob)), 1)
         self.assertEqual(self.topics.list("B", view="mine"), [])
 
+    def test_reader_topic_retains_requirements_and_window_when_retrying(self):
+        payload = ResearchStartRequest(request_id=uuid4(), kind="topic_report", prompt="比较 ADC 管线",
+            additional_requirements="关注中国市场", date_range={"start":"2021-01-01", "end":"2026-12-10"})
+        first = start_research(self.db, self.config, self.jobs, "A", payload)
+        with self.db.session.begin() as session:
+            session.get(GenerationJob, first.id).status = "failed"
+        retry = self.topics.run(first.topic_id, "A", "retry-reader")
+        self.assertEqual(retry.topic_id, first.topic_id)
+        self.assertEqual(retry.input_json["window"], first.input_json["window"])
+        self.assertEqual(retry.input_json["prompt"], first.input_json["prompt"])
+        self.assertIn("关注中国市场", retry.input_json["prompt"])
+        self.assertEqual(self.topics.run(first.topic_id, "A", "double-click").id, retry.id)
+        unrestricted = start_research(self.db, self.config, self.jobs, "A",
+            ResearchStartRequest(request_id=uuid4(), kind="topic_report", prompt="比较历史管线"))
+        self.assertIsNone(unrestricted.input_json["window"])
+
+    def test_reader_directory_state_privacy_publication_and_paging(self):
+        from radar_backend.topic_directory import reader_directory
+        from radar_backend.storage import TopicSubscription, UserContentReview
+        def directory(owner="A", view="mine", **kwargs):
+            return reader_directory(self.db, self.config, owner, view=view, **kwargs)
+        payload = ResearchStartRequest(request_id=uuid4(), kind="topic_report", prompt="比较 ADC 管线")
+        job = start_research(self.db, self.config, self.jobs, "A", payload)
+        self.assertEqual(directory()["live_topics"][0]["latest_job"]["status"], "queued")
+        self.assertIsNone(directory()["live_topics"][0]["latest_report"])
+        self.assertEqual(directory("B")["live_topics"], [])
+        with self.db.session.begin() as session:
+            public = Topic(source="platform", kind="topic_report", title="公开专题", prompt="公开需求")
+            empty = Topic(source="platform", kind="topic_report", title="空专题", prompt="公开需求")
+            session.add_all([public, empty]); session.flush()
+            session.add(TopicSubscription(topic_id=public.id, user_id="A", push=True))
+            private = Content(kind="topic_report", source="user", owner_user_id="A", topic_id=job.topic_id,
+                requested_at=now(), published_at=now(), dedupe_key="private-report")
+            session.add(private); session.flush()
+            session.add(ContentRevision(content_id=private.id, revision=1, title="我的报告", summary="摘要", body="正文", sections_json=[]))
+            row = session.get(GenerationJob, job.id)
+            row.status, row.result_content_id = "succeeded", private.id
+        mine = directory()["live_topics"]
+        self.assertEqual(len(mine), 1)  # Following public topics must not pollute My Topics.
+        self.assertEqual(mine[0]["latest_report"]["doc_id"], private.id)
+        self.assertEqual(mine[0]["publication_status"], "pending")
+        self.assertEqual(directory(view="recommended")["live_topics"], [])
+        with self.db.session.begin() as session:
+            copy = Content(kind="topic_report", source="platform", topic_id=public.id,
+                requested_at=now(), published_at=now(), dedupe_key="copy")
+            session.add(copy); session.flush()
+            session.add(ContentRevision(content_id=copy.id, revision=1, title="公开报告", summary="摘要", body="正文", sections_json=[]))
+            session.flush()
+            session.add(ContentReuse(content_id=copy.id, source_content_id=private.id, source_revision=1, approved_by="editor"))
+            session.add(UserContentReview(content_id=private.id, content_revision=1, status="approved", actor="editor"))
+        recommendations = directory("B", view="recommended")["live_topics"]
+        self.assertEqual([r["latest_report"]["doc_id"] for r in recommendations], [copy.id])
+        self.assertIsNone(recommendations[0]["latest_job"])
+        self.assertEqual(directory()["live_topics"][0]["publication_status"], "published")
+        with self.db.session.begin() as session:
+            session.get(Content, copy.id).status = "withdrawn"
+        self.assertEqual(directory("B", view="recommended")["live_topics"], [])
+        self.assertEqual(directory()["live_topics"][0]["publication_status"], "withdrawn")
+        self.assertEqual(self.contents.detail(private.id, "A").title, "我的报告")
+        with self.assertRaises(HTTPException):
+            self.contents.detail(private.id, "B")
+        second = start_research(self.db, self.config, self.jobs, "A", payload.model_copy(update={"request_id":uuid4()}))
+        page1 = directory(limit=1)
+        page2 = directory(limit=1, offset=page1["next_offset"])
+        self.assertEqual(page1["live_topics"][0]["topic_id"], second.topic_id)
+        self.assertEqual(page2["live_topics"][0]["topic_id"], job.topic_id)
+        self.assertIsNone(page2["next_offset"])
+
+    def test_reader_directory_has_consistent_snapshot_during_completion(self):
+        from radar_backend.topic_directory import reader_directory
+        from radar_backend.documents import decorate_summaries
+        job = start_research(self.db, self.config, self.jobs, "A", ResearchStartRequest(
+            request_id=uuid4(), kind="topic_report", prompt="比较 ADC 管线"))
+        def complete_while_reading(session, items, owner):
+            with self.db.session.begin() as writer:
+                report = Content(kind="topic_report", source="user", owner_user_id="A", topic_id=job.topic_id,
+                    requested_at=now(), published_at=now(), dedupe_key="concurrent-report")
+                writer.add(report); writer.flush()
+                writer.add(ContentRevision(content_id=report.id, revision=1, title="完成的报告", summary="摘要", body="正文", sections_json=[]))
+                row = writer.get(GenerationJob, job.id)
+                row.status, row.result_content_id = "succeeded", report.id
+            return decorate_summaries(session, items, owner)
+        with patch("radar_backend.topic_directory.decorate_summaries", side_effect=complete_while_reading):
+            before = reader_directory(self.db, self.config, "A", view="mine")["live_topics"][0]
+        self.assertEqual(before["latest_job"]["status"], "queued")
+        self.assertIsNone(before["latest_report"])
+        after = reader_directory(self.db, self.config, "A", view="mine")["live_topics"][0]
+        self.assertEqual(after["latest_job"]["status"], "succeeded")
+        self.assertEqual(after["latest_job"]["result_id"], after["latest_report"]["doc_id"])
+
     def test_start_template_privacy_kind_and_followed_directory(self):
         from radar_backend.storage import TopicSubscription
         private = self.brief()

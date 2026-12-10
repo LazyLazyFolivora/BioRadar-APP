@@ -419,16 +419,11 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     ):
         scope = scope_filter(space_code)
         if directory:
-            entries = topics.list(owner, scope, limit=limit + 1, offset=offset, pinned_only=pinned_only, view=view)
-            recommended = contents.recommended_report(scope) if offset == 0 and not pinned_only else None
-            if recommended:
-                with db.session.begin() as session:
-                    receive(session, owner, recommended.id)
-            return Envelope(data={
-                "live_topics": entries[:limit],
-                "next_offset": offset + limit if len(entries) > limit else None,
-                "recommended_report": summary_v11(recommended) if recommended else None,
-            }, mock=bool(recommended and recommended.is_demo))
+            from .topic_directory import reader_directory
+            result = reader_directory(db, config, owner, view=view, scope=scope, limit=limit,
+                                      offset=offset, pinned_only=pinned_only)
+            return Envelope(data=result, mock=any(
+                (item["latest_report"] or {}).get("is_demo") for item in result["live_topics"]))
 
         available = topics.list(owner, scope)
         reports = []

@@ -526,14 +526,14 @@ class TopicService:
             return self.jobs.submit(
                 kind=topic.kind,
                 owner=owner,
-                prompt=topic.prompt,
+                prompt=topic.recipe_json.get("objective") or topic.prompt,
                 scope=topic.scope_json,
                 key=key,
                 topic_id=topic.id,
                 skill_id=skill_id,
                 recipe={**topic.recipe_json, "config_revision": topic.config_revision},
                 window={"start": (stamp - timedelta(days=topic.lookback_days)).isoformat(),
-                        "end": stamp.isoformat()} if topic.kind == "brief" else None,
+                        "end": stamp.isoformat()} if topic.kind == "brief" else topic.recipe_json.get("research_window"),
                 _config=config,
                 _session=session,
             )

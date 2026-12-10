@@ -84,7 +84,8 @@ def decorate_summaries(session, items, owner=None):
         else {}
     )
     changed = set(
-        session.scalars(select(DocumentChange.content_id).where(DocumentChange.content_id.in_(ids)))
+        session.scalars(select(DocumentChange.content_id).where(
+            DocumentChange.content_id.in_(ids), DocumentChange.kind == "correction"))
     )
     from .media import cards_media
     snapshots = {}

@@ -216,7 +216,7 @@ def verify_profile_navigation(page, width, output):
     assert not page.locator('#environmentBadge').is_visible()
     page.locator('#tab-profile .profile-menu-item').nth(1).click()
     assert page.locator('#contentTitle').inner_text() == '使用说明'
-    assert '提交后直接开始' in page.locator('#contentBody').inner_text()
+    assert '提交后自动进入“我的专题”' in page.locator('#contentBody').inner_text()
     page.evaluate('bioBack()')
     assert page.locator('#tab-profile').is_visible()
     page.locator('#tab-profile .profile-menu-item').nth(2).click()
@@ -332,39 +332,83 @@ def verify_library(page, width, output):
 def verify_reader_topics(page, width, output):
     page.evaluate(FIXTURES)
     page.evaluate("""() => {
-      window.researchRequests=[];window.researchFailOnce=true;
+      window.researchRequests=[];window.researchFailOnce=true;window.topicStage='queued';window.topicSubmitted=false;
+      const report={id:'reader-report',doc_id:'reader-report',title:'ADC 竞争研究报告',summary:'临床证据与竞争差异',
+        published_at:'2026-12-10 10:00',is_demo:true,exportable_formats:['docx'],
+        toc:[{text:'核心判断',block_id:'heading'}],citations:[{id:'c1',card_id:'card1',citation_no:1,
+          support_level:'stated_plan',support_note:'这项试验尚在计划阶段。',reader_sources:[{name:'公开研究资料',title:'临床试验计划'}]}],
+        blocks:[{type:'heading',block_id:'heading',text:'核心判断'},
+          {type:'paragraph',block_id:'p1',text:'试验计划推进。',nature:'judgment',citation_ids:['c1']}]};
+      window.readerReport=report;
       const original=mobileApi.request;
       mobileApi.request=async(path,options={})=>{
         if(path==='/topics') return {data:{live_topics: options.params?.view==='mine' ?
-          [{topic_id:'mine-topic',title:'我的测试研究',source:'user',prompt:'测试研究问题',schedule:{}}] :
-          [{topic_id:'public-topic',title:'平台测试研究',source:'platform',prompt:'测试公开研究'}],next_offset:null}};
+          (topicSubmitted?[{topic_id:'mine-topic',title:'我的测试研究',source:'user',prompt:'测试研究问题',schedule:{},
+            latest_job:{job_id:'new-report',status:topicStage},latest_report:topicStage==='succeeded'?report:null,
+            publication_status:'pending'}]:[]) :
+          [{topic_id:'public-topic',title:'平台测试研究',source:'platform',prompt:'测试公开研究',latest_report:report}],next_offset:null}};
+        if(path==='/reports/reader-report')return {mock:true,data:readerReport};
+        if(path==='/reports/reader-report/export'){window.exportRequested=options.params.format;return {data:{exported:true}};}
+        if(path==='/topics/mine-topic/runs'){window.topicStage='queued';return {data:{job_id:'new-report',status:'queued'}};}
         if(path==='/research/start') {
           researchRequests.push(options.body);
           if(researchFailOnce){researchFailOnce=false;throw Error('连接暂时中断，请重试');}
+          topicSubmitted=true;
           return {data:{job:{job_id:'new-report',kind:'topic_report',status:'queued'}}};
         }
         if(path==='/jobs/new-report/status') return {data:{job_id:'new-report',status:'queued'}};
         return original(path,options);
       };
-      switchTab('topics');
+      state.topicView='recommended';state.topic='';switchTab('topics');
     }""")
-    page.get_by_role('button', name='平台测试研究', exact=True).wait_for()
-    page.locator('#reportList .reader-tabs').get_by_role('button', name='我的', exact=True).click()
-    page.get_by_role('button', name='我的测试研究', exact=True).wait_for()
-    page.get_by_role('button', name='＋ 新建专题', exact=True).click()
-    page.locator('#briefPrompt').fill('比较 ADC 项目进展及临床证据')
-    assert not page.locator('#researchAutomatic').is_checked()
+    page.get_by_role('button', name='阅读专题', exact=True).click()
+    page.locator('.reader-report').wait_for()
+    assert '演示数据' in page.locator('#contentBody').inner_text()
+    page.locator('.article-toc summary').click()
+    page.locator('.article-toc button').click()
+    page.get_by_role('button', name='查看来源 1', exact=True).first.click()
+    assert page.locator('#citation-1').get_attribute('open') is not None
+    assert '尚在计划阶段' in page.locator('#contentBody').inner_text()
+    page.get_by_role('button', name='导出 DOCX', exact=True).click()
+    assert page.evaluate('exportRequested') == 'docx'
+    page.evaluate('closeContentPanel()')
+    page.locator('#reportList .reader-tabs').get_by_role('button', name='我的专题', exact=True).click()
+    page.get_by_text('还没有定制专题。', exact=False).wait_for()
+    page.get_by_role('button', name='＋ 定制专题', exact=True).click()
+    page.locator('#topicPrompt').fill('比较 ADC 项目进展及临床证据')
+    page.locator('#topicTitle').fill('我的测试研究')
+    assert page.locator('#researchAutomatic').count() == 0
+    page.get_by_text('更多要求（选填）', exact=True).click()
+    page.locator('#topicExtra').fill('重点关注中国市场')
     page.screenshot(path=str(output / f'new-topic-{width}.png'))
-    page.get_by_role('button', name='开始生成', exact=True).click()
+    page.get_by_role('button', name='提交生成', exact=True).click()
     page.get_by_text('连接暂时中断，请重试', exact=True).wait_for()
-    page.get_by_role('button', name='开始生成', exact=True).click()
-    page.get_by_text('正在排队，等待开始处理', exact=True).wait_for()
+    page.get_by_role('button', name='提交生成', exact=True).click()
+    page.locator('.topic-reader-card').get_by_text('排队中', exact=True).wait_for()
+    assert not page.locator('#contentOverlay').is_visible()
     assert page.evaluate('researchRequests.length') == 2
     assert page.evaluate('researchRequests[0].request_id===researchRequests[1].request_id')
     assert page.evaluate('researchRequests[1].kind') == 'topic_report'
-    assert page.evaluate('researchRequests[1].schedule') is None
-    page.get_by_role('button', name='返回我的专题', exact=True).click()
-    page.get_by_role('button', name='我的测试研究', exact=True).wait_for()
+    assert page.evaluate('researchRequests[1].additional_requirements') == '重点关注中国市场'
+    assert page.evaluate('researchRequests[1].date_range || null') is None
+    page.evaluate("topicStage='running'")
+    page.locator('.topic-reader-card').get_by_text('正在生成', exact=True).wait_for(timeout=12000)
+    page.screenshot(path=str(output / f'topic-pending-{width}.png'))
+    page.evaluate("topicStage='failed'")
+    page.get_by_role('button', name='重试生成', exact=True).wait_for(timeout=12000)
+    page.get_by_role('button', name='重试生成', exact=True).click()
+    page.locator('.topic-reader-card').get_by_text('排队中', exact=True).wait_for()
+    page.evaluate("topicStage='succeeded'")
+    page.get_by_role('button', name='阅读专题', exact=True).wait_for(timeout=12000)
+    assert page.locator('.topic-reader-card').count() == 1
+    assert '待平台审核' in page.locator('.topic-reader-card').inner_text()
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    page.screenshot(path=str(output / f'topic-ready-{width}.png'))
+    page.get_by_role('button', name='阅读专题', exact=True).click()
+    page.locator('.reader-report').wait_for()
+    page.evaluate("readerReport.withdrawn=true;openGeneratedArticle('reader-report',true)")
+    page.get_by_text('本文已撤回', exact=True).wait_for()
+    page.evaluate('closeContentPanel()')
     page.evaluate('refreshConnection()')
     assert page.evaluate('readerTrail.length') == 0
 
@@ -393,8 +437,8 @@ def verify_late_root_response(page):
       const original=mobileApi.request;
       mobileApi.request=async(path,options={})=>{
         if(path==='/feed') return await new Promise(resolve=>{releaseFeed=()=>resolve({status:'normal',data:{items:[]}});});
-        if(path==='/jobs') {rootJobCalls++;return {data:[{job_id:'pending-report',kind:'topic_report',
-          status:rootJobCalls>=3?'succeeded':'queued'}]};}
+        if(path==='/topics') {rootJobCalls++;return {data:{live_topics:[{topic_id:'pending-topic',title:'后台专题',
+          latest_job:{job_id:'pending-report',status:rootJobCalls>=3?'failed':'queued'}}]}};}
         return original(path,options);
       };
       generatedFeed.mine=false;void renderGeneratedFeed();
@@ -403,7 +447,7 @@ def verify_late_root_response(page):
     page.wait_for_function('() => rootJobCalls>=2 && releaseFeed!==null')
     page.evaluate('releaseFeed()')
     page.wait_for_function('() => rootJobCalls>=3', timeout=12000)
-    page.wait_for_function("() => !$('reportList').textContent.includes('专题报告排队中')")
+    page.get_by_role('button', name='重试生成', exact=True).wait_for()
 
 
 def verify_processing(page, output):

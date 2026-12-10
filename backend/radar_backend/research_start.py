@@ -30,7 +30,11 @@ def start_research(db, config, jobs, owner, payload):
             if not template:
                 raise HTTPException(404, "参考主题不存在或已停止推荐")
             recipe = deepcopy(template.recipe_json)
-        recipe.update(objective=payload.prompt, scope=payload.scope, questions=[payload.prompt])
+        objective = payload.prompt
+        if payload.additional_requirements.strip():
+            objective += "\n\n补充要求：\n" + payload.additional_requirements.strip()
+        recipe.update(objective=objective, scope=payload.scope, questions=[objective],
+                      additional_requirements=payload.additional_requirements.strip())
         if payload.kind == "topic_report":
             recipe["plan_on_run"] = True
         skill_id = recipe.get("skill_id")
@@ -50,9 +54,12 @@ def start_research(db, config, jobs, owner, payload):
                           lookback_days=payload.lookback_days, schedule_config=schedule)
             session.add(topic)
             session.flush()
-        window = (payload.date_range.window() if payload.date_range else
-                  {"start":(stamp-timedelta(days=payload.lookback_days)).isoformat(),"end":stamp.isoformat()})
-        job = jobs.submit(kind=payload.kind, owner=owner, key=key, prompt=payload.prompt, scope=payload.scope,
+        window = payload.date_range.window() if payload.date_range else None
+        if window is None and (payload.kind == "brief" or automatic):
+            window = {"start":(stamp-timedelta(days=payload.lookback_days)).isoformat(),"end":stamp.isoformat()}
+        if topic and payload.kind == "topic_report":
+            topic.recipe_json = {**recipe, "research_window": window}
+        job = jobs.submit(kind=payload.kind, owner=owner, key=key, prompt=objective, scope=payload.scope,
                           topic_id=topic.id if topic else None, recipe=recipe, skill_id=skill_id, window=window,
                           _session=session, _config=effective)
         job.input_json = {**job.input_json, "start_request_hash":fingerprint}
