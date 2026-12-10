@@ -55,6 +55,9 @@ def article_summary(content: Content, revision: ContentRevision) -> ArticleSumma
 def topic_view(topic: Topic) -> dict:
     return {
         "topic_id": topic.id,
+        "kind": topic.kind,
+        "lookback_days": topic.lookback_days,
+        "origin_topic_id": topic.origin_topic_id,
         "label": topic.title,
         "title": topic.title,
         "source": topic.source,
@@ -427,10 +430,10 @@ class TopicService:
 
     def list(
         self, owner: str, scope: dict | None = None, *, limit: int = 200, offset: int = 0,
-        pinned_only: bool = False,
+        pinned_only: bool = False, kind: str = "topic_report",
     ) -> list[dict]:
         with self.db.session() as session:
-            query = select(Topic).where(visible(Topic, owner), Topic.status == "active")
+            query = select(Topic).where(visible(Topic, owner), Topic.status == "active", Topic.kind == kind)
             if scope:
                 query = query.where(Topic.scope_json.contains(scope))
             if pinned_only:
@@ -485,15 +488,25 @@ class TopicService:
             session.flush()
             return topic
 
-    def run(self, topic_id: str, owner: str, key: str) -> GenerationJob:
+    def run(self, topic_id: str, owner: str, key: str, *, expected_kind=None) -> GenerationJob:
         from .runtime_config import configuration_snapshot
 
         with configuration_snapshot(self.config, self.db) as (config, session):
             topic = session.scalar(select(Topic).where(Topic.id == topic_id, visible(Topic, owner)).with_for_update())
             if not topic:
                 raise HTTPException(404, "专题不存在或无权访问")
+            if expected_kind and topic.kind != expected_kind:
+                raise HTTPException(404, "该类型的定制配置不存在")
             if topic.status != "active":
                 raise HTTPException(409, "专题已停用")
+            previous = session.scalar(select(GenerationJob).where(
+                GenerationJob.idempotency_scope == f"user:{owner}:{topic.kind}",
+                GenerationJob.idempotency_key == key))
+            if previous:
+                if (previous.topic_id != topic.id or
+                        (previous.input_json.get("recipe") or {}).get("config_revision") != topic.config_revision):
+                    raise HTTPException(409, "该幂等键已经用于不同的配置")
+                return previous
             active = session.scalar(select(GenerationJob).where(
                 GenerationJob.topic_id == topic.id, GenerationJob.owner_user_id == owner,
                 GenerationJob.status.in_(["queued", "running"])).order_by(GenerationJob.created_at).limit(1))
@@ -503,8 +516,9 @@ class TopicService:
             if skill_id and skill_id not in config.skills:
                 raise HTTPException(409, "专题指定的 Skill 已移除，请更新专题研究配置")
             # A public topic's user-triggered run stays private, with its explicit method.
+            stamp = now()
             return self.jobs.submit(
-                kind="topic_report",
+                kind=topic.kind,
                 owner=owner,
                 prompt=topic.prompt,
                 scope=topic.scope_json,
@@ -512,6 +526,8 @@ class TopicService:
                 topic_id=topic.id,
                 skill_id=skill_id,
                 recipe={**topic.recipe_json, "config_revision": topic.config_revision},
+                window={"start": (stamp - timedelta(days=topic.lookback_days)).isoformat(),
+                        "end": stamp.isoformat()} if topic.kind == "brief" else None,
                 _config=config,
                 _session=session,
             )
@@ -525,7 +541,7 @@ class TopicService:
             stored = session.get(AdminConfiguration, 1)
             presets = ConfigDocument.model_validate(stored.data).presets if stored else self.config.presets
             sync_topics(session, presets)
-        return sum(p.kind == "topic" for p in presets)
+        return len(presets)
 
     def schedule(self, *, force: bool = False) -> list[str]:
         from .runtime_config import configuration_snapshot
@@ -599,7 +615,7 @@ class TopicService:
             try:
                 with session.begin_nested():
                     job = self.jobs.submit(
-                        kind="topic_report", owner=topic.owner_user_id, topic_id=topic.id,
+                        kind=topic.kind, owner=topic.owner_user_id, topic_id=topic.id,
                         prompt=topic.prompt, scope=topic.scope_json, skill_id=skill_id,
                         recipe={**topic.recipe_json, "config_revision": topic.config_revision},
                         key=f"schedule:{topic.id}:{state['revision']}:{slot.isoformat()}",
@@ -629,14 +645,12 @@ class TopicService:
                 "start": datetime.fromtimestamp(end - interval, timezone.utc).isoformat(),
                 "end": datetime.fromtimestamp(end, timezone.utc).isoformat(),
             }
-            topic = None
-            if preset.kind == "topic":
-                topic = session.scalar(select(Topic).where(Topic.preset_key == preset.key))
-                if not topic:
-                    raise RuntimeError("Run import-presets before starting scheduler")
-            version = digest([preset.model_dump(), topic.config_revision if topic else 1])[:12]
+            topic = session.scalar(select(Topic).where(Topic.preset_key == preset.key))
+            if not topic:
+                raise RuntimeError("Run import-presets before starting scheduler")
+            version = digest([preset.model_dump(), topic.config_revision, topic.id])[:12]
             job = self.jobs.submit(
-                kind="topic_report" if topic else "brief",
+                kind="topic_report" if preset.kind == "topic" else "brief",
                 owner=None,
                 prompt=preset.prompt,
                 scope=preset.scope,

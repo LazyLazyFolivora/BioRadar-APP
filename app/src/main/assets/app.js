@@ -154,6 +154,8 @@ function openUsageGuide() {
   const sections = [
     ['快讯和专题怎么选？', '快讯：围绕一项近期变化生成短文，快速了解发生了什么。', '专题：保存一组研究问题，比较和解释多条资料，同一专题可以积累多篇报告。'],
     ['生成快讯', '快讯页 → 生成快讯 → 输入问题、选择日期 → 提交。日期按北京时间计算，包含开始和结束当天。', '个人结果在“我的快讯”中查看，平台快讯与个人快讯分别展示。'],
+    ['定制快讯', '快讯页 → 定制快讯 → 新建：保存名称、关注问题和最近天数。之后可以生成一期、编辑需求或开启定时生成。保存配置不会立即生成文章。'],
+    ['推荐主题和内容复用', '快讯和专题页都可以进入推荐主题。已有文章可以直接阅读，不会重新生成；加入我的定制后，可按自己的需要设置生成计划。', '个人内容不会自动公开。管理员筛选、收录并审核发布后，才成为其他用户可读的平台文章。'],
     ['创建并运行专题', '专题页 → 定制专题 → 描述需求 → 生成研究提纲 → 确认名称 → 保存活专题 → 运行专题。', '保存专题只保存研究需求。运行专题后，才会生成报告正文。'],
     ['定时生成', '在自己的专题详情中点击“定时生成”，明确开启并选择每天或每周、北京时间和最近多少天的资料范围。', '保存后查看下次计划。关闭定时不会取消已提交任务；上一轮尚未结束时会等待，停机恢复只安排最近一期。', '关注专题只接收新内容通知，不会自动开启定时生成。平台专题的计划由管理员设置。'],
     ['进度和完成通知', '主页面右上角的清单图标是任务记录，铃铛是通知。铃铛红点表示有未读消息。', '提交成功后可以先浏览，任务会在后台继续。生成完成后在 App 内提醒，点击通知可查看结果。', '关闭 App 后不会发送手机通知栏推送；重新登录同一账号仍可查看未读通知。任务失败原因请到任务记录查看。'],
@@ -365,6 +367,7 @@ async function renderReports() {
       const suggested = !offset && !recommended && entries.find(topic => topic.source === 'platform');
       const move = to => { state.topicOffset = to; renderReports(); };
       target.replaceChildren(...[
+        mobileApi.canGenerate && button('推荐主题 · 直接阅读或加入定制', () => openTopicLibrary('topic_report')),
         recommended && node('section', 'topic-recommendation', node('h2', '', '推荐阅读'), reportCard(recommended)),
         suggested && node('section', 'topic-recommendation', node('h2', '', '推荐专题'),
           button(suggested.label, () => selectTopic(suggested.topic_id), 'topic-directory-item'),
@@ -396,6 +399,8 @@ async function renderReports() {
           } catch (error) { toast(message(error)); }
         })),
       selected?.source === 'user' && node('p', 'inline-status', topicScheduleLabel(selected.schedule)),
+      selected?.origin_topic_id && button('查看来源主题的已有内容', () => openLibraryTopic(selected.origin_topic_id)),
+      selected?.source === 'platform' && mobileApi.canGenerate && button('加入我的定制并设置生成计划', () => openLibraryTopic(topicId)),
       ...reports.map(reportCard),
       !reports.length && fallbackEmpty(response, '该专题暂无可阅读的报告。'),
       node('div', 'form-row content-actions',

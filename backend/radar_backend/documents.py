@@ -182,7 +182,8 @@ def dispatch_notifications(db, batch_size=100):
         owners = session.scalars(query.order_by(TopicSubscription.user_id).limit(batch_size)).all()
         for owner in owners:
             receive(session, owner, content.id)
-            add_notice(session, owner, content, "topic_update", "专题已发布新的研究内容。", event.event_key)
+            label = "快讯主题" if content.kind == "brief" else "专题"
+            add_notice(session, owner, content, "topic_update", f"你关注的{label}已发布新内容。", event.event_key)
         if owners:
             event.after_user = owners[-1]
         event.done = len(owners) < batch_size

@@ -13,10 +13,10 @@ from uuid import UUID, uuid5
 from cryptography.fernet import Fernet
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 
 from .config import Configuration, Policy, Preset, Settings, Skill
-from .storage import AdminAudit, AdminConfiguration, Topic, now
+from .storage import AdminAudit, AdminConfiguration, Content, GenerationJob, Topic, now
 from .upstream import digest
 
 CONNECTION_KEYS = (
@@ -203,7 +203,7 @@ def configuration_snapshot(base: Configuration, db):
 
 
 def sync_topics(session, presets: list[Preset]):
-    keys = {p.key for p in presets if p.kind == "topic"}
+    keys = {p.key for p in presets}
     for old in session.scalars(
         select(Topic).where(Topic.source == "platform", Topic.preset_key.is_not(None))
     ):
@@ -211,8 +211,6 @@ def sync_topics(session, presets: list[Preset]):
             old.status = "archived"
             old.schedule_config = {"enabled": False}
     for preset in presets:
-        if preset.kind != "topic":
-            continue
         topic = session.scalar(select(Topic).where(Topic.preset_key == preset.key))
         recipe = {"objective": preset.prompt, "skill_id": preset.skill_id}
         schedule = {
@@ -238,8 +236,16 @@ def sync_topics(session, presets: list[Preset]):
         ):
             topic.config_revision += 1
         topic.title, topic.prompt = preset.title, preset.prompt
+        topic.kind = "topic_report" if preset.kind == "topic" else "brief"
         topic.scope_json, topic.recipe_json, topic.schedule_config = preset.scope, recipe, schedule
         topic.status = "active"
+        session.flush()
+        # Link historical preset briefs to their reusable definition without changing the articles.
+        if preset.kind == "brief":
+            session.execute(update(Content).where(Content.source == "platform", Content.kind == "brief",
+                Content.topic_id.is_(None), Content.id.in_(select(GenerationJob.result_content_id).where(
+                    GenerationJob.owner_user_id.is_(None), GenerationJob.input_json["preset_key"].as_string() == preset.key
+                ))).values(topic_id=topic.id))
 
 
 class RuntimeConfigService:

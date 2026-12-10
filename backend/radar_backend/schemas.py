@@ -84,6 +84,25 @@ class CreateTopicRequest(BaseModel):
     pin_to_home: bool = True
 
 
+class BriefChannelRequest(GenerateRequest):
+    title: str = Field(min_length=1, max_length=200)
+    lookback_days: int = Field(default=7, ge=1, le=365)
+    expected_revision: int | None = Field(default=None, ge=1)
+
+    @field_validator("title")
+    @classmethod
+    def nonblank_title(cls, value):
+        if not value.strip():
+            raise ValueError("请填写快讯名称")
+        return value.strip()
+
+    @model_validator(mode="after")
+    def rolling_window_only(self):
+        if self.date_range is not None or self.as_of_date is not None:
+            raise ValueError("定制快讯使用最近天数，具体日期请在单次生成时选择")
+        return self
+
+
 class LoginRequest(BaseModel):
     username: str = Field(max_length=128)
     password: str = Field(max_length=256)
@@ -154,6 +173,9 @@ class ArticlePage(BaseModel):
 
 class TopicView(BaseModel):
     topic_id: str
+    kind: Literal["brief", "topic_report"] = "topic_report"
+    lookback_days: int = 7
+    origin_topic_id: str | None = None
     label: str
     title: str
     source: Literal["platform", "user"]

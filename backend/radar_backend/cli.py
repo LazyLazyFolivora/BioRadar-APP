@@ -328,8 +328,10 @@ def main():
                 f"Imported {topics.import_presets()} platform topic definitions; no business facts inserted."
             )
         elif args.command == "enqueue-presets":
+            topics.import_presets()
             print(json.dumps(topics.schedule(force=args.include_disabled)))
         elif args.command == "worker":
+            topics.import_presets()
             asyncio.run(worker(jobs, Pipeline(settings, db), topics, once=args.once, schedule=args.schedule))
     finally:
         db.close()

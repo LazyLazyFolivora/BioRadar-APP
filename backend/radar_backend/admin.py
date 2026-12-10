@@ -21,11 +21,13 @@ from .storage import (
     Content,
     ContentCitation,
     ContentRevision,
+    ContentReuse,
     GenerationJob,
     Topic,
     now,
 )
 from .workers import worker_status
+from .library import CurateRequest, LibraryService
 
 
 def admin_job_progress(job, *, include_events=False):
@@ -152,6 +154,29 @@ def make_admin_router(db, config, jobs):
 
     Key = Annotated[str, Depends(key)]
 
+    library = LibraryService(db)
+
+    @router.get("/library/candidates", response_model=Envelope[dict])
+    def library_candidates(admin: Admin, offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):
+        return Envelope(data=library.candidates(offset=offset, limit=limit))
+
+    @router.get("/library/candidates/{content_id}", response_model=Envelope[dict])
+    def library_candidate(content_id: UUID, admin: Admin):
+        return Envelope(data=library.candidate(str(content_id)))
+
+    @router.post("/library/candidates/{content_id}/curate", response_model=Envelope[dict])
+    def curate_content(content_id: UUID, payload: CurateRequest, admin: Admin):
+        return Envelope(data=library.curate(str(content_id), payload, admin.username))
+
+    @router.get("/library", response_model=Envelope[dict])
+    def library_topics(admin: Admin, kind: Literal["brief", "topic_report"] = "brief",
+                       offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100), q: str = Query("", max_length=100)):
+        return Envelope(data=library.directory(kind=kind, limit=limit, offset=offset, q=q))
+
+    @router.post("/library/{topic_id}/archive", response_model=Envelope[dict])
+    def archive_library_topic(topic_id: UUID, admin: Admin):
+        return Envelope(data=library.archive(str(topic_id), admin.username))
+
     @router.post("/auth/login", response_model=Envelope[dict])
     def login(payload: LoginRequest, request: Request):
         return Envelope(data=auth.login(payload, request.client.host if request.client else "local"))
@@ -232,15 +257,11 @@ def make_admin_router(db, config, jobs):
             preset = next((p for p in effective.presets if p.key == preset_key), None)
             if not preset:
                 raise HTTPException(404, "预置规则不存在")
-            topic = (
-                session.scalar(select(Topic).where(Topic.preset_key == preset.key))
-                if preset.kind == "topic"
-                else None
-            )
-            if preset.kind == "topic" and (not topic or topic.status != "active"):
+            topic = session.scalar(select(Topic).where(Topic.preset_key == preset.key))
+            if not topic or topic.status != "active":
                 raise HTTPException(409, "专题尚未同步，请先保存配置")
             job = jobs.submit(
-                kind="topic_report" if topic else "brief",
+                kind="topic_report" if preset.kind == "topic" else "brief",
                 owner=None,
                 prompt=preset.prompt,
                 scope=preset.scope,
@@ -368,6 +389,12 @@ def make_admin_router(db, config, jobs):
                         ContentCitation.revision == content.current_revision,
                     )
                 ).all()
+                if not job:
+                    reuse = session.get(ContentReuse, content.id)
+                    if reuse:
+                        job = session.scalar(select(GenerationJob).where(
+                            GenerationJob.result_content_id == reuse.source_content_id,
+                            GenerationJob.status == "succeeded"))
                 if not job or not citations or not revision.coverage_json.get("review", {}).get("supported"):
                     raise HTTPException(409, "生成或证据核验未完成，不能发布")
                 if config.settings.environment == "production" and content.is_demo:

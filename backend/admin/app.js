@@ -7,13 +7,15 @@ let page = "overview";
 let pageVersion = 0;
 let configState = null;
 let offset = 0;
+const libraryOffsets = {brief:0,topic_report:0};
 let filters = {status:"all",kind:"all",q:""};
 let toastTimer;
-const names = {overview:"工作概览",contents:"内容审核",presets:"快讯与专题",jobs:"生成任务",skills:"编排 Skills",settings:"系统配置",audit:"操作记录"};
+const names = {overview:"工作概览",contents:"内容审核",presets:"快讯与专题",library:"推荐主题库",jobs:"生成任务",skills:"编排 Skills",settings:"系统配置",audit:"操作记录"};
 const descriptions = {
   overview:"从研究规则到内容发布，在这里掌握平台内容的生产进度。",
   contents:"核对结论与引用证据。审核发布后，内容才会进入 App。",
   presets:"定义平台持续关注的问题、研究范围与更新频率。",
+  library:"审阅用户生成的内容，整理为公共主题；收录的文章仍需审核发布。",
   jobs:"查看生成进度、查询路径和证据覆盖，定位失败原因。",
   skills:"定义研究方法：问什么、找哪些证据、如何组织结论。",
   settings:"管理上游连接、模型预算、缓存与推荐策略。",
@@ -107,10 +109,10 @@ async function renderPage() {
   const version=++pageVersion;
   document.querySelectorAll("nav a").forEach(a=>{a.classList.toggle("active",a.dataset.page===page);if(a.dataset.page===page)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
   $("#page-title").textContent=names[page];$("#breadcrumb").textContent=names[page];$("#page-description").textContent=descriptions[page];
-  $("#page-eyebrow").textContent={overview:"WORKSPACE",contents:"EDITORIAL REVIEW",presets:"RESEARCH PROGRAMS",jobs:"GENERATION TASKS",skills:"RESEARCH METHODS",settings:"CONFIGURATION",audit:"AUDIT LOG"}[page];
+  $("#page-eyebrow").textContent={overview:"WORKSPACE",contents:"EDITORIAL REVIEW",presets:"RESEARCH PROGRAMS",library:"TOPIC LIBRARY",jobs:"GENERATION TASKS",skills:"RESEARCH METHODS",settings:"CONFIGURATION",audit:"AUDIT LOG"}[page];
   const host=$("#page-content");clear(host,el("div",{class:"loading"},"正在加载…"));
   try{
-    const view=await ({overview:overview,contents:contents,presets:presets,jobs:jobs,skills:skills,settings:settings,audit:audit}[page])();
+    const view=await ({overview:overview,contents:contents,presets:presets,library:library,jobs:jobs,skills:skills,settings:settings,audit:audit}[page])();
     if(version===pageVersion)clear(host,view);
   }catch(error){
     if(version===pageVersion)clear(host,el("div",{class:"error-panel",role:"alert"},el("strong",{},"加载失败"),el("p",{},error.message),button("重新加载",()=>renderPage())));
@@ -191,7 +193,9 @@ async function contents() {
 }
 function modal(title,body) {$("#modal-title").textContent=title;clear($("#modal-content"),body);if(!$("#modal").open)$("#modal").showModal();}
 async function showContent(id) {
+  const session=token, version=pageVersion;
   const item=await api("/contents/"+id);
+  if(!session || session!==token || version!==pageVersion)return;
   const actions=el("div",{class:"dialog-actions"});
   if(item.job_id)actions.append(button("查看生成过程",()=>showJob(item.job_id)));
   if(["draft","withdrawn","rejected"].includes(item.status))actions.append(button("审核并发布",()=>moderate(item,"publish"),"primary"));
@@ -211,6 +215,66 @@ async function showContent(id) {
     details("覆盖范围、缺口与自动核验",item.coverage),actions);
   modal("内容预览与审核",body);
 }
+async function library() {
+  const [candidates, briefs, reports] = await Promise.all([
+    api('/library/candidates?offset='+offset), api('/library?kind=brief&offset='+libraryOffsets.brief),
+    api('/library?kind=topic_report&offset='+libraryOffsets.topic_report)]);
+  const rows = candidates.items.map(item => [item.title, badge(item.kind), date(item.published_at),
+    button('预览并收录', () => curateDialog(item.id), 'text-button')]);
+  const themes = data => data.items.map(item => [item.title, badge(item.kind),
+    item.available_content_count+' 篇已发布', item.managed_by_preset ? '预置主题' : button('停止推荐', async()=>{
+      await post('/library/'+item.topic_id+'/archive');toast('已停止推荐，已发布文章仍保留。');await renderPage();
+    }, 'text-button')]);
+  const directory=(label,kind,data)=>panel(label, '文章只有审核发布后才对用户可见；停止推荐不会撤回已有文章。',
+    el('div',{},table(['主题','类型','可复用内容','操作'],themes(data)),el('div',{class:'pagination'},
+      libraryOffsets[kind]>0 && button('上一页'+label,async()=>{libraryOffsets[kind]=Math.max(0,libraryOffsets[kind]-20);await renderPage();}),
+      data.next_offset!=null && button('下一页'+label,async()=>{libraryOffsets[kind]=data.next_offset;await renderPage();}))));
+  return el('div', {}, directory('推荐快讯主题','brief',briefs),directory('推荐专题','topic_report',reports),
+    panel('用户内容候选', '原稿保持私人所有。确认适合公开后收录副本，再到内容审核发布。',
+      rows.length ? table(['内容','类型','生成时间','操作'],rows) : empty('暂无候选内容','用户成功生成内容后会出现在这里。')), pagination(candidates.total));
+}
+
+async function curateDialog(id) {
+  const session=token, version=pageVersion;
+  const active=()=>Boolean(session) && session===token && version===pageVersion;
+  const item = await api('/library/candidates/'+id);
+  if(!active())return;
+  let themes = await api('/library?kind='+item.kind+'&limit=100');
+  if(!active())return;
+  const target = selectField('收录到哪个主题','target', [['','新建公共主题'], ...themes.items.map(t=>[t.topic_id,t.title])], '');
+  const search=el('input',{placeholder:'主题较多时，输入关键词查找',maxlength:100,'aria-label':'查找已有公共主题'});
+  const searchThemes=button('查找已有主题',async()=>{
+    const result=await api('/library?kind='+item.kind+'&limit=100&q='+encodeURIComponent(search.value.trim()));
+    if(!active())return;
+    themes=result;
+    target.querySelector('select').replaceChildren(el('option',{value:''},'新建公共主题'),
+      ...themes.items.map(t=>el('option',{value:t.topic_id},t.title)));
+    form.elements.target.onchange();
+  });
+  const form = el('form', {}, el('h3',{},item.title), el('p',{},item.summary),
+    el('div',{class:'article-body'},item.body),
+    el('p',{class:'notice'},'请核对正文适合公开，未包含个人或保密信息。主题需求请改写为面向所有用户的描述。收录不会重新调用模型。'),
+    search,searchThemes,target,
+    el('label',{},'公共主题名称',el('input',{name:'title',required:true,maxlength:200,value:item.title})),
+    el('label',{},'公共研究需求',el('textarea',{name:'prompt',required:true,minlength:2,maxlength:4000,rows:4})),
+    el('button',{type:'submit',class:'primary'},'收录为待审核内容'));
+  form.elements.target.onchange=()=>{
+    const selected=themes.items.find(t=>t.topic_id===form.elements.target.value);
+    form.elements.title.disabled=form.elements.prompt.disabled=Boolean(selected);
+    form.elements.title.value=selected?.title || item.title;form.elements.prompt.value=selected?.prompt || '';
+  };
+  form.onsubmit=event=>{event.preventDefault();perform(form.querySelector('button[type=submit]'),async()=>{
+    if(!active())return;
+    const result=await post('/library/candidates/'+id+'/curate',{
+      title:form.elements.title.value.trim(),prompt:form.elements.prompt.value.trim(),
+      target_topic_id:form.elements.target.value || null,
+      expected_revision:item.revision,expected_moderation_revision:item.moderation_revision});
+    if(!active())return;
+    toast('已收录，请核对引用后发布。');await showContent(result.content_id);
+  });};
+  modal('预览并收录为公共内容',form);
+}
+
 function moderate(item,action) {
   const words={publish:"发布内容",reject:"退回稿件",withdraw:"下架内容"};
   const form=el("form",{},el("p",{},item.title),

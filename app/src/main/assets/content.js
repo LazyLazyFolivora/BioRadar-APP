@@ -330,6 +330,8 @@ async function renderGeneratedFeed() {
   const target = $('pulseSignalList');
   const toolbar = node('div', 'form-row content-actions',
     mobileApi.canGenerate && button('生成快讯', openBriefComposer, 'primary-btn'),
+    mobileApi.canGenerate && button('定制快讯', () => openBriefChannels()),
+    mobileApi.canGenerate && button('推荐主题', () => openTopicLibrary('brief')),
     mobileApi.canGenerate && button(generatedFeed.mine ? '返回平台快讯' : '我的快讯', () => {
       generatedFeed.mine = !generatedFeed.mine; generatedFeed.cursors = [null]; generatedFeed.page = 1; renderGeneratedFeed();
     }));
@@ -632,13 +634,14 @@ function showTaskSubmitted(job = {}, kind = 'brief') {
   });
 }
 
-async function generateTopicReport(id) {
-  const serial = openContentPanel('运行专题');
-  const status = processingStatus('正在提交专题任务…');
+async function generateTopicReport(id, kind = 'topic_report') {
+  const brief = kind === 'brief';
+  const serial = openContentPanel(brief ? '生成定制快讯' : '运行专题');
+  const status = processingStatus('正在提交任务…');
   $('contentBody').replaceChildren(status);
   try {
-    const response = await mobileApi.request('/topics/' + encodeURIComponent(id) + '/runs', { body: {} });
-    if (current('content', serial)) showTaskSubmitted(response.data, 'topic_report');
+    const response = await mobileApi.request((brief ? '/brief-channels/' : '/topics/') + encodeURIComponent(id) + '/runs', { body: {} });
+    if (current('content', serial)) showTaskSubmitted(response.data, kind);
   } catch (error) {
     if (current('content', serial)) { status.textContent = message(error); status.classList.add('content-failure'); }
   }
@@ -654,12 +657,13 @@ function topicScheduleLabel(schedule = {}) {
     (waiting || (schedule.next_run_at ? '下次计划：' + readerTime(schedule.next_run_at) + '。' : ''));
 }
 
-async function openTopicSchedule(id) {
+async function openTopicSchedule(id, kind = 'topic_report') {
+  const base = (kind === 'brief' ? '/brief-channels/' : '/topics/') + encodeURIComponent(id);
   const serial = openContentPanel('定时生成');
   const target = $('contentBody');
   target.replaceChildren(notice('正在加载定时设置…'));
   try {
-    const response = await mobileApi.request('/topics/' + encodeURIComponent(id), { params: {limit:1} });
+    const response = await mobileApi.request(base, { params: {limit:1} });
     if (!current('content', serial)) return;
     if (response.data.source !== 'user') { target.replaceChildren(notice('平台专题的生成计划由管理员设置。')); return; }
     const schedule = response.data.schedule || {};
@@ -677,7 +681,7 @@ async function openTopicSchedule(id) {
     const time = node('input', 'form-field'); time.type = 'time'; time.id = 'scheduleTime';
     time.value = String(schedule.hour ?? 9).padStart(2,'0') + ':' + String(schedule.minute ?? 0).padStart(2,'0');
     const lookback = node('input', 'form-field'); lookback.type = 'number'; lookback.min = '1'; lookback.max = '365';
-    lookback.id = 'scheduleLookback'; lookback.value = String(schedule.lookback_days || 7);
+    lookback.id = 'scheduleLookback'; lookback.value = String(schedule.lookback_days || response.data.lookback_days || 7);
     const field = (label, input) => { const el = node('label', 'form-label', label); el.htmlFor = input.id; return node('div', '', el, input); };
     const dayField = field('星期', weekday);
     frequency.onchange = () => { dayField.hidden = frequency.value !== 'weekly'; };
@@ -691,12 +695,14 @@ async function openTopicSchedule(id) {
       const [hour, minute] = time.value.split(':').map(Number);
       save.disabled = true; status.textContent = '正在保存…';
       try {
-        const result = await mobileApi.request('/topics/' + encodeURIComponent(id) + '/schedule', {body:{
+        const result = await mobileApi.request(base + '/schedule', {body:{
           enabled:enabled.checked, frequency:frequency.value, weekday:Number(weekday.value), hour, minute, lookback_days:days
         }});
         if (!current('content', serial)) return;
         target.replaceChildren(notice('已保存。' + topicScheduleLabel(result.data.schedule)),
-          button('返回专题', () => { closeContentPanel(); selectTopic(id); }, 'primary-btn'));
+          button(kind === 'brief' ? '返回定制快讯' : '返回专题', () => {
+            if (kind === 'brief') openBriefChannel(id); else { closeContentPanel(); selectTopic(id); }
+          }, 'primary-btn'));
       } catch (error) {
         if (current('content', serial)) { status.textContent = message(error); save.disabled = false; }
       }
@@ -708,7 +714,7 @@ async function openTopicSchedule(id) {
       notice('上一轮尚未完成时会等待；服务恢复后只安排最近一期。关闭定时不会取消已提交的任务。'),
       save, status);
   } catch (error) {
-    if (current('content', serial)) target.replaceChildren(notice(message(error), '', () => openTopicSchedule(id)));
+    if (current('content', serial)) target.replaceChildren(notice(message(error), '', () => openTopicSchedule(id, kind)));
   }
 }
 

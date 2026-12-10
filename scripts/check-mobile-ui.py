@@ -242,6 +242,76 @@ def verify_anonymous_navigation(page):
     page.evaluate("""()=>{closeSettings();Object.defineProperties(mobileApi,savedApiProperties);refreshConnection('profile');}""")
 
 
+def verify_library(page, width, output):
+    page.evaluate(FIXTURES)
+    page.evaluate("""() => {
+      window.channelFixture=null;window.channelSaved=null;window.channelRuns=0;
+      const publicTheme={topic_id:'library-test',kind:'brief',source:'platform',status:'active',title:'ADC 监管动态',
+        prompt:'持续关注 ADC 监管变化',lookback_days:7,config_revision:1,scope:{},schedule:{},
+        available_content_count:1,recommendation_reason:'已有 1 篇内容可直接阅读',reports:{items:[{
+          id:'layout-test',kind:'brief',title:'已有的监管快讯',summary:'已经生成的内容',published_at:'2026-12-10'}]}};
+      const original=mobileApi.request;
+      mobileApi.request=async(path,options={})=>{
+        if(path==='/brief-channels') {
+          if(options.body) {channelSaved=options.body;channelFixture={...options.body,topic_id:'channel-test',
+            kind:'brief',source:'user',status:'active',config_revision:1,schedule:{},reports:{items:[]}};return {data:channelFixture};}
+          return {data:{items:channelFixture?[channelFixture]:[],next_offset:null}};
+        }
+        if(path==='/brief-channels/channel-test') {
+          if(options.body) {channelSaved=options.body;channelFixture={...channelFixture,...options.body,config_revision:2};}
+          return {data:channelFixture};
+        }
+        if(path==='/brief-channels/channel-test/schedule') {channelFixture.schedule=options.body;return {data:channelFixture};}
+        if(path==='/brief-channels/channel-test/runs') {channelRuns++;return {data:{job_id:'channel-job',status:'queued'}};}
+        if(path==='/jobs/channel-job/status') return {data:{status:'queued'}};
+        if(path==='/topic-library') return {data:{items:[publicTheme],next_offset:null}};
+        if(path==='/topics/library-test') return {data:publicTheme};
+        if(path==='/topic-library/library-test/adopt') {
+          channelFixture={...channelFixture,origin_topic_id:'library-test'};return {data:channelFixture};
+        }
+        return original(path,options);
+      };
+      openBriefChannels();
+    }""")
+    page.get_by_role('button', name='新建定制快讯', exact=True).click()
+    page.locator('#channelTitle').fill('我的 ADC 快讯')
+    page.locator('#channelPrompt').fill('持续关注 ADC 监管审批进展')
+    page.locator('#channelLookback').fill('14')
+    page.get_by_role('button', name='保存定制快讯', exact=True).click()
+    page.get_by_text('手动生成查询最近 14 天', exact=True).wait_for()
+    assert page.evaluate('channelRuns') == 0
+    page.get_by_role('button', name='编辑', exact=True).click()
+    page.locator('#channelTitle').fill('更新后的快讯')
+    page.get_by_role('button', name='保存定制快讯', exact=True).click()
+    page.get_by_text('更新后的快讯', exact=True).wait_for()
+    assert page.evaluate('channelSaved.expected_revision') == 1
+    page.get_by_role('button', name='定时生成', exact=True).click()
+    page.locator('#scheduleFrequency').select_option('daily')
+    page.locator('#contentBody input[type=checkbox]').check()
+    page.get_by_role('button', name='保存定时设置', exact=True).click()
+    page.get_by_role('button', name='返回定制快讯', exact=True).click()
+    page.get_by_role('button', name='生成一期', exact=True).wait_for()
+    assert page.evaluate('channelFixture.schedule.enabled')
+    assert not any(word in page.locator('#contentBody').inner_text() for word in ('undefined', 'null', 'false'))
+    page.screenshot(path=str(output / f'brief-channel-{width}.png'))
+    page.evaluate("openTopicLibrary('brief')")
+    page.get_by_role('button', name='查看主题与已有内容', exact=True).click()
+    page.get_by_role('button', name='已有的监管快讯', exact=True).wait_for()
+    page.screenshot(path=str(output / f'topic-library-{width}.png'))
+    page.get_by_role('button', name='已有的监管快讯', exact=True).click()
+    page.locator('.reader-article').wait_for()
+    assert page.evaluate('channelRuns') == 0, 'Reading shared content must not generate again'
+    page.evaluate("openLibraryTopic('library-test')")
+    page.get_by_role('button', name='加入我的定制', exact=True).click()
+    page.get_by_role('button', name='查看来源主题的已有内容', exact=True).wait_for()
+    assert page.evaluate('channelRuns') == 0, 'Adopting a theme must not silently submit a job'
+    page.get_by_role('button', name='生成一期', exact=True).click()
+    page.get_by_text('正在排队，等待开始处理', exact=True).wait_for()
+    assert page.evaluate('channelRuns') == 1
+    assert page.evaluate('document.documentElement.scrollWidth') <= width
+    page.evaluate('closeContentPanel()')
+
+
 def verify_processing(page, output):
     page.evaluate(FIXTURES)
     page.evaluate("""() => {
@@ -396,6 +466,7 @@ def main():
             for width in (320, 360, 412):
                 verify(page, width, output)
                 verify_profile_navigation(page, width, output)
+                verify_library(page, width, output)
             verify_notifications(page)
             verify_schedule(page)
             verify_anonymous_navigation(page)

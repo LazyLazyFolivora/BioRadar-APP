@@ -1,7 +1,7 @@
 import logging
 import time
 from contextlib import asynccontextmanager
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
@@ -19,6 +19,7 @@ from .jobs import Jobs
 from .insight_reports import insight_reports_router
 from .schemas import (
     ArticlePage,
+    BriefChannelRequest,
     CreateTopicRequest,
     Envelope,
     GenerateRequest,
@@ -141,6 +142,52 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
         return key
 
     Key = Annotated[str, Depends(idempotency)]
+
+    from .library import LibraryService
+    library = LibraryService(db, hide_demo=settings.environment == "production")
+
+    @app.get(PREFIX + "/brief-channels", response_model=Envelope[dict])
+    def brief_channels(owner: User, limit: int = Query(20, ge=1, le=50), offset: int = Query(0, ge=0)):
+        return Envelope(data=library.briefs(owner, limit, offset))
+
+    @app.post(PREFIX + "/brief-channels", response_model=Envelope[dict])
+    def save_brief_channel(payload: BriefChannelRequest, owner: User):
+        return Envelope(data=topic_view(library.save_brief(owner, payload)))
+
+    @app.get(PREFIX + "/brief-channels/{channel_id}", response_model=Envelope[TopicDetail])
+    def brief_channel(channel_id: UUID, owner: User, cursor: str | None = Query(None, max_length=2000)):
+        topic = topics.get(str(channel_id), owner)
+        if topic.kind != "brief" or topic.owner_user_id != owner:
+            raise HTTPException(404, "个人定制快讯不存在")
+        return topic_detail(channel_id, owner, cursor=cursor, limit=20)
+
+    @app.post(PREFIX + "/brief-channels/{channel_id}", response_model=Envelope[dict])
+    def update_brief_channel(channel_id: UUID, payload: BriefChannelRequest, owner: User):
+        return Envelope(data=topic_view(library.save_brief(owner, payload, str(channel_id))))
+
+    @app.post(PREFIX + "/brief-channels/{channel_id}/runs", status_code=202, response_model=Envelope[JobView])
+    def run_brief_channel(channel_id: UUID, owner: User, key: Key):
+        topic = topics.get(str(channel_id), owner)
+        if topic.owner_user_id != owner or topic.kind != "brief":
+            raise HTTPException(404, "个人定制快讯不存在")
+        return Envelope(data=job_view(topics.run(str(channel_id), owner, key, expected_kind="brief")))
+
+    @app.post(PREFIX + "/brief-channels/{channel_id}/schedule", response_model=Envelope[dict])
+    def schedule_brief_channel(channel_id: UUID, payload: TopicScheduleRequest, owner: User):
+        topic = topics.get(str(channel_id), owner)
+        if topic.kind != "brief":
+            raise HTTPException(404, "定制快讯不存在")
+        return Envelope(data=topic_view(topics.configure_schedule(str(channel_id), owner, payload)))
+
+    @app.get(PREFIX + "/topic-library", response_model=Envelope[dict])
+    def topic_library(owner: User, kind: Literal["brief", "topic_report"] = "brief",
+                      q: str = Query("", max_length=100), limit: int = Query(20, ge=1, le=50),
+                      offset: int = Query(0, ge=0)):
+        return Envelope(data=library.directory(kind=kind, q=q, limit=limit, offset=offset))
+
+    @app.post(PREFIX + "/topic-library/{topic_id}/adopt", response_model=Envelope[dict])
+    def adopt_topic(topic_id: UUID, owner: User):
+        return Envelope(data=topic_view(library.adopt(str(topic_id), owner)))
 
     def scope_filter(space_code: str | None, park_name: str | None = None, pool_id: str | None = None):
         return {
@@ -412,7 +459,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
 
     @app.post(PREFIX + "/topics/{topic_id}/runs", status_code=202, response_model=Envelope[JobView])
     def run_topic(topic_id: UUID, owner: User, key: Key):
-        return Envelope(data=job_view(topics.run(str(topic_id), owner, key)), message="专题运行任务已提交")
+        return Envelope(data=job_view(topics.run(str(topic_id), owner, key, expected_kind="topic_report")), message="专题运行任务已提交")
 
     @app.post(PREFIX + "/topics/{topic_id}/schedule", response_model=Envelope[TopicDetail])
     def configure_topic_schedule(topic_id: UUID, payload: TopicScheduleRequest, owner: User):

@@ -18,6 +18,7 @@ fi
 
 "$python" deploy/native/install.py --ensure-startup-database
 "$python" -m radar_backend.cli migrate
+"$python" -m radar_backend.cli import-presets
 if ! "$python" -m radar_backend.capacity check; then
   printf '%s\n' '容量检查未通过：API 仍会启动，但研究生成可能不可用。请按 CAPACITY.md 修复 Redis/协调状态；脚本不会自动初始化或重置名额。' >&2
 fi

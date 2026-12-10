@@ -41,6 +41,9 @@ class Topic(Base):
     preset_key: Mapped[str | None] = mapped_column(String(80), unique=True)
     compile_job_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), unique=True)
     title: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[str] = mapped_column(String(24), default="topic_report", server_default="topic_report")
+    lookback_days: Mapped[int] = mapped_column(Integer, default=7, server_default="7")
+    origin_topic_id: Mapped[str | None] = mapped_column(ForeignKey("topics.id"), index=True)
     prompt: Mapped[str] = mapped_column(Text)
     scope_json: Mapped[dict] = mapped_column(JSONB, default=dict)
     recipe_json: Mapped[dict] = mapped_column(JSONB, default=dict)
@@ -52,6 +55,10 @@ class Topic(Base):
     pin_to_home: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     __table_args__ = (
+        CheckConstraint("kind IN ('brief', 'topic_report')", name="topic_kind"),
+        CheckConstraint("lookback_days BETWEEN 1 AND 365", name="topic_lookback"),
+        UniqueConstraint("owner_user_id", "origin_topic_id", name="uq_topic_adoption"),
+        Index("ix_topics_directory", "kind", "source", "status", "created_at"),
         CheckConstraint(
             "(source = 'platform' AND owner_user_id IS NULL) OR "
             "(source = 'user' AND owner_user_id IS NOT NULL)",
@@ -85,6 +92,22 @@ class Content(Base):
         CheckConstraint("kind IN ('brief', 'topic_report')", name="content_kind"),
         CheckConstraint("kind != 'topic_report' OR topic_id IS NOT NULL", name="report_topic"),
         Index("ix_contents_feed", "source", "status", "published_at", "id"),
+    )
+
+
+class ContentReuse(Base):
+    """Editorially approved public snapshot; never changes ownership of the source."""
+    __tablename__ = "content_reuses"
+    content_id: Mapped[str] = mapped_column(ForeignKey("contents.id"), primary_key=True)
+    source_content_id: Mapped[str] = mapped_column(ForeignKey("contents.id"), nullable=False)
+    source_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    approved_by: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        ForeignKeyConstraint(["source_content_id", "source_revision"],
+                             ["content_revisions.content_id", "content_revisions.revision"]),
+        UniqueConstraint("source_content_id", "source_revision", name="uq_content_reuse_source"),
+        CheckConstraint("content_id <> source_content_id", name="content_reuse_distinct"),
     )
 
 
