@@ -244,11 +244,12 @@ async function openNotifications(page = 1) {
       button('查看内容', async () => {
         try {
           await mobileApi.request('/notifications/read', { body: { notice_ids: [item.notice_id] } });
+          void refreshInAppNotifications();
           if (current('content', serial) && item.doc_id) openGeneratedArticle(item.doc_id, item.doc_type === 'report');
         } catch (error) { toast(message(error)); }
       })));
     target.replaceChildren(button('全部标为已读', async () => {
-      try { await mobileApi.request('/notifications/read', { body: { all: true } }); if (current('content', serial)) openNotifications(page); }
+      try { await mobileApi.request('/notifications/read', { body: { all: true } }); void refreshInAppNotifications(); if (current('content', serial)) openNotifications(page); }
       catch (error) { toast(message(error)); }
     }), ...rows, ...(!rows.length ? [notice('暂无通知。')] : []),
     ...(page > 1 ? [button('上一页', () => openNotifications(page - 1))] : []),
@@ -272,12 +273,56 @@ async function openDataInfo() {
 // Poll only while visible and connected; a background tab must not accumulate requests.
 setInterval(() => { if (!document.hidden && mobileApi.contentBackend && state.tab === 'pulse' && !$('contentOverlay').classList.contains('open')) renderGeneratedFeed(); }, 300000);
 
+let noticeSession = 0;
+let noticePending = null;
+let dismissedNotices = '';
+function resetInAppNotifications() {
+  noticeSession++;
+  noticePending = null;
+  dismissedNotices = '';
+  $('inAppNotice').hidden = true;
+  $('inAppNotice').replaceChildren();
+  void refreshInAppNotifications();
+}
+
+async function refreshInAppNotifications() {
+  if (document.hidden || !mobileApi.connected || !mobileApi.contentBackend || noticePending !== null) return;
+  const session = noticeSession;
+  noticePending = session;
+  try {
+    const response = await mobileApi.request('/notifications', { params: { unread_only: true, page_size: 1 } });
+    if (session !== noticeSession) return;
+    const total = Number(response.total || 0);
+    const item = list(response.data?.items)[0];
+    const signature = item ? item.notice_id + ':' + total : '';
+    const banner = $('inAppNotice');
+    banner.hidden = !item || signature === dismissedNotices;
+    if (item) banner.replaceChildren(
+      button(total === 1 ? item.title + ' · 查看' : '你有 ' + total + ' 条未读通知 · 查看', () => {
+        dismissedNotices = signature; banner.hidden = true;
+        closeProvenance(); closeObjectPage(); closeSearch(); closeMcpBuilder(); closeSettings(); closeScopePanel();
+        openNotifications();
+      }, 'text-button'),
+      button('稍后', () => { dismissedNotices = signature; banner.hidden = true; }, 'text-button'));
+    document.querySelectorAll('[data-notice-count]').forEach(el => {
+      el.textContent = total ? '通知 · ' + total : '通知';
+    });
+  } catch (_) {
+    // A transient refresh failure must not interrupt reading; retry on the next visible tick.
+  } finally {
+    if (noticePending === session) noticePending = null;
+  }
+}
+setInterval(refreshInAppNotifications, 15000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshInAppNotifications(); });
+
 async function renderGeneratedFeed() {
   $('pulseSubTabs').hidden = generatedFeed.mine;
   $('digestScopeTag').textContent = generatedFeed.mine ? '仅本人可见' : '平台快讯';
   const serial = nextSerial('generated-feed');
   const target = $('pulseSignalList');
   const unread = button('通知', () => openNotifications());
+  unread.dataset.noticeCount = '';
   const toolbar = node('div', 'form-row content-actions',
     mobileApi.canGenerate && button('生成快讯', openBriefComposer, 'primary-btn'),
     mobileApi.canGenerate && button(generatedFeed.mine ? '返回平台快讯' : '我的快讯', () => {
@@ -477,10 +522,8 @@ function openBriefComposer() {
     submit.disabled = true;
     status.textContent = '正在提交任务…';
     try {
-      const response = await mobileApi.request('/articles/generate', { body: { prompt, date_range: { start: start.value, end: end.value } } });
-      const job = await waitForContentJob(response.data.job_id, () => current('content', serial),
-        text => { status.textContent = text; });
-      if (job) openGeneratedArticle(job.result_id);
+      await mobileApi.request('/articles/generate', { body: { prompt, date_range: { start: start.value, end: end.value } } });
+      if (current('content', serial)) showTaskSubmitted();
     } catch (error) {
       if (current('content', serial)) {
         status.textContent = message(error); status.classList.add('content-failure'); submit.disabled = false;
@@ -491,15 +534,21 @@ function openBriefComposer() {
     notice('结果可在「我的快讯」查看，进度可在「任务记录」查看。'));
 }
 
+function showTaskSubmitted() {
+  const confirmation = notice('任务已提交。生成需要一些时间，你可以先浏览其他内容。完成后会在应用内通知你，也可稍后从「通知」查看结果。');
+  confirmation.setAttribute('role', 'status');
+  $('contentBody').replaceChildren(confirmation,
+    button('先去浏览', closeContentPanel, 'primary-btn'),
+    button('查看任务进度', openContentJobs));
+}
+
 async function generateTopicReport(id) {
   const serial = openContentPanel('运行专题');
   const status = notice('提交专题任务…');
   $('contentBody').replaceChildren(status);
   try {
-    const response = await mobileApi.request('/topics/' + encodeURIComponent(id) + '/runs', { body: {} });
-    const job = await waitForContentJob(response.data.job_id, () => current('content', serial),
-      text => { status.textContent = text; });
-    if (job) openGeneratedArticle(job.result_id, true);
+    await mobileApi.request('/topics/' + encodeURIComponent(id) + '/runs', { body: {} });
+    if (current('content', serial)) showTaskSubmitted();
   } catch (error) {
     if (current('content', serial)) { status.textContent = message(error); status.classList.add('content-failure'); }
   }

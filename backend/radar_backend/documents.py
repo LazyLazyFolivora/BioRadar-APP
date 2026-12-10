@@ -126,6 +126,7 @@ def add_notice(session, owner, content, kind, summary, event_key, details=None):
         "correction": "一篇你收到的文稿已更正",
         "terminal_closure": "你关注的事项已有结局",
         "topic_update": "关注的专题有新内容",
+        "generation_complete": "你提交的内容已生成",
     }
     session.execute(
         insert(Notification)
@@ -143,11 +144,18 @@ def add_notice(session, owner, content, kind, summary, event_key, details=None):
 
 
 def notify_publication(session, content):
-    if content.status != "published" or not content.topic_id:
+    if content.status != "published":
+        return
+    event_key = f"published:{content.id}:{content.current_revision}"
+    if content.owner_user_id:
+        label = "专题研报" if content.kind == "topic_report" else "快讯"
+        add_notice(session, content.owner_user_id, content, "generation_complete",
+                   f"你的{label}已生成，点击查看内容。", event_key)
+    if not content.topic_id:
         return
     from .storage import NotificationOutbox
     session.execute(insert(NotificationOutbox).values(
-        event_key=f"published:{content.id}:{content.current_revision}", content_id=content.id,
+        event_key=event_key, content_id=content.id,
         after_user="", done=False, created_at=now()).on_conflict_do_nothing())
 
 

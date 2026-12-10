@@ -34,6 +34,7 @@ FIXTURES = """() => {
     let data;
     if (path==='/feed' || path==='/articles/mine') data={items:[article]};
     else if (path==='/topics') data={live_topics:[],next_offset:null};
+    else if (path==='/notifications') data={items:[]};
     else if (path==='/jobs') data=[{job_id:'job-test',kind:'brief',status:'succeeded',
       created_at:'2026-12-09T08:10:00Z',window:{start:'2026-12-01T00:00:00+08:00',end:'2026-12-11T00:00:00+08:00'}}];
     else if (path==='/articles/layout-test') data=article;
@@ -93,6 +94,52 @@ def verify(page, width, output):
     page.evaluate("closeContentPanel()")
 
 
+def verify_notifications(page):
+    page.evaluate("""() => {
+      window.noticeFixture = {items:[], total:0};
+      const original = mobileApi.request;
+      mobileApi.request = async (path, options) => {
+        if(path==='/articles/generate' || path==='/topics/topic-test/runs')
+          return {data:{job_id:'job-submitted'}};
+        if(path==='/notifications') return {data:{items:noticeFixture.items},total:noticeFixture.total};
+        if(path==='/notifications/read') { noticeFixture={items:[],total:0}; return {data:{}}; }
+        return original(path, options);
+      };
+      openBriefComposer();
+    }""")
+    page.locator('#briefPrompt').fill('测试异步生成')
+    page.locator('#contentBody .primary-btn').click()
+    page.get_by_text('任务已提交。', exact=False).wait_for()
+    page.get_by_role('button', name='先去浏览', exact=True).click()
+    assert not page.locator('#contentOverlay').is_visible()
+    page.evaluate("""async () => {
+      noticeFixture={total:1,items:[{notice_id:'notice-one',title:'你提交的内容已生成',
+        summary:'你的快讯已生成，点击查看内容。',doc_id:'layout-test',doc_type:'article',read:false}]};
+      await refreshInAppNotifications();
+    }""")
+    assert page.locator('#inAppNotice').is_visible()
+    page.evaluate("openLayer('provBackdrop')")
+    page.locator('#inAppNotice button').first.click()
+    assert not page.locator('#provBackdrop').is_visible()
+    page.get_by_role('button', name='查看内容', exact=True).click()
+    page.locator('.reader-article').wait_for()
+    assert not page.locator('#inAppNotice').is_visible()
+    page.evaluate("generateTopicReport('topic-test')")
+    page.get_by_text('任务已提交。', exact=False).wait_for()
+    # A reply from the previous account must not display after a connection switch.
+    page.evaluate("""async () => {
+      const original=mobileApi.request;
+      let complete;
+      mobileApi.request=()=>new Promise(resolve=>{complete=resolve});
+      const pending=refreshInAppNotifications();
+      mobileApi.request=original;
+      resetInAppNotifications();
+      complete({total:1,data:{items:[{notice_id:'old-user',title:'Old account'}]}});
+      await pending;
+    }""")
+    assert not page.locator('#inAppNotice').is_visible()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--browser", default="chrome", choices=["chrome", "chromium"])
@@ -113,6 +160,7 @@ def main():
             page.wait_for_function("typeof openBriefComposer === 'function'")
             for width in (320, 360, 412):
                 verify(page, width, output)
+            verify_notifications(page)
             values = page.evaluate("""[
               readerTime('2026-12-09T18:00:00Z'),readerTime('2026-12-09 16:10'),readerTime('bad-date'),
               eventWindowLabel({start:'2026-12-09T16:00:00Z',end:'2026-12-10T16:00:00Z'}),

@@ -721,3 +721,6 @@ button:enabled:active {
 .overlay-page > .page-top-white > :first-child { justify-self: start; }
 .overlay-page > .page-top-white > :nth-child(2) { text-align: center; overflow-wrap: anywhere; }
 .overlay-page > .page-top-white > :nth-child(3) { justify-self: end; }
+.in-app-notice { position: fixed; bottom: 86px; left: 16px; right: 16px; z-index: 140; display: flex; align-items: center; gap: 8px; padding: 10px 14px; border: 1px solid #d9e3ed; border-radius: 14px; background: #f4f8fc; box-shadow: 0 4px 18px #132b4320; }
+.in-app-notice[hidden] { display: none; }
+.in-app-notice .text-button:first-child { flex: 1; text-align: left; overflow-wrap: anywhere; min-width: 0; }

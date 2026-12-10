@@ -963,6 +963,7 @@ function setDemoMode() {
   toast('已切回内置演示');
 }
 function refreshConnection() {
+  resetInAppNotifications();
   for (const channel of ['scope', 'pulse', 'topics', 'calendar', 'radar', 'search', 'object', 'provenance', 'recipe']) {
     nextSerial(channel);
   }

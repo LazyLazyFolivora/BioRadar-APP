@@ -369,6 +369,32 @@ class PostgresCapacityTests(unittest.TestCase):
         with self.db.session() as session:
             self.assertEqual(session.scalar(sa.select(sa.func.count()).select_from(Notification)), 3)
 
+    def test_personal_completion_notices_are_durable_private_and_deduplicated(self):
+        from radar_backend.documents import dispatch_notifications, notify_publication
+        from radar_backend.storage import Notification, Topic, TopicSubscription
+        with self.db.session.begin() as session:
+            topic = Topic(source="user", owner_user_id="A", title="Private", prompt="Research")
+            session.add(topic)
+            session.flush()
+            for owner in ("A", "B"):
+                session.add(TopicSubscription(user_id=owner, topic_id=topic.id))
+            for kind, status in (("brief", "published"), ("topic_report", "published"), ("brief", "draft")):
+                content = Content(kind=kind, source="user", owner_user_id="A", requested_at=now(),
+                                  topic_id=topic.id if kind == "topic_report" else None,
+                                  status=status, dedupe_key=kind + status)
+                session.add(content)
+                session.flush()
+                notify_publication(session, content)
+                notify_publication(session, content)
+        # Even an existing topic subscription must not produce a duplicate completion notice.
+        self.assertTrue(dispatch_notifications(self.db))
+        with self.db.session() as session:
+            notices = session.scalars(sa.select(Notification)).all()
+            self.assertEqual(len(notices), 2)
+            self.assertEqual({n.user_id for n in notices}, {"A"})
+            self.assertTrue(all(n.kind == "generation_complete" and not n.read for n in notices))
+            self.assertEqual(len({n.content_id for n in notices}), 2)
+
     def test_revision_trigger_and_authorization_guard_cached_content(self):
         with self.db.session.begin() as session:
             content = Content(kind="brief", source="user", owner_user_id="A", requested_at=now(),
