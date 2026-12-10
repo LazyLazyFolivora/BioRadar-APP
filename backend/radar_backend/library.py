@@ -1,5 +1,6 @@
 """Saved briefs and a curated, public catalogue backed by existing research definitions."""
 from copy import deepcopy
+from contextlib import nullcontext
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -121,12 +122,12 @@ class LibraryService:
                     "revision": c.current_revision, "moderation_revision": c.moderation_revision,
                     "is_demo": c.is_demo}
 
-    def curate(self, content_id, payload: CurateRequest, actor):
+    def curate(self, content_id, payload: CurateRequest, actor, *, _session=None):
         from .sync import assert_current_materials
 
         if not payload.title.strip():
             raise HTTPException(422, "请填写公开主题名称")
-        with self.db.session.begin() as session:
+        with (nullcontext(_session) if _session is not None else self.db.session.begin()) as session:
             assert_current_materials(session, [])
             source = session.get(Content, content_id, with_for_update=True)
             if not source or source.source != "user" or source.status != "published":

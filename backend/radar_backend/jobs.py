@@ -287,6 +287,10 @@ class Jobs:
                 **output, **close_progress(current.result_json, "结果已保存", "ok", current.finished_at),
             }
             current.lease_token = current.lease_until = None
+            if job.owner_user_id and job.kind != "compile":
+                from .user_content import on_user_generated
+                session.flush()
+                on_user_generated(self.db, session, current, content, self.config.settings)
             return True
 
     def fail(self, job: GenerationJob, exc: PipelineError):

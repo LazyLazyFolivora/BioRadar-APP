@@ -49,6 +49,11 @@ def mobile_router(db, config, contents, topics):
 
     User = Annotated[str, Depends(user)]
 
+    @router.get("/media/{handle}")
+    def media_image(handle: str, owner: User):
+        from .media import authorized_image
+        return authorized_image(db, config.effective(db).settings, handle, owner=owner)
+
     def tag_query(tag_id, owner):
         query = (
             select(Content, ContentRevision)

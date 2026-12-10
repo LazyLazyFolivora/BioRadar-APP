@@ -1,5 +1,6 @@
 """Browser regression for curation, publication, and session isolation; no live data."""
 import json
+import base64
 import threading
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -20,7 +21,7 @@ def main():
     server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(ROOT / "backend")))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    state = {"curated": None, "published": False, "archived": False}
+    state = {"curated": None, "published": False, "archived": False, "rules":[], "user_status":"pending"}
     item = {"id":"source-test","title":"ADC 监管进展","kind":"brief","summary":"已生成的研究摘要",
             "body":"需要管理员审阅的原稿正文。", "revision":1,"moderation_revision":1,"published_at":"2026-12-10"}
 
@@ -28,6 +29,24 @@ def main():
         path = urlparse(route.request.url).path.removeprefix('/api/v1/admin')
         if path == '/auth/me':
             data = {"username":"test-editor"}
+        elif path == '/publication-rules':
+            if route.request.method=='POST':
+                rule=route.request.post_data_json
+                state['rules']=[{**rule,'revision':1,'user_name':'测试用户','updated_by':'test-editor'}]
+                data=state['rules'][0]
+            else: data={"items":state['rules'],"total":len(state['rules'])}
+        elif path == '/user-contents':
+            data={"items":[{**item,'user_id':'user-A','user_name':'测试用户','status':state['user_status'],'source_status':'published'}],"total":1}
+        elif path == '/user-contents/source-test':
+            data={**item,'user_id':'user-A','status':state['user_status'],'source_status':'published','review_revision':1,
+                  'media':[{'sha256':'a'*64,'caption':'原始研究配图','attribution':'原始来源署名'}]}
+        elif path == '/user-contents/source-test/review':
+            state['review']=route.request.post_data_json;state['user_status']='published'
+            data={'status':'approved','public_id':'public-test'}
+        elif path.startswith('/media/'):
+            assert route.request.headers.get('authorization')=='Bearer test-session'
+            route.fulfill(status=200,content_type='image/png',body=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j4MsAAAAASUVORK5CYII='))
+            return
         elif path == '/library/candidates':
             data = {"items":[item],"total":1}
         elif path == '/library/candidates/source-test':
@@ -78,6 +97,24 @@ def main():
             page.get_by_role('button', name='停止推荐', exact=True).click()
             page.wait_for_function("!document.querySelector('#page-content').innerText.includes('1 篇已发布')")
             assert state['archived']
+            page.get_by_role('link',name='用户内容',exact=False).click()
+            page.get_by_role('button',name='设置发布规则',exact=True).click()
+            assert page.locator('select[name=enabled]').input_value()=='false'
+            page.locator('select[name=enabled]').select_option('true')
+            page.get_by_role('button',name='保存发布规则',exact=True).click()
+            page.wait_for_function("() => !document.querySelector('#modal').open")
+            assert state['rules'][0]['user_id']=='user-A' and state['rules'][0]['enabled']
+            page.get_by_role('button',name='预览与审核',exact=True).click()
+            page.get_by_text('原始来源署名',exact=True).wait_for()
+            page.wait_for_function("() => document.querySelector('.source-gallery img')?.naturalWidth > 0")
+            page.get_by_role('button',name='审核并公开',exact=True).click()
+            page.get_by_role('button',name='通过并公开',exact=True).click()
+            page.wait_for_function("() => !document.querySelector('#modal').open")
+            assert state['review']['expected_review_revision']==1
+            assert state['user_status']=='published'
+            page.get_by_role('link',name='发布白名单',exact=False).click()
+            page.get_by_role('button',name='修改',exact=True).wait_for()
+            page.screenshot(path=str(ROOT/'backend/artifacts/admin-publication-rules.png'))
             # A response arriving after sign-out must not reopen the private preview.
             page.evaluate("""async()=>{
               const original=api;

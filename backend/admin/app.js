@@ -22,6 +22,9 @@ const descriptions = {
   audit:"记录谁在何时修改了配置、生成任务或发布内容。"
 };
 const labels = {draft:"待审核",published:"已发布",rejected:"已退回",withdrawn:"已下架",queued:"排队中",running:"生成中",succeeded:"已完成",failed:"失败",brief:"快讯",topic:"专题",topic_report:"专题报告",compile:"配方编译",demo:"演示数据"};
+Object.assign(names,{usercontents:'用户内容',publicationrules:'发布白名单'});
+Object.assign(descriptions,{usercontents:'查看用户原稿，审核是否公开。审核不影响本人阅读自己的结果。',publicationrules:'按用户和内容类型配置免人工审核；仅对启用后提交的新任务生效。'});
+labels.pending='待审核';
 
 // Text is always inserted through text nodes, including model output and upstream evidence.
 function el(tag, attrs={}, ...children) {
@@ -109,10 +112,10 @@ async function renderPage() {
   const version=++pageVersion;
   document.querySelectorAll("nav a").forEach(a=>{a.classList.toggle("active",a.dataset.page===page);if(a.dataset.page===page)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
   $("#page-title").textContent=names[page];$("#breadcrumb").textContent=names[page];$("#page-description").textContent=descriptions[page];
-  $("#page-eyebrow").textContent={overview:"WORKSPACE",contents:"EDITORIAL REVIEW",presets:"RESEARCH PROGRAMS",library:"TOPIC LIBRARY",jobs:"GENERATION TASKS",skills:"RESEARCH METHODS",settings:"CONFIGURATION",audit:"AUDIT LOG"}[page];
+  $("#page-eyebrow").textContent={overview:"WORKSPACE",contents:"EDITORIAL REVIEW",usercontents:"USER CONTENT",publicationrules:"PUBLICATION RULES",presets:"RESEARCH PROGRAMS",library:"TOPIC LIBRARY",jobs:"GENERATION TASKS",skills:"RESEARCH METHODS",settings:"CONFIGURATION",audit:"AUDIT LOG"}[page];
   const host=$("#page-content");clear(host,el("div",{class:"loading"},"正在加载…"));
   try{
-    const view=await ({overview:overview,contents:contents,presets:presets,library:library,jobs:jobs,skills:skills,settings:settings,audit:audit}[page])();
+    const view=await ({overview:overview,contents:contents,usercontents:userContents,publicationrules:publicationRules,presets:presets,library:library,jobs:jobs,skills:skills,settings:settings,audit:audit}[page])();
     if(version===pageVersion)clear(host,view);
   }catch(error){
     if(version===pageVersion)clear(host,el("div",{class:"error-panel",role:"alert"},el("strong",{},"加载失败"),el("p",{},error.message),button("重新加载",()=>renderPage())));
@@ -205,6 +208,7 @@ async function showContent(id) {
     el("div",{},badge(item.status)," ",badge(kind(item.kind)),item.is_demo?badge("demo"):null),
     item.is_demo?el("p",{class:"notice"},"这是一篇演示稿件，包含合成数据，仅用于验证流程。"):null,
     el("h2",{class:"article-title"},item.title),el("p",{class:"article-summary"},item.summary),
+    adminImages(item.media),
     el("div",{class:"muted"},"生成时间 "+date(item.requested_at)+" · 内容版本 "+item.revision),
     item.sections?.length?item.sections.map(s=>el("section",{class:"article-section"},el("h3",{},s.heading),
       el("p",{},s.text),el("small",{class:"muted"},"引用卡片："+(s.citation_ids||[]).join("、")))):el("div",{class:"article-body"},item.body),
@@ -554,6 +558,7 @@ async function settings() {
 async function audit() {
   const data=await api("/audit?"+new URLSearchParams({offset}));
   const actions={"auth.login":"管理员登录","auth.logout":"退出所有会话","auth.password":"修改密码","auth.create":"创建管理员","configuration.save":"保存配置","preset.run":"生成平台内容","job.retry":"重试失败任务","content.publish":"发布内容","content.reject":"退回稿件","content.withdraw":"下架内容"};
+  Object.assign(actions,{"publication.rule":"修改发布白名单","publication.held":"自动发布转人工审核","user_content.approve":"通过用户内容","user_content.reject":"退回用户内容","library.curate":"收录公共副本","library.archive":"停止主题推荐"});
   const rows=data.items.map(r=>[date(r.created_at),r.actor,actions[r.action]||r.action,
     el("span",{class:"skill-id"},r.object_id.length>30?r.object_id.slice(0,12)+"…":r.object_id),
     button("查看记录",()=>modal("操作记录",el("div",{},keyline("操作",actions[r.action]||r.action),keyline("操作者",r.actor),keyline("时间",date(r.created_at)),keyline("对象",r.object_id),el("pre",{},json(r.details)))),"text-button")]);
@@ -573,3 +578,119 @@ function passwordDialog() {
   modal("修改管理员密码",form);
 }
 if(token)api("/auth/me").then(me=>enter(me.username)).catch(error=>{signOut();$("#login-error").textContent=error.message;});
+
+
+function adminImages(items=[]) {
+  const session=token, version=pageVersion;
+  return el('div',{class:'source-gallery'},items.map(item=>{
+    const holder=el('div',{class:'muted'},'正在加载原图…');
+    const figure=el('figure',{},holder,el('figcaption',{},item.caption||'来源资料配图'),el('p',{class:'muted'},item.attribution||''));
+    (async()=>{
+      try{
+        const response=await fetch(apiRoot+'/media/'+encodeURIComponent(item.sha256),{headers:{Authorization:'Bearer '+session}});
+        if(!response.ok)throw Error('原图暂不可用');
+        const blob=await response.blob();
+        const src=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);});
+        if(session!==token||version!==pageVersion)return;
+        if(!String(src).startsWith('data:image/'))throw Error('原图格式不可用');
+        const image=el('img',{src,alt:item.caption||'来源资料配图',loading:'lazy'});
+        image.onerror=()=>clear(holder,'原图暂不可用');clear(holder,image);
+      }catch{if(session===token&&version===pageVersion)clear(holder,'原图暂不可用，正文仍可阅读。');}
+    })();
+    return figure;
+  }));
+}
+
+async function userContents(){
+  const form=el('form',{class:'toolbar'},
+    selectField('审核状态','status',[['all','全部'],['pending','待审核'],['published','已公开'],['rejected','已退回'],['withdrawn','已下架']],filters.status),
+    selectField('内容类型','kind',[['all','全部类型'],['brief','快讯'],['topic_report','专题报告']],filters.kind),
+    field('用户 ID','owner',filters.owner||'',{maxlength:128}),field('标题关键词','q',filters.q,{maxlength:200}),
+    el('button',{type:'submit',class:'secondary'},'筛选'));
+  form.onsubmit=event=>{event.preventDefault();filters={status:form.elements.status.value,kind:form.elements.kind.value,owner:form.elements.owner.value.trim(),q:form.elements.q.value.trim()};offset=0;renderPage();};
+  const data=await api('/user-contents?'+new URLSearchParams({...filters,offset}));
+  const rows=data.items.map(item=>[
+    el('div',{},button(item.title,()=>showUserContent(item.id),'row-title'),el('div',{class:'sub'},item.summary)),
+    el('div',{},item.user_name||item.user_id,el('div',{class:'sub'},item.user_id)),badge(item.kind),
+    el('div',{},badge(item.status),item.source_status==='withdrawn'?el('div',{class:'sub'},'原稿已撤回'):null),date(item.published_at),
+    el('div',{},button('预览与审核',()=>showUserContent(item.id),'text-button'),button('设置发布规则',()=>ruleDialog({user_id:item.user_id,kind:item.kind}),'text-button'))]);
+  return panel('用户生成的快讯与专题','原稿保持私人所有；通过审核后发布独立公共副本。',el('div',{},form,
+    rows.length?table(['内容','用户','类型','审核状态','生成时间','操作'],rows):empty('没有匹配的用户内容','可调整筛选条件。'),pagination(data.total)));
+}
+let userDialogVersion=0;
+async function showUserContent(id){
+  const session=token,version=pageVersion,dialog=++userDialogVersion;
+  const item=await api('/user-contents/'+encodeURIComponent(id));
+  if(!session||session!==token||version!==pageVersion||dialog!==userDialogVersion)return;
+  const actions=el('div',{class:'dialog-actions'});
+  if(item.public_id)actions.append(button('查看公开副本',()=>showContent(item.public_id)));
+  if(item.source_status==='published'&&item.status!=='published'){
+    actions.append(button('审核并公开',()=>userReviewDialog(item,'approve'),'primary'),button('退回',()=>userReviewDialog(item,'reject'),'danger'));
+  }
+  modal('用户内容预览',el('div',{},el('div',{},badge(item.kind),' ',badge(item.status)),
+    el('p',{class:'muted'},'用户 ID：'+item.user_id),el('h2',{},item.title),el('p',{class:'article-summary'},item.summary),
+    el('div',{class:'article-body'},item.body),adminImages(item.media),
+    item.review_reason?el('p',{class:'notice'},item.review_reason):null,actions));
+}
+async function userReviewDialog(item,action){
+  const session=token,version=pageVersion,dialog=++userDialogVersion;
+  const themes=action==='approve'?await api('/library?kind='+item.kind+'&limit=100'):{items:[]};
+  if(!session||session!==token||version!==pageVersion||dialog!==userDialogVersion)return;
+  const target=selectField('公共主题','target',[['','新建公共主题'],...themes.items.map(t=>[t.topic_id,t.title])],'');
+  const form=el('form',{},el('p',{class:'notice info'},action==='approve'?'通过后公开副本会出现在平台，原稿仍归用户所有。':'退回仅阻止公开，不删除用户原稿。'),
+    action==='approve'?el('div',{},target,field('公共主题名称','title',item.title.slice(0,200),{required:true,maxlength:200}),
+      field('面向读者的研究范围','prompt','持续关注“'+item.title.slice(0,200)+'”相关进展。',{textarea:true,required:true,maxlength:4000})):null,
+    field('审核说明'+(action==='reject'?'（必填）':'（选填）'),'reason','',{textarea:true,required:action==='reject',maxlength:2000}),
+    el('p',{class:'inline-error',role:'alert'}),el('div',{class:'form-actions'},button('返回原稿',()=>showUserContent(item.id)),
+      el('button',{type:'submit',class:action==='approve'?'primary':'danger'},action==='approve'?'通过并公开':'确认退回')));
+  if(action==='approve')form.elements.target.onchange=()=>{
+    const selected=themes.items.find(t=>t.topic_id===form.elements.target.value);
+    form.elements.title.value=selected?.title||item.title.slice(0,200);
+    form.elements.prompt.value=selected?.prompt||'持续关注“'+item.title.slice(0,200)+'”相关进展。';
+    form.elements.title.disabled=form.elements.prompt.disabled=Boolean(selected);
+  };
+  form.onsubmit=async event=>{
+    event.preventDefault();const submit=form.querySelector('[type=submit]');submit.disabled=true;
+    try{
+      await post('/user-contents/'+item.id+'/review',{action,expected_revision:item.revision,expected_moderation_revision:item.moderation_revision,
+        expected_review_revision:item.review_revision,reason:form.elements.reason.value,
+        ...(action==='approve'?{title:form.elements.title.value,prompt:form.elements.prompt.value,target_topic_id:form.elements.target.value||null}:{})});
+      if(session!==token||version!==pageVersion||dialog!==userDialogVersion)return;
+      $('#modal').close();toast(action==='approve'?'已公开，原稿保持不变。':'已退回。');await renderPage();
+    }catch(error){if(session===token&&version===pageVersion){form.querySelector('.inline-error').textContent=error.message;submit.disabled=false;}}
+  };
+  modal(action==='approve'?'审核并公开':'退回用户内容',form);
+}
+async function publicationRules(){
+  const data=await api('/publication-rules?'+new URLSearchParams({q:filters.q,offset}));
+  const search=el('form',{class:'toolbar'},field('按用户 ID 查找','q',filters.q,{maxlength:128}),el('button',{type:'submit',class:'secondary'},'查找'));
+  search.onsubmit=event=>{event.preventDefault();filters.q=search.elements.q.value.trim();offset=0;renderPage();};
+  return panel('按用户设置自动发布','未配置的用户默认人工审核。加入后只影响新任务，移出后不撤回已公开文章。',
+    el('div',{},search,data.items.length?table(['用户','类型','发布方式','生效时间','修改人','操作'],data.items.map(r=>[
+      el('div',{},r.user_name,el('div',{class:'sub'},r.user_id)),badge(r.kind),r.enabled?'自动发布':'人工审核',date(r.enabled_since),r.updated_by,
+      button('修改',()=>ruleDialog(r),'text-button')])):empty('白名单为空','所有用户内容默认需人工审核。'),pagination(data.total)),
+    button('添加用户规则',()=>ruleDialog(),'primary'));
+}
+async function ruleDialog(existing={}){
+  const session=token,version=pageVersion,dialog=++userDialogVersion;
+  const found=existing.user_id?await api('/publication-rules?'+new URLSearchParams({q:existing.user_id,limit:100})):{items:[]};
+  if(!session||session!==token||version!==pageVersion||dialog!==userDialogVersion)return;
+  const rules=found.items.filter(r=>r.user_id===existing.user_id);
+  const form=el('form',{},field('用户 ID','user_id',existing.user_id||'',{required:true,maxlength:128}),
+    selectField('内容类型','kind',[['brief','快讯'],['topic_report','专题报告']],existing.kind||'brief'),
+    selectField('发布方式','enabled',[['false','人工审核'],['true','免人工审核，自动公开']],String(existing.enabled||false)),
+    el('p',{class:'notice'},'启用后，该用户后续提交的此类内容可自动公开。历史文章和已排队任务不会批量公开；原有生成检查继续执行。'),
+    el('p',{class:'inline-error',role:'alert'}),el('div',{class:'form-actions'},el('button',{type:'submit',class:'primary'},'保存发布规则')));
+  if(existing.user_id)form.elements.user_id.disabled=true;
+  const selected=()=>rules.find(r=>r.kind===form.elements.kind.value);
+  form.elements.kind.onchange=()=>{form.elements.enabled.value=String(selected()?.enabled||false);};form.elements.kind.onchange();
+  form.onsubmit=async event=>{
+    event.preventDefault();const submit=form.querySelector('[type=submit]');submit.disabled=true;
+    try{await post('/publication-rules',{user_id:form.elements.user_id.value.trim(),kind:form.elements.kind.value,
+      enabled:form.elements.enabled.value==='true',expected_revision:selected()?.revision||0});
+      if(session!==token||version!==pageVersion||dialog!==userDialogVersion)return;
+      $('#modal').close();toast('发布规则已保存。');await renderPage();
+    }catch(error){if(session===token&&version===pageVersion){form.querySelector('.inline-error').textContent=error.message;submit.disabled=false;}}
+  };
+  modal('用户发布规则',form);
+}

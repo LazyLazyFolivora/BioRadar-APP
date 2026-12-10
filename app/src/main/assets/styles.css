@@ -779,3 +779,7 @@ button:enabled:active {
 .reader-options summary { cursor:pointer; padding:8px 0; color:var(--text-2); }
 .reader-date-fields { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; }
 .reader-date-fields[hidden] { display:none; }
+.article-figure { margin:22px 0; }
+.article-figure img { max-width:100%; max-height:none; height:auto; border-radius:8px; }
+.article-figure figcaption,.article-image-credit { font-size:12px; color:var(--text-2); line-height:1.7; overflow-wrap:anywhere; }
+.article-cover img { display:block; width:100%; max-height:200px; object-fit:contain; margin-bottom:14px; border-radius:8px; }

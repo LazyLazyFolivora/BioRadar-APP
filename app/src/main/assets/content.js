@@ -177,7 +177,8 @@ function renderDocumentBlocks(article, byCard = new Map(), byNumber = new Map())
         node('tbody', '', ...list(block.rows).map(row => node('tr', '', ...list(row).map(c => node('td', '', String(c ?? '—'))))))), footnotes(block.citation_ids)); break;
       case 'figure': {
         const media = node('div');
-        element = node('figure', '', media, node('figcaption', '', block.caption), footnotes([block.citation_id]));
+        element = node('figure', 'article-figure', media, node('figcaption', '', block.caption),
+          block.attribution && node('p', 'article-image-credit', block.attribution), footnotes([block.citation_id]));
         if (block.media_sha256) loadMedia(media, block.media_sha256, block.caption || '资料配图');
         break;
       }
@@ -372,7 +373,10 @@ async function renderGeneratedFeed() {
 }
 
 function generatedArticleCard(item) {
+  const cover = item.cover_media_sha256 ? node('div', 'article-cover') : null;
+  if (cover) loadMedia(cover, item.cover_media_sha256, item.cover_media?.caption || '来源配图');
   return node('article', 'card content-article',
+    cover,
     button(item.title, () => openGeneratedArticle(item.doc_id || item.id, item.doc_type === 'report' || item.kind === 'topic_report'), 'text-button content-title'),
     node('p', 'content-preview', item.lead || item.summary),
     node('div', 'content-tags', item.withdrawn ? pill('已撤回', 'clue') : item.has_correction && pill('已更正', 'clue'), item.is_demo && pill('合成测试', 'clue'),

@@ -21,7 +21,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 final class MobileApi {
-    private static final Set<String> IMAGE_TYPES = Set.of("image/png", "image/jpeg", "image/svg+xml");
+    private static final Set<String> IMAGE_TYPES = Set.of("image/png", "image/jpeg", "image/svg+xml", "image/webp", "image/gif");
     private static final int MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
     private final WebView webView;
     private final ExecutorService executor = Executors.newFixedThreadPool(3);

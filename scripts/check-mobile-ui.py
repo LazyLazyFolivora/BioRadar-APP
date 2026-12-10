@@ -369,6 +369,23 @@ def verify_reader_topics(page, width, output):
     assert page.evaluate('readerTrail.length') == 0
 
 
+def verify_article_images(page):
+    page.evaluate(FIXTURES)
+    page.evaluate("""() => {
+      const original=mobileApi.request;
+      mobileApi.request=async(path,options)=>{
+        if(path.startsWith('/media/'))return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j4MsAAAAASUVORK5CYII=';
+        const result=await original(path,options);
+        if(path==='/articles/layout-test')result.data.blocks=[{type:'paragraph',block_id:'text',text:'相关研究正文'},
+          {type:'figure',block_id:'figure',media_sha256:'a'.repeat(64),caption:'研究原图',attribution:'原始来源署名'}];
+        return result;
+      };openGeneratedArticle('layout-test');
+    }""")
+    page.get_by_text('原始来源署名',exact=True).wait_for()
+    page.wait_for_function("() => document.querySelector('.article-figure img')?.naturalWidth > 0")
+    page.evaluate('closeContentPanel()')
+
+
 def verify_late_root_response(page):
     page.evaluate(FIXTURES)
     page.evaluate("""() => {
@@ -554,6 +571,7 @@ def main():
             verify_notifications(page)
             verify_schedule(page)
             verify_anonymous_navigation(page)
+            verify_article_images(page)
             verify_late_root_response(page)
             verify_processing(page, output)
             values = page.evaluate("""[

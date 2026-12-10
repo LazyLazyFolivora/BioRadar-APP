@@ -1,0 +1,79 @@
+import base64
+import hashlib
+import os
+import unittest
+from unittest.mock import patch
+
+import httpx
+from fastapi import HTTPException
+import test_library
+from radar_backend.documents import document_v11, decorate_summaries
+from radar_backend.media import authorized_image, card_media, fetch_image
+from radar_backend.storage import Content, ContentCitation
+
+PNG=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j4MsAAAAASUVORK5CYII=")
+SHA=hashlib.sha256(PNG).hexdigest()
+MEDIA={"sha256":SHA,"url":"/api/v1/upstream/media/"+SHA,"caption":"试验流程图","attribution":"原始来源署名","kind":"pdf_figure","license":"可嵌图须署名"}
+
+
+class MediaValidationTests(unittest.TestCase):
+    def test_image_only_update_does_not_withdraw_supported_text(self):
+        from radar_backend.sync import metadata_only
+        previous={"card_id":"card","summary":"受理阶段","cover_media":None}
+        self.assertTrue(metadata_only(previous,{**previous,"cover_media":MEDIA,"revision":2}))
+        self.assertFalse(metadata_only(previous,{**previous,"summary":"已获批","cover_media":MEDIA}))
+
+    def test_only_controlled_image_links(self):
+        self.assertIsNotNone(card_media({"cover_media":MEDIA,"card_id":"card"}))
+        self.assertIsNone(card_media({"cover_media":{**MEDIA,"url":"http://127.0.0.1/secret"}}))
+        self.assertIsNone(card_media({"cover_media":{**MEDIA,"sha256":"../x"}}))
+
+    def test_fetch_authenticated_origin_without_redirect_or_html(self):
+        from radar_backend.config import Settings
+        settings=Settings(_env_file=None,auth_secret="media-test-"+"x"*40,mcp_url="http://upstream.test:9996/mcp",mcp_headers={"Authorization":"Bearer test"})
+        requests=[]
+        def reply(request):
+            requests.append(request)
+            return httpx.Response(200,content=PNG,headers={"content-type":"image/png"})
+        client=httpx.Client(transport=httpx.MockTransport(reply))
+        with patch("radar_backend.media.httpx.Client",return_value=client):
+            response=fetch_image(settings,SHA)
+        self.assertEqual(response.body,PNG)
+        self.assertEqual(response.headers["cache-control"],"no-store")
+        self.assertEqual(response.headers["vary"],"Authorization")
+        self.assertEqual(str(requests[0].url),"http://upstream.test:9996/api/v1/upstream/media/"+SHA)
+        self.assertEqual(requests[0].headers["Authorization"],"Bearer test")
+        for status,body in [(302,b""),(200,b"<script>bad</script>"),(200,PNG+b"changed")]:
+            client=httpx.Client(transport=httpx.MockTransport(lambda r:httpx.Response(status,content=body)))
+            with patch("radar_backend.media.httpx.Client",return_value=client),self.assertRaises(HTTPException):
+                fetch_image(settings,SHA)
+
+
+@unittest.skipUnless(os.environ.get("RADAR_TEST_DATABASE_URL"), "requires isolated PostgreSQL")
+class MediaAccessTests(unittest.TestCase):
+    setUp=test_library.LibraryTests.setUp
+    tearDown=test_library.LibraryTests.tearDown
+    source=test_library.LibraryTests.source
+
+    def test_image_permissions_old_article_projection_and_deduplication(self):
+        source=self.source()
+        with self.db.session.begin() as session:
+            c=session.get(ContentCitation,(source.id,1,1))
+            c.snapshot_json={**c.snapshot_json,"cover_media":MEDIA}
+        with patch("radar_backend.media.fetch_image",return_value="image") as fetch:
+            self.assertEqual(authorized_image(self.db,self.settings,SHA,owner="A"),"image")
+            with self.assertRaises(HTTPException): authorized_image(self.db,self.settings,SHA,owner="B")
+            self.assertEqual(fetch.call_count,1)
+            self.assertEqual(authorized_image(self.db,self.settings,SHA,admin=True),"image")
+        article=self.contents.detail(source.id,"A")
+        with self.db.session() as session:
+            doc=document_v11(session,article,"A")
+            figures=[b for b in doc["blocks"] if b["type"]=="figure"]
+            self.assertEqual(len(figures),1)
+            self.assertEqual(figures[0]["attribution"],MEDIA["attribution"])
+            self.assertEqual(figures[0]["citation_id"],"c1")
+            self.assertEqual(decorate_summaries(session,[article],"A")[0]["cover_media_sha256"],SHA)
+        with self.db.session.begin() as session: session.get(Content,source.id).status="withdrawn"
+        with patch("radar_backend.media.fetch_image") as fetch,self.assertRaises(HTTPException):
+            authorized_image(self.db,self.settings,SHA,owner="A")
+        fetch.assert_not_called()

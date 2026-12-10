@@ -28,6 +28,7 @@ LEAD_FIELDS = (
 
 
 def project_cards(cards):
+    from .media import cards_media
     tags, comments, mentions, labels, columns, leads = {}, {}, [], [], [], []
     for card in cards:
         for tag in card.get("entity_tags") or []:
@@ -52,6 +53,7 @@ def project_cards(cards):
             leads.append({k: card["lead"][k] for k in LEAD_FIELDS if k in card["lead"]})
     stats = [c["commentary_stats"] for c in cards if isinstance(c.get("commentary_stats"), dict)]
     return {
+        "media": cards_media(cards),
         "entity_tags": list(tags.values()),
         "unlinked_mentions": mentions,
         "upstream_labels": labels,

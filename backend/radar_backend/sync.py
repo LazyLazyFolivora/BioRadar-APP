@@ -41,6 +41,8 @@ def metadata_only(old, new):
         "unlinked_mentions",
         "tags",
         "column_code",
+        "cover_media", "cover_media_sha256", "cover_media_url", "cover_media_caption",
+        "cover_media_kind", "cover_media_license", "cover_media_attribution",
     }
     return {k: v for k, v in old.items() if k not in ignored} == {
         k: v for k, v in new.items() if k not in ignored
@@ -222,7 +224,7 @@ def ingest_page(db, namespace, consumer_id, since_seq, payload):
                 if not state.blocked and (explicit_metadata_update or metadata_only(citation.snapshot_json, updated_card)):
                     record_change(
                         session, content, None if explicit_metadata_update else "correction",
-                        "评议或标签已更新，正文内容未改变。",
+                        "引用资料的评议、标签或配图已更新，正文内容未改变。",
                     )
                     session.flush()
                     current_citations = session.scalars(

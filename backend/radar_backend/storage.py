@@ -111,6 +111,33 @@ class ContentReuse(Base):
     )
 
 
+class PublicationRule(Base):
+    __tablename__ = "publication_rules"
+    user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(24), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(default=False)
+    enabled_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    updated_by: Mapped[str] = mapped_column(String(128))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (CheckConstraint("kind IN ('brief','topic_report')", name="publication_rule_kind"),)
+
+
+class UserContentReview(Base):
+    __tablename__ = "user_content_reviews"
+    content_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    content_revision: Mapped[int] = mapped_column(Integer, primary_key=True)
+    status: Mapped[str] = mapped_column(String(24), default="pending")
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    actor: Mapped[str] = mapped_column(String(128))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        ForeignKeyConstraint(["content_id", "content_revision"], ["content_revisions.content_id", "content_revisions.revision"]),
+        CheckConstraint("status IN ('pending','rejected','approved')", name="user_review_status"),
+    )
+
+
 class ContentRevision(Base):
     __tablename__ = "content_revisions"
     content_id: Mapped[str] = mapped_column(ForeignKey("contents.id"), primary_key=True)

@@ -21,7 +21,6 @@ from .storage import (
     Content,
     ContentCitation,
     ContentRevision,
-    ContentReuse,
     GenerationJob,
     Topic,
     now,
@@ -155,6 +154,36 @@ def make_admin_router(db, config, jobs):
     Key = Annotated[str, Depends(key)]
 
     library = LibraryService(db)
+
+    from .user_content import (RuleRequest, ReviewRequest, list_rules, save_rule,
+                               list_user_content, user_detail, review_content)
+
+    @router.get("/user-contents", response_model=Envelope[dict])
+    def user_contents(admin: Admin, status: Literal["all","pending","published","rejected","withdrawn"]="all",
+                      kind: Literal["all","brief","topic_report"]="all", owner: str=Query("",max_length=128),
+                      q: str=Query("",max_length=200), offset: int=Query(0,ge=0), limit: int=Query(20,ge=1,le=100)):
+        return Envelope(data=list_user_content(db,config.settings,status=status,kind=kind,owner=owner,q=q,offset=offset,limit=limit))
+
+    @router.get("/user-contents/{content_id}", response_model=Envelope[dict])
+    def user_content_detail(content_id: UUID, admin: Admin):
+        return Envelope(data=user_detail(db,str(content_id)))
+
+    @router.post("/user-contents/{content_id}/review", response_model=Envelope[dict])
+    def review_user_content(content_id: UUID, payload: ReviewRequest, admin: Admin):
+        return Envelope(data=review_content(db,config.settings,str(content_id),payload,admin.username))
+
+    @router.get("/publication-rules", response_model=Envelope[dict])
+    def publication_rules(admin: Admin, q: str=Query("",max_length=128), offset: int=Query(0,ge=0), limit: int=Query(20,ge=1,le=100)):
+        return Envelope(data=list_rules(db,config.settings,q,offset,limit))
+
+    @router.post("/publication-rules", response_model=Envelope[dict])
+    def update_publication_rule(payload: RuleRequest, admin: Admin):
+        return Envelope(data=save_rule(db,payload,admin.username))
+
+    @router.get("/media/{handle}")
+    def admin_media(handle: str, admin: Admin):
+        from .media import authorized_image
+        return authorized_image(db,config.effective(db).settings,handle,admin=True)
 
     @router.get("/library/candidates", response_model=Envelope[dict])
     def library_candidates(admin: Admin, offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):
@@ -354,6 +383,8 @@ def make_admin_router(db, config, jobs):
                 ],
                 "job_id": job.id if job else None,
             }
+            from .media import revision_media
+            data["media"] = revision_media(session, content)
         return Envelope(data=data)
 
     @router.post("/contents/{content_id}/moderation", response_model=Envelope[dict])
@@ -377,50 +408,8 @@ def make_admin_router(db, config, jobs):
             if payload.action != "publish" and not payload.reason.strip():
                 raise HTTPException(422, "请填写退回或下架原因")
             if payload.action == "publish":
-                revision = session.get(ContentRevision, (content.id, content.current_revision))
-                job = session.scalar(
-                    select(GenerationJob).where(
-                        GenerationJob.result_content_id == content.id, GenerationJob.status == "succeeded"
-                    )
-                )
-                citations = session.scalars(
-                    select(ContentCitation).where(
-                        ContentCitation.content_id == content.id,
-                        ContentCitation.revision == content.current_revision,
-                    )
-                ).all()
-                if not job:
-                    reuse = session.get(ContentReuse, content.id)
-                    if reuse:
-                        job = session.scalar(select(GenerationJob).where(
-                            GenerationJob.result_content_id == reuse.source_content_id,
-                            GenerationJob.status == "succeeded"))
-                if not job or not citations or not revision.coverage_json.get("review", {}).get("supported"):
-                    raise HTTPException(409, "生成或证据核验未完成，不能发布")
-                if config.settings.environment == "production" and content.is_demo:
-                    raise HTTPException(409, "演示内容不能在生产环境发布")
-                from pydantic import ValidationError
-
-                from .config import Skill
-                from .errors import PipelineError
-                from .generation import Evidence, validate_draft
-                from .schemas import Draft
-
-                try:
-                    assert_current_materials(session, [c.snapshot_json for c in citations])
-                    validate_draft(
-                        Draft(
-                            title=revision.title,
-                            summary=revision.summary,
-                            sections=revision.sections_json,
-                            tags=revision.subject_tags,
-                        ),
-                        Evidence(cards=[c.snapshot_json for c in citations]),
-                        Skill.model_validate(job.input_json["config"]["skill"]),
-                        platform=True,
-                    )
-                except (PipelineError, ValidationError) as exc:
-                    raise HTTPException(409, "稿件不满足当前引用与证据规则，请重新生成") from exc
+                from .publication import check_publication
+                check_publication(session, content, config.settings)
                 content.published_at = now()
             previous = content.status
             content.status = {"publish": "published", "reject": "rejected", "withdraw": "withdrawn"}[
