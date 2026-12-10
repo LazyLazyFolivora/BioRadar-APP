@@ -6,6 +6,7 @@ Requires Playwright and an installed Chrome, or --browser chromium after
 """
 import argparse
 import json
+import re
 import threading
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -446,6 +447,12 @@ def verify_progress_errors(page):
 
 
 def main():
+    # Browser fixtures bypass WebView's allowlist, so verify packaged entry resources too.
+    html = (ROOT / 'app/src/main/assets/index.html').read_text('utf-8')
+    native = (ROOT / 'app/src/main/java/cn/bioradar/mobile/MainActivity.java').read_text('utf-8')
+    allowed = set(re.findall(r'"(/[^"\s]+)",\s*"(?:application/javascript|text/css)"', native))
+    references = re.findall(r'(?:src|href)="([^"\s]+\.(?:js|css))"', html)
+    assert all('/'+path in allowed for path in references), 'Native WebView must serve every entry script/style'
     parser = argparse.ArgumentParser()
     parser.add_argument("--browser", default="chrome", choices=["chrome", "chromium"])
     args = parser.parse_args()
