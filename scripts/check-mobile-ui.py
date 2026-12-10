@@ -35,6 +35,7 @@ FIXTURES = """() => {
     if (path==='/feed' || path==='/articles/mine') data={items:[article]};
     else if (path==='/topics') data={live_topics:[],next_offset:null};
     else if (path==='/notifications') data={items:[]};
+    else if (path==='/meta') data={sources:[{name:'测试资料来源'}],not_connected:[]};
     else if (path==='/jobs') data=[{job_id:'job-test',kind:'brief',status:'succeeded',
       created_at:'2026-12-09T08:10:00Z',window:{start:'2026-12-01T00:00:00+08:00',end:'2026-12-11T00:00:00+08:00'}}];
     else if (path==='/articles/layout-test') data=article;
@@ -118,12 +119,18 @@ def verify_notifications(page):
       await refreshInAppNotifications();
     }""")
     assert page.locator('#inAppNotice').is_visible()
+    assert page.locator('#notificationDot').is_visible()
+    assert page.locator('#headerNotifications').get_attribute('aria-label') == '通知，1 条未读'
     page.evaluate("openLayer('provBackdrop')")
     page.locator('#inAppNotice button').first.click()
     assert not page.locator('#provBackdrop').is_visible()
+    assert page.locator('#contentHeaderActions').get_by_role('button', name='全部标为已读').is_visible()
+    assert page.locator('#contentBody').get_by_role('button', name='全部标为已读').count() == 0
     page.get_by_role('button', name='查看内容', exact=True).click()
     page.locator('.reader-article').wait_for()
     assert not page.locator('#inAppNotice').is_visible()
+    assert not page.locator('#notificationDot').is_visible()
+    assert page.locator('#contentHeaderActions').inner_text() == ''
     page.evaluate("generateTopicReport('topic-test')")
     page.get_by_text('任务已提交。', exact=False).wait_for()
     # A reply from the previous account must not display after a connection switch.
@@ -175,6 +182,65 @@ def verify_schedule(page):
     page.evaluate("closeContentPanel()")
 
 
+def verify_profile_navigation(page, width, output):
+    assert page.locator('.mobile-banner').count() == 0
+    assert not page.locator('#environmentBadge').is_visible()
+    assert page.locator('.bottom-nav .nav-item').count() == 6
+    sizes = page.locator('.bottom-nav .nav-item').evaluate_all("""els=>els.map(el=>{
+      const r=el.getBoundingClientRect();return {width:r.width,height:r.height,right:r.right};
+    })""")
+    assert all(r['width'] >= 44 and r['height'] >= 44 and r['right'] <= width + 1 for r in sizes), sizes
+    assert page.locator('#pulseSignalList').get_by_role('button', name='通知', exact=True).count() == 0
+    assert page.locator('#pulseSignalList').get_by_role('button', name='任务记录', exact=True).count() == 0
+    assert page.locator('#pulseSignalList').get_by_role('button', name='数据说明', exact=True).count() == 0
+    for tab in ('topics', 'ask', 'profile', 'pulse'):
+        page.locator('#nav-' + tab).click()
+        assert page.locator('#tab-' + tab + ' #headerNotifications').is_visible()
+        for identity in ('headerNotifications', 'headerTasks'):
+            box = page.locator('#' + identity).bounding_box()
+            assert box['width'] >= 44 and box['x'] + box['width'] <= width + 1, box
+    page.locator('#nav-profile').click()
+    page.screenshot(path=str(output / f'profile-{width}.png'))
+    page.locator('#tab-profile .profile-menu-item').nth(0).click()
+    assert page.locator('#settingsOverlay').is_visible()
+    assert page.locator('#environmentBadge').is_visible()
+    page.locator('#password').fill('temporary-test-value')
+    page.screenshot(path=str(output / f'configuration-{width}.png'))
+    assert page.evaluate('bioBack()')
+    assert page.locator('#tab-profile').is_visible()
+    assert page.locator('#password').input_value() == ''
+    assert not page.locator('#environmentBadge').is_visible()
+    page.locator('#tab-profile .profile-menu-item').nth(1).click()
+    assert page.locator('#contentTitle').inner_text() == '使用说明'
+    assert '保存专题只保存研究需求' in page.locator('#contentBody').inner_text()
+    page.evaluate('bioBack()')
+    assert page.locator('#tab-profile').is_visible()
+    page.locator('#tab-profile .profile-menu-item').nth(2).click()
+    page.get_by_text('测试资料来源', exact=True).wait_for()
+    page.evaluate('bioBack()')
+    page.locator('#headerNotifications').click()
+    assert page.locator('#contentTitle').inner_text() == '通知'
+    assert page.evaluate('state.pulseCategory') == 'all'
+    page.get_by_role('button', name='全部标为已读', exact=True).wait_for()
+    page.evaluate('bioBack()')
+    page.locator('#nav-pulse').click()
+    page.locator('.content-title').wait_for()
+
+
+def verify_anonymous_navigation(page):
+    page.evaluate("""()=>{
+      window.savedApiProperties=Object.getOwnPropertyDescriptors(mobileApi);
+      Object.defineProperties(mobileApi,{
+        connected:{get:()=>false},contentBackend:{get:()=>false},canGenerate:{get:()=>false}
+      });
+      refreshConnection('profile');openNotificationEntry();
+    }""")
+    page.get_by_role('button', name='前往配置', exact=True).click()
+    assert page.locator('#settingsOverlay').is_visible()
+    assert page.locator('#tab-profile').is_visible()
+    page.evaluate("""()=>{closeSettings();Object.defineProperties(mobileApi,savedApiProperties);refreshConnection('profile');}""")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--browser", default="chrome", choices=["chrome", "chromium"])
@@ -195,8 +261,10 @@ def main():
             page.wait_for_function("typeof openBriefComposer === 'function'")
             for width in (320, 360, 412):
                 verify(page, width, output)
+                verify_profile_navigation(page, width, output)
             verify_notifications(page)
             verify_schedule(page)
+            verify_anonymous_navigation(page)
             values = page.evaluate("""[
               readerTime('2026-12-09T18:00:00Z'),readerTime('2026-12-09 16:10'),readerTime('bad-date'),
               eventWindowLabel({start:'2026-12-09T16:00:00Z',end:'2026-12-10T16:00:00Z'}),

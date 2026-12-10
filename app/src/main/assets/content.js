@@ -248,10 +248,13 @@ async function openNotifications(page = 1) {
           if (current('content', serial) && item.doc_id) openGeneratedArticle(item.doc_id, item.doc_type === 'report');
         } catch (error) { toast(message(error)); }
       })));
-    target.replaceChildren(button('全部标为已读', async () => {
+    const readAll = button('全部标为已读', async () => {
+      readAll.disabled = true;
       try { await mobileApi.request('/notifications/read', { body: { all: true } }); void refreshInAppNotifications(); if (current('content', serial)) openNotifications(page); }
-      catch (error) { toast(message(error)); }
-    }), ...rows, ...(!rows.length ? [notice('暂无通知。')] : []),
+      catch (error) { if (current('content', serial)) { toast(message(error)); readAll.disabled = false; } }
+    });
+    $('contentHeaderActions').replaceChildren(readAll);
+    target.replaceChildren(...rows, ...(!rows.length ? [notice('暂无通知。')] : []),
     ...(page > 1 ? [button('上一页', () => openNotifications(page - 1))] : []),
     ...(response.data.next_page ? [button('下一页', () => openNotifications(response.data.next_page))] : []));
   } catch (error) { if (current('content', serial)) target.replaceChildren(notice(message(error), '', () => openNotifications(page))); }
@@ -280,9 +283,15 @@ function resetInAppNotifications() {
   noticeSession++;
   noticePending = null;
   dismissedNotices = '';
+  updateNotificationBadge(0);
   $('inAppNotice').hidden = true;
   $('inAppNotice').replaceChildren();
   void refreshInAppNotifications();
+}
+
+function updateNotificationBadge(total) {
+  $('notificationDot').hidden = total <= 0;
+  $('headerNotifications').setAttribute('aria-label', total > 0 ? '通知，' + total + ' 条未读' : '通知');
 }
 
 async function refreshInAppNotifications() {
@@ -304,9 +313,7 @@ async function refreshInAppNotifications() {
         openNotifications();
       }, 'text-button'),
       button('稍后', () => { dismissedNotices = signature; banner.hidden = true; }, 'text-button'));
-    document.querySelectorAll('[data-notice-count]').forEach(el => {
-      el.textContent = total ? '通知 · ' + total : '通知';
-    });
+    updateNotificationBadge(total);
   } catch (_) {
     // A transient refresh failure must not interrupt reading; retry on the next visible tick.
   } finally {
@@ -321,14 +328,11 @@ async function renderGeneratedFeed() {
   $('digestScopeTag').textContent = generatedFeed.mine ? '仅本人可见' : '平台快讯';
   const serial = nextSerial('generated-feed');
   const target = $('pulseSignalList');
-  const unread = button('通知', () => openNotifications());
-  unread.dataset.noticeCount = '';
   const toolbar = node('div', 'form-row content-actions',
     mobileApi.canGenerate && button('生成快讯', openBriefComposer, 'primary-btn'),
     mobileApi.canGenerate && button(generatedFeed.mine ? '返回平台快讯' : '我的快讯', () => {
       generatedFeed.mine = !generatedFeed.mine; generatedFeed.cursors = [null]; generatedFeed.page = 1; renderGeneratedFeed();
-    }),
-    mobileApi.canGenerate && button('任务记录', openContentJobs), unread, button('数据说明', openDataInfo));
+    }));
   target.replaceChildren(toolbar, notice('加载快讯…'));
   $('pulseTickerBar').replaceChildren(notice('统计数据待接入'));
   if (generatedFeed.page === 1 && generatedFeed.cursors.length === 1) {
@@ -344,7 +348,6 @@ async function renderGeneratedFeed() {
             ...({ reg: { column: 'regulatory' }, industry: { column: 'industry' }, clinical: { column: 'clinical' }, rd: { column: 'research' }, frontline: { column: 'frontline' }, pharm: { label: '药学与质量' } }[state.pulseCategory] || {}) }
     });
     if (!current('generated-feed', serial)) return;
-    if (feed.data?.unread_notices) unread.textContent += ' · ' + feed.data.unread_notices;
     const items = list(feed.data?.items).map(item => generatedArticleCard(item));
     const empty = generatedFeed.mine ? '暂无个人快讯。点击「生成快讯」提交一个研究问题。'
       : '暂无已发布的平台快讯。管理员发布后会出现在这里。';
@@ -379,6 +382,7 @@ function generatedArticleCard(item) {
 function openContentPanel(title) {
   nextSerial('content');
   $('contentTitle').textContent = title;
+  $('contentHeaderActions').replaceChildren();
   $('contentBody').replaceChildren();
   $('contentBody').scrollTop = 0;
   openLayer('contentOverlay');

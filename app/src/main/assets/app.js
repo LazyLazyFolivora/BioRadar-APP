@@ -69,7 +69,8 @@ function nature(value) {
     : value === 'clue' ? pill('可能相关 · 线索', 'clue') : null;
 }
 function notice(text, tone = '', action) {
-  return node('div', 'notice' + (tone ? ' ' + tone : ''), text, action && button('重试', action));
+  return node('div', 'notice' + (tone ? ' ' + tone : ''), text, action && button('重试', action),
+    String(text).includes('我的 → 配置') && button('前往配置', () => { closeContentPanel(); switchTab('profile'); openSettings(); }));
 }
 function message(error) { return error.message || '操作失败，请重试。'; }
 function selectButton(element) {
@@ -112,6 +113,8 @@ function switchTab(tab) {
   if (!$('tab-' + tab)) return;
   closeScopePanel();
   state.tab = tab;
+  const slot = $('tab-' + tab).querySelector('[data-header-slot]');
+  if (slot) slot.append($('headerActions'));
   for (const item of document.querySelectorAll('.tab-view')) item.classList.toggle('active', item.id === 'tab-' + tab);
   for (const item of document.querySelectorAll('.nav-item')) {
     const selected = item.id === 'nav-' + tab;
@@ -126,6 +129,40 @@ function switchTab(tab) {
   if (tab === 'topics') renderReports();
   if (tab === 'radar') renderRadar();
   if (tab === 'calendar') loadCalendar();
+  if (tab === 'profile') renderProfile();
+}
+
+function renderProfile() {
+  $('profileName').textContent = mobileApi.connected ? mobileApi.account || '当前账号' : mobileApi.demo ? '演示体验' : '未登录';
+  $('profileStatus').textContent = mobileApi.connected ? '个人账号' : mobileApi.demo ? '当前内容为演示样例' : '前往配置登录后查看个人内容';
+}
+
+function openTaskEntry() {
+  if (mobileApi.canGenerate) return openContentJobs();
+  openContentPanel('任务记录');
+  $('contentBody').replaceChildren(notice(mobileApi.demo ? '演示模式不执行生成任务。请在我的 → 配置中连接服务器。' : '请在我的 → 配置中登录后查看任务。'));
+}
+
+function openNotificationEntry() {
+  if (mobileApi.connected && mobileApi.contentBackend) return openNotifications();
+  openContentPanel('通知');
+  $('contentBody').replaceChildren(notice(mobileApi.demo ? '演示模式没有个人通知。请在我的 → 配置中连接服务器。' : '请在我的 → 配置中登录后查看通知。'));
+}
+
+function openUsageGuide() {
+  openContentPanel('使用说明');
+  const sections = [
+    ['快讯和专题怎么选？', '快讯：围绕一项近期变化生成短文，快速了解发生了什么。', '专题：保存一组研究问题，比较和解释多条资料，同一专题可以积累多篇报告。'],
+    ['生成快讯', '快讯页 → 生成快讯 → 输入问题、选择日期 → 提交。日期按北京时间计算，包含开始和结束当天。', '个人结果在“我的快讯”中查看，平台快讯与个人快讯分别展示。'],
+    ['创建并运行专题', '专题页 → 定制专题 → 描述需求 → 生成研究提纲 → 确认名称 → 保存活专题 → 运行专题。', '保存专题只保存研究需求。运行专题后，才会生成报告正文。'],
+    ['定时生成', '在自己的专题详情中点击“定时生成”，明确开启并选择每天或每周、北京时间和最近多少天的资料范围。', '保存后查看下次计划。关闭定时不会取消已提交任务；上一轮尚未结束时会等待，停机恢复只安排最近一期。', '关注专题只接收新内容通知，不会自动开启定时生成。平台专题的计划由管理员设置。'],
+    ['进度和完成通知', '主页面右上角的清单图标是任务记录，铃铛是通知。铃铛红点表示有未读消息。', '提交成功后可以先浏览，任务会在后台继续。生成完成后在 App 内提醒，点击通知可查看结果。', '关闭 App 后不会发送手机通知栏推送；重新登录同一账号仍可查看未读通知。任务失败原因请到任务记录查看。'],
+    ['研究提纲与报告', '生成提纲时离开页面，可在任务记录里找到“专题编译”任务，完成后点击“继续保存专题”。提纲完成不等于报告完成。', '阅读文章时可查看参考来源。专题报告出现导出按钮时，导出文件保存在手机的下载目录。'],
+    ['资料不足怎么办？', '先检查任务记录中的原因，核对对象名称和日期范围，必要时缩小问题或扩大查询日期。没有查到不代表没有发生。'],
+    ['账号与数据说明', '我的 → 配置：管理服务器地址和登录连接，也可以切换到内置演示。', '我的 → 数据说明：查看当前来源及覆盖范围。演示数据不代表真实业务结果。']
+  ];
+  $('contentBody').replaceChildren(...sections.map(([title, ...paragraphs]) => node('section', 'card usage-section',
+    node('h3', '', title), ...paragraphs.map(text => node('p', '', text)))));
 }
 
 function renderScopeLabel() {
@@ -937,7 +974,7 @@ function openSettings() {
   $('connectStatus').textContent = '';
   openLayer('settingsOverlay');
 }
-function closeSettings() { closeLayer('settingsOverlay'); }
+function closeSettings() { $('password').value = ''; closeLayer('settingsOverlay'); }
 async function connectApi(event) {
   event.preventDefault();
   const status = $('connectStatus');
@@ -948,9 +985,9 @@ async function connectApi(event) {
     const user = await mobileApi.connect($('apiAddress').value, $('username').value.trim(), $('password').value);
     $('password').value = '';
     state.scope = { ...fallbackScope, space_code: user?.default_space || fallbackScope.space_code };
-    refreshConnection();
+    refreshConnection(state.tab);
     closeSettings();
-    toast('已连接移动端网关');
+    toast('登录成功');
   } catch (error) {
     status.textContent = message(error);
   } finally {
@@ -960,11 +997,11 @@ async function connectApi(event) {
 function setDemoMode() {
   mobileApi.enableDemo();
   state.scope = { ...fallbackScope, ...mobileApi.readLocal('scope', {}) };
-  refreshConnection();
+  refreshConnection(state.tab);
   closeSettings();
   toast('已切回内置演示');
 }
-function refreshConnection() {
+function refreshConnection(targetTab = 'pulse') {
   resetInAppNotifications();
   for (const channel of ['scope', 'pulse', 'topics', 'calendar', 'radar', 'search', 'object', 'provenance', 'recipe']) {
     nextSerial(channel);
@@ -976,8 +1013,8 @@ function refreshConnection() {
   state.pulsePage = 1;
   state.month = mobileApi.connected ? localMonth() : demoMonth;
   state.calendarDay = 'all';
-  $('environmentBadge').textContent = mobileApi.connected ? '网关连接 · ' + mobileApi.account
-    : mobileApi.demo ? '演示模式 · 样例数据' : '服务器 · 待登录';
+  $('environmentBadge').textContent = mobileApi.connected ? '已登录 · ' + mobileApi.account
+    : mobileApi.demo ? '演示模式 · 样例数据' : '尚未登录';
   if (mobileApi.backendDemo) $('environmentBadge').textContent += ' · 合成测试数据';
   document.body.classList.toggle('content-backend', mobileApi.contentBackend);
   document.querySelector('.digest-title').firstChild.textContent = mobileApi.contentBackend ? '📡 生成快讯 ' : '📡 今日重要事件 ';
@@ -999,7 +1036,8 @@ function refreshConnection() {
     $('scopeLabel').textContent = '全部内容';
     $('digestScopeTag').textContent = '平台快讯';
   }
-  switchTab('pulse');
+  renderProfile();
+  switchTab(targetTab);
 }
 window.bioBack = function () {
   const layers = [

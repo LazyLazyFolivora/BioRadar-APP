@@ -18,7 +18,6 @@
     <div class="phone-screen">
 
       
-      <div class="mobile-banner"><span id="environmentBadge">服务器 · 待登录</span><button onclick="openSettings()">连接设置</button></div>
       <div class="app-body" id="appBody">
         <!-- ================= TAB 1: 快讯 ================= -->
         <div id="tab-pulse" class="tab-view active">
@@ -30,9 +29,17 @@
               <button class="search-pill" onclick="openSearch()">
                 🔍 搜企业、靶点、成分、受理号...
               </button>
-              <button class="icon-btn-light" onclick="showAlerts()" title="监管预警">
-                🔔<span class="dot-badge"></span>
-              </button>
+              <div class="header-action-slot" data-header-slot>
+                <div class="header-actions" id="headerActions">
+                  <button class="header-icon" id="headerTasks" type="button" onclick="openTaskEntry()" aria-label="任务记录" title="任务记录">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3M9 3h6v5H9zM8 12h8M8 16h8"/></svg>
+                  </button>
+                  <button class="header-icon" id="headerNotifications" type="button" onclick="openNotificationEntry()" aria-label="通知" title="通知">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
+                    <span class="dot-badge" id="notificationDot" hidden></span>
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -73,6 +80,7 @@
               <span style="font-size:16px;font-weight:800;color:var(--navy)">专题</span>
             </div>
             <button class="mcp-cta-btn" onclick="openMcpBuilder()">✦ 定制专题</button>
+            <div class="header-action-slot" data-header-slot></div>
           </div>
 
           <div class="report-list" id="reportList"></div>
@@ -82,12 +90,12 @@
         <div id="tab-ask" class="tab-view" style="padding-bottom:0; height:100%;">
           <div class="ai-view-wrap">
             <div class="ai-top">
-              <span aria-hidden="true" style="width:28px"></span>
+              <button class="text-button" aria-label="新对话" onclick="resetChat()">↻</button>
               <div class="ai-title-wrap">
                 <div class="ai-title">问雷达</div>
                 <span class="ai-sub-pill">事实、线索及原件</span>
               </div>
-              <button class="text-button" aria-label="新对话" onclick="resetChat()">↻</button>
+              <div class="header-action-slot" data-header-slot></div>
             </div>
             <div class="segment-wrap">
               <div class="segment-control">
@@ -116,6 +124,9 @@
         <div id="tab-radar" class="tab-view">
           <div class="page-top-white">
             <div style="font-size:16px;font-weight:800;color:var(--navy)">态势总览</div>
+            <div class="header-action-slot" data-header-slot></div>
+          </div>
+          <div class="page-top-white secondary-controls">
             <div class="segment-control" style="width:162px;padding:2px;">
               <button class="seg-btn active" id="radarJsBtn" style="padding:4px 0;font-size:11.5px" onclick="setRadarScope('js')">江苏动态</button>
               <button class="seg-btn" id="radarCnBtn" style="padding:4px 0;font-size:11.5px" onclick="setRadarScope('cn')">全国对标</button>
@@ -129,8 +140,9 @@
         <div id="tab-calendar" class="tab-view">
           <div class="page-top-white">
             <div style="font-size:16px;font-weight:800;color:var(--navy)">关键日历</div>
-            <div class="form-row"><button class="text-button" onclick="moveMonth(-1)" aria-label="上个月">‹</button><span id="calendarMonth"></span><button class="text-button" onclick="moveMonth(1)" aria-label="下个月">›</button></div>
+            <div class="header-action-slot" data-header-slot></div>
           </div>
+          <div class="form-row calendar-month-controls"><button class="text-button" onclick="moveMonth(-1)" aria-label="上个月">‹</button><span id="calendarMonth"></span><button class="text-button" onclick="moveMonth(1)" aria-label="下个月">›</button></div>
           <div class="live-filter-strip" style="background:#fff;border-bottom:1px solid var(--border)">
             <button class="chip-filter active" onclick="filterCal('all', this)">全部</button>
             <button class="chip-filter" onclick="filterCal('js', this)">江苏动态</button>
@@ -140,6 +152,21 @@
           </div>
           <div class="week-strip" id="weekStrip"></div>
           <div class="cal-list" id="calList"></div>
+        </div>
+
+        <div id="tab-profile" class="tab-view">
+          <div class="page-top-white"><strong class="profile-title">我的</strong><div class="header-action-slot" data-header-slot></div></div>
+          <div class="detail-content profile-body">
+            <div class="card profile-account">
+              <div class="profile-avatar" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M3 22v-3a9 9 0 0 1 18 0v3"/></svg></div>
+              <div><strong id="profileName">未登录</strong><p class="inline-status" id="profileStatus">登录后查看个人内容</p></div>
+            </div>
+            <div class="card profile-menu">
+              <button type="button" class="profile-menu-item" onclick="openSettings()"><span class="profile-menu-icon" aria-hidden="true">⚙</span><span><strong>配置</strong><small>服务器地址与登录连接</small></span><span aria-hidden="true">›</span></button>
+              <button type="button" class="profile-menu-item" onclick="openUsageGuide()"><span class="profile-menu-icon" aria-hidden="true">☷</span><span><strong>使用说明</strong><small>快讯、专题与定时生成</small></span><span aria-hidden="true">›</span></button>
+              <button type="button" class="profile-menu-item" onclick="openDataInfo()"><span class="profile-menu-icon" aria-hidden="true">▤</span><span><strong>数据说明</strong><small>资料来源与覆盖范围</small></span><span aria-hidden="true">›</span></button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -154,13 +181,14 @@
         <button class="ai-send-btn" aria-label="发送" onclick="sendCustomAsk()">↑</button>
       </div>
 
-      <!-- BOTTOM 5-TAB NAV -->
+      <!-- BOTTOM NAV: retain existing destinations and add profile -->
       <div class="bottom-nav">
         <button class="nav-item active" id="nav-pulse" onclick="switchTab('pulse')"><span style="font-size:18px">📡</span><span>快讯</span></button>
         <button class="nav-item" id="nav-topics" onclick="switchTab('topics')"><span style="font-size:18px">📑</span><span>专题</span></button>
         <button class="nav-item" id="nav-ask" onclick="switchTab('ask')"><div class="nav-ai-orb">✦</div><span style="margin-top:1px">问雷达</span></button>
         <button class="nav-item" id="nav-radar" onclick="switchTab('radar')"><span style="font-size:18px">📊</span><span>态势</span></button>
         <button class="nav-item" id="nav-calendar" onclick="switchTab('calendar')"><span style="font-size:18px">📅</span><span>日历</span></button>
+        <button class="nav-item" id="nav-profile" onclick="switchTab('profile')"><svg class="profile-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M3 22v-3a9 9 0 0 1 18 0v3"/></svg><span>我的</span></button>
       </div>
 
       <!-- ================= 01B: 战略视域展开面板 ================= -->
@@ -243,7 +271,7 @@
 
 
       <div id="contentOverlay" class="overlay-page">
-        <div class="page-top-white"><button class="text-button" onclick="closeContentPanel()">← 返回</button><strong id="contentTitle">快讯正文</strong><span></span></div>
+        <div class="page-top-white"><button class="text-button" onclick="closeContentPanel()">← 返回</button><strong id="contentTitle">快讯正文</strong><span id="contentHeaderActions"></span></div>
         <div class="detail-content" id="contentBody"></div>
       </div>
       <div id="searchOverlay" class="overlay-page">
@@ -257,11 +285,11 @@
         </div>
       </div>
       <div id="settingsOverlay" class="overlay-page">
-        <div class="page-top-white"><button class="text-button" onclick="closeSettings()">← 返回</button><strong>连接设置</strong><span></span></div>
+        <div class="page-top-white"><button class="text-button" onclick="closeSettings()">← 返回</button><strong>配置</strong><span></span></div>
         <div class="detail-content">
           <div class="notice">使用移动端账号登录。也可以手动切换到离线演示。</div>
           <form onsubmit="connectApi(event)">
-            <label class="form-label" for="apiAddress">移动端网关地址</label>
+            <label class="form-label" for="apiAddress">服务器地址</label>
             <input id="apiAddress" class="form-field" type="url" required />
             <label class="form-label" for="username">账号</label>
             <input id="username" class="form-field" autocomplete="username" required />
@@ -270,6 +298,7 @@
             <button class="primary-btn" id="connectButton">登录并连接</button>
           </form>
           <button class="text-button" onclick="setDemoMode()">切回内置演示</button>
+          <div class="inline-status" id="environmentBadge">尚未登录</div>
           <div class="inline-status" role="status" id="connectStatus"></div>
         </div>
       </div>

@@ -104,7 +104,7 @@ const mobileApi = (() => {
     if (reply.error) throw new Error(reply.error);
     if (reply.exported) return { status: 'normal', data: { exported: true } };
     if (reply.status === 401 || reply.status === 403) {
-      throw new Error('登录已失效或访问权限不足，请检查连接设置。');
+      throw new Error('登录已失效或访问权限不足，请在我的 → 配置中检查账号。');
     }
     if (reply.image && reply.status >= 200 && reply.status < 300) return reply.image;
     let envelope;
@@ -284,7 +284,7 @@ const mobileApi = (() => {
     async request(path, { params, body } = {}) {
       if (connection) return remote(connection.origin, connection.token, path, params, body);
       if (demoMode) return offline(path, params, body);
-      throw new Error('请先登录后端，或在连接设置中开启离线演示。');
+      throw new Error('请在我的 → 配置中登录，或开启离线演示。');
     },
     readLocal, writeLocal
   };

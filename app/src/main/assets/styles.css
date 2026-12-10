@@ -413,7 +413,7 @@
   /* ---------- BOTTOM NAV ---------- */
   .bottom-nav {
     height: 62px; background: #FFFFFF; border-top: 1px solid var(--border);
-    display: grid; grid-template-columns: repeat(5, 1fr); align-items: center;
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); align-items: center;
     padding: 0 4px 4px; flex-shrink: 0; position: relative; z-index: 15;
   }
   .nav-item {
@@ -526,8 +526,7 @@ html, body, .stage, .phone-wrap, .phone-screen { width:100%; height:100%; min-he
 .scope-backdrop { inset:0; }
 .scope-panel, .bottom-sheet { max-height:92%; overflow:auto; }
 .scope-panel { margin-top:4px; }
-.mobile-banner { background:#e9f1fa; color:#0f3d6e; padding:6px 12px; display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:11px; flex-shrink:0; }
-.mobile-banner button, .text-button { background:none; border:0; color:#0f3d6e; font-weight:700; cursor:pointer; padding:5px; }
+.text-button { background:none; border:0; color:#0f3d6e; font-weight:700; cursor:pointer; padding:5px; }
 .notice { margin:10px 12px; padding:12px; border-radius:9px; background:#fff; border:1px solid #dde6ef; color:#475569; font-size:13px; line-height:1.55; }
 .notice.coverage { background:#fffbeb; color:#92400e; border-color:#f2d2a3; }
 .notice button { display:block; margin-top:5px; }
@@ -641,7 +640,7 @@ button:enabled:active {
 }
 /* Generated-content backend. Legacy ontology filters remain available in offline/old-gateway mode. */
 .content-backend .live-filter-strip,
-.content-backend #scopeTriggerBtn + .search-pill, .content-backend .icon-btn-light,
+.content-backend #scopeTriggerBtn + .search-pill,
 .content-backend #pulseTickerBar { display: none !important; }
 .content-backend #scopeTriggerBtn { pointer-events: none; }
 .content-backend #scopeArrow { visibility: hidden; }
@@ -724,3 +723,34 @@ button:enabled:active {
 .in-app-notice { position: fixed; bottom: 86px; left: 16px; right: 16px; z-index: 140; display: flex; align-items: center; gap: 8px; padding: 10px 14px; border: 1px solid #d9e3ed; border-radius: 14px; background: #f4f8fc; box-shadow: 0 4px 18px #132b4320; }
 .in-app-notice[hidden] { display: none; }
 .in-app-notice .text-button:first-child { flex: 1; text-align: left; overflow-wrap: anywhere; min-width: 0; }
+.header-action-slot { margin-left: auto; flex-shrink: 0; color: var(--navy); }
+.pulse-header .header-action-slot { color: #fff; }
+.header-actions { display: flex; gap: 2px; }
+.header-icon { width: 44px; height: 44px; padding: 10px; position: relative; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
+.header-icon svg, .profile-avatar svg, .profile-nav-icon { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.header-icon svg { width: 24px; height: 24px; display: block; }
+.header-icon .dot-badge { border-color: transparent; top: 7px; right: 7px; }
+.dot-badge[hidden] { display: none; }
+.profile-nav-icon { width: 20px; height: 20px; }
+.nav-item { min-height: 48px; min-width: 0; }
+.profile-title { font-size: 16px; color: var(--navy); }
+.profile-body { padding: 12px; }
+.profile-account { padding: 18px; display: flex; gap: 14px; align-items: center; margin-bottom: 16px; }
+.profile-account strong { font-size: 18px; overflow-wrap: anywhere; }
+.profile-account > div:last-child { min-width: 0; }
+.profile-avatar { width: 52px; height: 52px; border-radius: 50%; background: var(--navy-soft); color: var(--navy); padding: 10px; flex-shrink: 0; }
+.profile-avatar svg { width: 100%; height: 100%; }
+.profile-menu { padding: 0 14px; }
+.profile-menu-item { display: flex; gap: 12px; align-items: center; width: 100%; padding: 17px 0; border: 0; background: transparent; color: var(--text-1); text-align: left; cursor: pointer; font: inherit; }
+.profile-menu-item + .profile-menu-item { border-top: 1px solid var(--border); }
+.profile-menu-item > span:nth-child(2) { flex: 1; min-width: 0; }
+.profile-menu-item strong, .profile-menu-item small { display: block; }
+.profile-menu-item small { color: var(--text-2); margin-top: 4px; font-size: 12px; }
+.profile-menu-icon { font-size: 24px; color: var(--navy); width: 28px; text-align: center; }
+.calendar-month-controls { justify-content: center; background: #fff; padding: 4px 12px; }
+.secondary-controls { justify-content: flex-end; padding-top: 0; }
+.search-pill { min-width: 0; overflow: hidden; }
+#contentHeaderActions .text-button { font-size: 11px; min-height: 44px; padding: 3px 0; }
+.usage-section { padding: 16px; margin-bottom: 12px; }
+.usage-section h3 { margin: 0 0 10px; color: var(--navy); font-size: 15px; }
+.usage-section p { margin: 8px 0; line-height: 1.75; font-size: 14px; }
