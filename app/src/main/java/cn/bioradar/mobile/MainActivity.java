@@ -27,19 +27,25 @@ import java.util.Map;
 public final class MainActivity extends Activity {
     private static final String ASSET_HOST = "appassets.androidplatform.net";
     private static final String START_URL = "https://" + ASSET_HOST + "/index.html";
-    private static final Map<String, String> ASSETS = Map.of(
-        "/index.html", "text/html",
-        "/styles.css", "text/css",
-        "/app.js", "application/javascript",
-        "/api.js", "application/javascript",
-        "/content.js", "application/javascript",
-        "/library.js", "application/javascript",
-        "/reader-flow.js", "application/javascript",
-        "/fixtures.json", "application/json"
+    private static final Map<String, String> ASSETS = Map.ofEntries(
+        Map.entry("/index.html", "text/html"),
+        Map.entry("/styles.css", "text/css"),
+        Map.entry("/app.js", "application/javascript"),
+        Map.entry("/api.js", "application/javascript"),
+        Map.entry("/content.js", "application/javascript"),
+        Map.entry("/library.js", "application/javascript"),
+        Map.entry("/reader-flow.js", "application/javascript"),
+        Map.entry("/fixtures.json", "application/json"),
+        Map.entry("/dashboard.html", "text/html"),
+        Map.entry("/dashboard/dashboard.css", "text/css"),
+        Map.entry("/dashboard/dashboard.js", "application/javascript"),
+        Map.entry("/dashboard/d3.min.js", "application/javascript"),
+        Map.entry("/dashboard/china.json", "application/json")
     );
 
     private WebView webView;
     private MobileApi bridge;
+    private AppUpdater updater;
     private OnBackInvokedCallback systemBack;
 
     @Override
@@ -74,7 +80,8 @@ public final class MainActivity extends Activity {
         settings.setAllowContentAccess(false);
         settings.setSupportMultipleWindows(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        bridge = new MobileApi(webView);
+        updater = new AppUpdater(this);
+        bridge = new MobileApi(webView, updater);
         webView.addJavascriptInterface(bridge, "AndroidMobile");
         webView.setWebViewClient(new LocalClient());
         if (Build.VERSION.SDK_INT >= 33) {
@@ -136,10 +143,18 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (updater != null) updater.onResume();
+        if (webView != null) webView.evaluateJavascript("window.checkAppUpdate && window.checkAppUpdate(false)", null);
+    }
+
+    @Override
     protected void onDestroy() {
         if (Build.VERSION.SDK_INT >= 33 && systemBack != null) {
             getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(systemBack);
         }
+        updater.close();
         bridge.close();
         webView.removeJavascriptInterface("AndroidMobile");
         webView.destroy();

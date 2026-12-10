@@ -6,6 +6,9 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' http://127.0.0.1:* http://localhost:* https:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'" />
 <title>药研雷达 BioRadar</title>
 <link rel="stylesheet" href="styles.css" />
+<link rel="stylesheet" href="dashboard/dashboard.css" />
+<script defer src="dashboard/d3.min.js"></script>
+<script defer src="dashboard/dashboard.js"></script>
 <script defer src="api.js"></script>
 <script defer src="content.js"></script>
 <script defer src="library.js"></script>
@@ -122,20 +125,14 @@
           </div>
         </div>
 
-        <!-- ================= TAB 4: 态势总览 (高位区域对标 + 赛道变点) ================= -->
+        <!-- ================= TAB 4: 态势总览 ================= -->
         <div id="tab-radar" class="tab-view">
           <div class="page-top-white">
             <div style="font-size:16px;font-weight:800;color:var(--navy)">态势总览</div>
             <div class="header-action-slot" data-header-slot></div>
           </div>
-          <div class="page-top-white secondary-controls">
-            <div class="segment-control" style="width:162px;padding:2px;">
-              <button class="seg-btn active" id="radarJsBtn" style="padding:4px 0;font-size:11.5px" onclick="setRadarScope('js')">江苏动态</button>
-              <button class="seg-btn" id="radarCnBtn" style="padding:4px 0;font-size:11.5px" onclick="setRadarScope('cn')">全国对标</button>
-            </div>
+          <div id="radarDashboard"></div>
           </div>
-
-          <div class="kpi-row" id="radarKpis"></div><div id="radarDetails"></div></div>
 
 
         <!-- ================= TAB 5: 日历 ================= -->
@@ -167,6 +164,7 @@
               <button type="button" class="profile-menu-item" onclick="openSettings()"><span class="profile-menu-icon" aria-hidden="true">⚙</span><span><strong>配置</strong><small>服务器地址与登录连接</small></span><span aria-hidden="true">›</span></button>
               <button type="button" class="profile-menu-item" onclick="openUsageGuide()"><span class="profile-menu-icon" aria-hidden="true">☷</span><span><strong>使用说明</strong><small>快讯、专题与定时生成</small></span><span aria-hidden="true">›</span></button>
               <button type="button" class="profile-menu-item" onclick="openDataInfo()"><span class="profile-menu-icon" aria-hidden="true">▤</span><span><strong>数据说明</strong><small>资料来源与覆盖范围</small></span><span aria-hidden="true">›</span></button>
+              <button type="button" class="profile-menu-item" onclick="checkAppUpdate(true)"><span class="profile-menu-icon" aria-hidden="true">↑</span><span><strong>检查更新</strong><small id="appVersionLabel">安卓客户端版本更新</small></span><span aria-hidden="true">›</span></button>
             </div>
           </div>
         </div>

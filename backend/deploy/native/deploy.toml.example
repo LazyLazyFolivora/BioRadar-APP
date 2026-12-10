@@ -60,6 +60,18 @@ output_tokens = 16384
 timeout_seconds = 900
 json_mode = "json_schema"
 
+[dashboard]
+# 初始 Excel 转换文件；相对路径始终按 backend 目录解析。
+data_file = "config/dashboard.json"
+# 后台发布结果与历史版本存放在这里；服务账号须可写，部署时保留。
+store_dir = "var/dashboard"
+# 使用下方 redis.cache_url，在 API 启动时预热；读看板不访问 PostgreSQL。
+
+[app_updates]
+# APK 与版本发布记录持久化目录，需可写且部署时保留。
+directory = "var/app-updates"
+max_apk_mb = 256
+
 [redis]
 # 使用已安装的 Redis；安装脚本不安装 Redis，也不自动初始化/重置协调状态。
 # 两个地址为空时保持原有单消费者模式。启用时必须是两个独立实例。

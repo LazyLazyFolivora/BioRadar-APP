@@ -137,7 +137,7 @@ def content_row(content, revision):
     }
 
 
-def make_admin_router(db, config, jobs):
+def make_admin_router(db, config, jobs, dashboards=None, releases=None):
     router = APIRouter(prefix="/api/v1/admin", tags=["Administration"])
     auth, configs = AdminAuth(db, config.settings), RuntimeConfigService(db, config)
 
@@ -145,6 +145,48 @@ def make_admin_router(db, config, jobs):
         return auth.authenticate(authorization)
 
     Admin = Annotated[Administrator, Depends(administrator)]
+
+    from .app_updates import AppReleaseStore, ReleaseUpdate
+    releases = releases or AppReleaseStore(config.settings)
+
+    @router.get("/app-updates", response_model=Envelope[dict])
+    def get_app_update(admin: Admin):
+        return Envelope(data={**releases.current(), "max_apk_bytes": releases.max_bytes})
+
+    @router.post("/app-updates/apks", response_model=Envelope[dict])
+    async def upload_app_update(request: Request, admin: Admin):
+        return Envelope(data=await releases.upload(request))
+
+    @router.put("/app-updates", response_model=Envelope[dict])
+    def publish_app_update(payload: ReleaseUpdate, admin: Admin):
+        return Envelope(data={**releases.publish(payload, admin.username), "max_apk_bytes": releases.max_bytes})
+
+    from .dashboard import DashboardStore, DashboardUpdate
+    from redis.exceptions import RedisError
+    dashboards = dashboards or DashboardStore(config.settings)
+
+    def dashboard_action(work):
+        try:
+            return work()
+        except (OSError, ValueError, RedisError) as exc:
+            raise HTTPException(503, "看板配置或 Redis 暂不可用，请检查配置文件权限与缓存连接") from exc
+
+    @router.get("/dashboard", response_model=Envelope[dict])
+    def dashboard_config(admin: Admin):
+        return Envelope(data=dashboard_action(dashboards.inspect))
+
+    @router.put("/dashboard", response_model=Envelope[dict])
+    def publish_dashboard(payload: DashboardUpdate, admin: Admin):
+        return Envelope(data=dashboard_action(lambda: dashboards.publish(payload, admin.username)))
+
+    @router.post("/dashboard/validate", response_model=Envelope[dict])
+    def validate_dashboard(payload: DashboardUpdate, admin: Admin):
+        return Envelope(data={"publication": payload.publication.model_dump(mode="json", exclude_none=True)})
+
+    @router.post("/dashboard/sync", response_model=Envelope[dict])
+    def sync_dashboard(admin: Admin):
+        dashboard_action(dashboards.warm)
+        return Envelope(data=dashboard_action(dashboards.inspect))
 
     def key(value: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]):
         if not value.isascii():

@@ -156,7 +156,19 @@ def validate(config, *, prepare=False):
         },
         "https": {"enabled", "domain", "certificate", "certificate_key"},
     }
-    require(set(schema) <= set(config) <= set(schema) | {"redis", "capacity"}, "配置分组缺失或未知，请对照 deploy.toml.example")
+    require(set(schema) <= set(config) <= set(schema) | {"redis", "capacity", "dashboard", "app_updates"}, "配置分组缺失或未知，请对照 deploy.toml.example")
+    updates = config.get("app_updates", {})
+    require(isinstance(updates, dict) and updates.keys() <= {"directory", "max_apk_mb"}, "app_updates 包含未知字段")
+    updates_dir = updates.get("directory", "var/app-updates")
+    require(isinstance(updates_dir, str) and bool(updates_dir.strip()) and not any(c in updates_dir for c in ("\n", "\r", "\x00", "${")),
+            "app_updates.directory 必须为有效路径")
+    apk_limit = updates.get("max_apk_mb", 256)
+    require(type(apk_limit) is int and 1 <= apk_limit <= 256, "app_updates.max_apk_mb 必须在 1–256 之间")
+    dashboard = config.get("dashboard", {})
+    require(isinstance(dashboard, dict) and dashboard.keys() <= {"data_file", "store_dir"}, "dashboard 包含未知字段")
+    for value in dashboard.values():
+        require(isinstance(value, str) and bool(value.strip()) and not any(c in value for c in ("\n", "\r", "\x00", "${")),
+                "dashboard 路径必须为非空字符串，不能包含换行或变量插值")
     validate_capacity(config)
     for section, keys in schema.items():
         optional = SERVICE_POOL_FIELDS.keys() if section == "resources" else set()
@@ -360,6 +372,10 @@ def env_values(c):
     values.update({"RADAR_" + key.upper(): r[key] for key in SERVICE_POOL_FIELDS if key in r})
     values.update({"RADAR_LLM_" + key.upper(): value for key, value in llm.items()})
     values.update(capacity_env_values(c))
+    values.update({"RADAR_DASHBOARD_" + key.upper(): value for key, value in c.get("dashboard", {}).items()})
+    if "app_updates" in c:
+        values["RADAR_APP_UPDATES_DIR"] = c["app_updates"].get("directory", "var/app-updates")
+        values["RADAR_APP_UPDATE_MAX_APK_MB"] = c["app_updates"].get("max_apk_mb", 256)
     return values
 
 
@@ -524,6 +540,18 @@ server {{
     server_name {https["domain"]};
     ssl_certificate {https["certificate"]};
     ssl_certificate_key {https["certificate_key"]};
+    location = /api/v1/admin/app-updates/apks {{
+        client_max_body_size {c.get("app_updates", {}).get("max_apk_mb", 256)}m;
+        client_body_timeout 600s;
+        proxy_request_buffering off;
+        proxy_http_version 1.1;
+        proxy_pass http://127.0.0.1:{port};
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+    }}
     location / {{
         proxy_pass http://127.0.0.1:{port};
         proxy_set_header Host $host;

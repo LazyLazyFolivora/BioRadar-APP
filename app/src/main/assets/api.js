@@ -270,6 +270,17 @@ const mobileApi = (() => {
     get contentBackend() { return Boolean(connection?.capabilities?.generated_content || connection?.capabilities?.document_contract); },
     get canGenerate() { return Boolean(connection?.capabilities?.generated_content); },
     get backendDemo() { return Boolean(connection?.capabilities?.is_demo); },
+    get serverOrigin() { return connection?.origin || validateBase(readLocal('lastOrigin', defaultOrigin)); },
+    dashboardSource() {
+      // Editorial dashboards are public and always come from the selected
+      // backend. Browser preview uses its own origin, never a bundled fixture.
+      const origin = connection?.origin || (window.AndroidMobile
+        ? validateBase(readLocal('lastOrigin', defaultOrigin)) : location.origin);
+      return {key: origin, load: async () => {
+        const response = await remote(origin, '', '/radar/dashboard');
+        return response.data;
+      }};
+    },
     async connect(address, username, password) {
       const origin = validateBase(address || defaultOrigin);
       const reply = await remote(origin, '', '/auth/login', null, { username, password });

@@ -13,8 +13,10 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from .auth import Auth
+from .app_updates import AppReleaseStore, app_updates_router
 from .config import ROOT, Configuration, Settings
 from .documents import BEIJING, decorate_summaries, document_v11, receive, summary_v11
+from .dashboard import DashboardStore, dashboard_router
 from .jobs import Jobs
 from .insight_reports import insight_reports_router
 from .schemas import (
@@ -43,10 +45,18 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     config, db = Configuration(settings), database or Database.from_settings(settings, role="api")
     jobs, auth = Jobs(db, config), Auth(settings)
     contents, topics = ContentService(db, config), TopicService(db, config, jobs)
+    dashboards = DashboardStore(settings)
+    releases = AppReleaseStore(settings)
 
     @asynccontextmanager
     async def lifespan(app):
+        from starlette.concurrency import run_in_threadpool
+        try:
+            await run_in_threadpool(dashboards.warm)
+        except Exception:
+            logger.warning("dashboard_startup_warm_failed")
         yield
+        dashboards.close()
         if database is None:
             db.close()
 
@@ -59,11 +69,13 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     app.state.db, app.state.config, app.state.jobs = db, config, jobs
     from .admin import make_admin_router
 
-    app.include_router(make_admin_router(db, config, jobs))
+    app.include_router(make_admin_router(db, config, jobs, dashboards, releases))
     from .mobile_v11 import mobile_router
 
     app.include_router(mobile_router(db, config, contents, topics))
     app.include_router(insight_reports_router(settings))
+    app.include_router(dashboard_router(settings, dashboards))
+    app.include_router(app_updates_router(releases))
 
     @app.middleware("http")
     async def admin_security(request, call_next):
@@ -552,6 +564,14 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     def admin_script():
         # Windows registry MIME mappings can incorrectly label .js as text/plain.
         return FileResponse(ROOT / "admin/app.js", media_type="application/javascript")
+
+    @app.get("/admin/dashboard.js", include_in_schema=False)
+    def admin_dashboard_script():
+        return FileResponse(ROOT / "admin/dashboard.js", media_type="application/javascript")
+
+    @app.get("/admin/app-updates.js", include_in_schema=False)
+    def admin_updates_script():
+        return FileResponse(ROOT / "admin/app-updates.js", media_type="application/javascript")
 
     app.mount("/admin", StaticFiles(directory=ROOT / "admin", html=True), name="admin-console")
     if settings.environment != "production" and assets.exists():

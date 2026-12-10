@@ -3,3 +3,13 @@
 .source-gallery figure { margin:20px 0; }
 .source-gallery img { display:block; max-width:100%; max-height:600px; object-fit:contain; border-radius:8px; }
 .source-gallery figcaption { margin-top:8px; font-size:13px; }
+
+.dashboard-form {display:grid;gap:14px;padding:18px;min-width:0}
+.dashboard-form label {display:flex;flex-direction:column;gap:6px;min-width:0}
+.dashboard-form input,.dashboard-form textarea,.dashboard-form select {width:100%;min-width:100px;padding:8px;border:1px solid #dfe7e8;border-radius:6px}
+.dashboard-form textarea {min-height:80px}
+.dashboard-panel-editor {border-top:1px solid #dfe7e8;padding:12px 18px}
+.dashboard-panel-editor summary {cursor:pointer;min-height:44px;font-weight:600}
+.dashboard-editor > .toolbar {position:sticky;top:0;z-index:2;background:#f5f8f8;padding:12px;border-bottom:1px solid #dfe7e8}
+.dashboard-editor > .toolbar p {flex:1;min-width:230px;margin:0}
+.dashboard-editor details textarea {width:100%;max-width:100%;box-sizing:border-box}

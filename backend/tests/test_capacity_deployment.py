@@ -34,6 +34,35 @@ def config():
 
 
 class CapacityDeploymentTests(unittest.TestCase):
+    def test_app_update_configuration_and_proxy_upload_limit(self):
+        value = config()
+        installer.validate(value, prepare=True)
+        exported = installer.env_values(value)
+        self.assertEqual(exported["RADAR_APP_UPDATES_DIR"], "var/app-updates")
+        self.assertEqual(exported["RADAR_APP_UPDATE_MAX_APK_MB"], 256)
+        proxy = installer.nginx(value)
+        self.assertIn("location = /api/v1/admin/app-updates/apks", proxy)
+        self.assertIn("client_max_body_size 256m", proxy)
+        self.assertIn("proxy_request_buffering off", proxy)
+        value["app_updates"]["max_apk_mb"] = 0
+        with self.assertRaises(installer.DeployError):
+            installer.validate(value, prepare=True)
+        value.pop("app_updates")
+        installer.validate(value, prepare=True)
+
+    def test_dashboard_paths_are_optional_and_exported(self):
+        value = config()
+        installer.validate(value, prepare=True)
+        exported = installer.env_values(value)
+        self.assertEqual(exported["RADAR_DASHBOARD_DATA_FILE"], "config/dashboard.json")
+        self.assertEqual(exported["RADAR_DASHBOARD_STORE_DIR"], "var/dashboard")
+        value.pop("dashboard")
+        installer.validate(value, prepare=True)
+        self.assertNotIn("RADAR_DASHBOARD_STORE_DIR", installer.env_values(value))
+        value["dashboard"] = {"store_dir": "bad\npath"}
+        with self.assertRaises(installer.DeployError):
+            installer.validate(value, prepare=True)
+
     def test_raw_redis_credentials_are_encoded_once_and_round_trip(self):
         value = config()
         password = "fixture@:/%#?'${literal}"

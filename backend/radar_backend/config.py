@@ -68,6 +68,10 @@ class Settings(BaseSettings):
     token_expire_seconds: int = Field(default=86400, ge=60, le=604800)
     cors_origins: list[str] = Field(default_factory=list)
     insight_reports_dir: Path | None = None
+    dashboard_data_file: Path = ROOT / "config/dashboard.json"
+    dashboard_store_dir: Path = ROOT / "var/dashboard"
+    app_updates_dir: Path = ROOT / "var/app-updates"
+    app_update_max_apk_mb: int = Field(default=256, ge=1, le=256)
     mcp_mode: Literal["fixture", "http"] = "fixture"
     mcp_url: str = ""
     upstream_consumer_id: str = Field(default="", max_length=128)

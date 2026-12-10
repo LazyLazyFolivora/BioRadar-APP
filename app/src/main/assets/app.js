@@ -19,7 +19,6 @@ const state = {
   mode: 'structured_ontology',
   conversation: null,
   chatTurn: 0,
-  radarScope: '320000',
   month: demoMonth,
   calendarType: 'all',
   calendarDay: 'all',
@@ -134,6 +133,7 @@ function switchTab(tab) {
 }
 
 function renderProfile() {
+  $('appVersionLabel').textContent = window.AndroidMobile?.versionName ? '当前版本 ' + AndroidMobile.versionName() : '安卓客户端版本更新';
   $('profileName').textContent = mobileApi.connected ? mobileApi.account || '当前账号' : mobileApi.demo ? '演示体验' : '未登录';
   $('profileStatus').textContent = mobileApi.connected ? '个人账号' : mobileApi.demo ? '当前内容为演示样例' : '前往配置登录后查看个人内容';
 }
@@ -509,74 +509,12 @@ async function commitNewTopic() {
   }
 }
 
-function setRadarScope(scope) {
-  state.radarScope = scope === 'cn' ? 'CN' : '320000';
-  selectButton($(scope === 'cn' ? 'radarCnBtn' : 'radarJsBtn'));
-  renderRadar();
-}
 function cardSection(title, items, tag) {
   return node('section', 'card sec-card', node('div', 'sec-head',
     node('span', 'sec-title', title), tag && node('span', 'sec-tag', tag)), items);
 }
-function sparkline(values) {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('width', '64');
-  svg.setAttribute('height', '22');
-  svg.setAttribute('viewBox', '0 0 64 22');
-  svg.setAttribute('aria-hidden', 'true');
-  const points = list(values).map(Number).filter(Number.isFinite);
-  if (points.length < 2) return svg;
-  const min = Math.min(...points);
-  const range = Math.max(...points) - min || 1;
-  const line = document.createElementNS(ns, 'polyline');
-  line.setAttribute('points', points.map((n, i) =>
-    [2 + i * 60 / (points.length - 1), 18 - (n - min) / range * 14].join(',')).join(' '));
-  line.setAttribute('stroke', '#0D9488');
-  line.setAttribute('fill', 'none');
-  line.setAttribute('stroke-width', '2.2');
-  svg.append(line);
-  return svg;
-}
-async function renderRadar() {
-  const serial = nextSerial('radar');
-  const target = $('radarDetails');
-  $('radarKpis').replaceChildren();
-  target.replaceChildren(notice('加载态势…'));
-  try {
-    const response = await mobileApi.request('/radar/overview', { params: { ...state.scope, space_code: state.radarScope,
-      park_name: state.radarScope === 'CN' ? '全省' : state.scope.park_name } });
-    if (!current('radar', serial)) return;
-    const row = response.data || {};
-    $('radarKpis').replaceChildren(...list(row.kpis).map(kpi => node('div', 'card kpi-card',
-      node('div', 'kpi-num', kpi.value ?? '—'), node('div', 'kpi-name', kpi.label), node('div', 'kpi-sub', kpi.subtext))));
-    const bars = list(row.regional_benchmark).map(item => {
-      const fill = node('div', 'bar-fill' + (item.highlight ? ' js' : ''));
-      fill.style.width = Math.min(100, Math.max(0, Number(item.pct) || 0)) + '%';
-      return node('div', 'bar-row', node('span', 'bar-name', item.region), node('div', 'bar-track', fill),
-        node('span', 'bar-val', item.count == null ? '—' : item.count + ' 项'));
-    });
-    const trends = list(row.m5_track_trends).map(item => node('div', 'track-row',
-      node('div', '', node('div', 'track-name', item.name),
-        node('div', 'track-sub', item.jiangsu_orgs == null ? '' : '江苏活跃企业 ' + item.jiangsu_orgs + ' 家')),
-      sparkline(item.sparkline), node('div', '', node('strong', '', item.new_trials_quarter == null ? '—' : item.new_trials_quarter + ' 项'),
-        pill(item.trend_label || '季度态势', item.trend_label === '回落' ? 'gray' : 'teal'))));
-    const companies = list(row.top_orgs).map(item => {
-      const rowButton = button('', () => openObjectPage(item.object_id), 'org-row');
-      rowButton.append(node('span', 'org-name', item.name), pill(item.tier_tag || '重点', 'navy'),
-        node('span', '', item.events_90d_label));
-      rowButton.disabled = !item.object_id;
-      return rowButton;
-    });
-    target.replaceChildren(...[
-      overlapStatus(response), bars.length && cardSection('区域位次客观对标（近一年 1 类新药受理）', bars, 'CDE'),
-      trends.length && cardSection('前沿赛道季度态势', trends),
-      companies.length && cardSection('重点标杆药企动态榜', companies, '近 90 天'),
-      response.status === 'normal' && response.coverage_statement && node('div', 'honest-note', response.coverage_statement)
-    ].filter(Boolean));
-  } catch (error) {
-    if (current('radar', serial)) target.replaceChildren(notice(message(error), '', renderRadar));
-  }
+function renderRadar() {
+  return BioDashboard.mount($('radarDashboard'));
 }
 
 function localMonth() {
@@ -1019,6 +957,7 @@ function setDemoMode() {
   toast('已切回内置演示');
 }
 function refreshConnection(targetTab = 'pulse') {
+  checkAppUpdate(false);
   resetInAppNotifications();
   for (const channel of ['scope', 'pulse', 'topics', 'calendar', 'radar', 'search', 'object', 'provenance', 'recipe']) {
     nextSerial(channel);
@@ -1058,6 +997,7 @@ function refreshConnection(targetTab = 'pulse') {
   switchTab(targetTab);
 }
 window.bioBack = function () {
+  if (window.BioDashboard?.back()) return true;
   const layers = [
     ['contentOverlay', backContentPanel],
     ['provBackdrop', closeProvenance], ['settingsOverlay', closeSettings],
@@ -1086,3 +1026,12 @@ document.addEventListener('keydown', event => {
 refreshConnection();
 setupTouchFeedback();
 if (!mobileApi.demo) openSettings();
+
+function checkAppUpdate(manual = true) {
+  if (!window.AndroidMobile?.checkForUpdate) {
+    if (manual) toast('请在安卓 App 中检查和安装更新');
+    return;
+  }
+  try { AndroidMobile.checkForUpdate(mobileApi.serverOrigin, manual); }
+  catch { if (manual) toast('无法检查更新，请检查服务器配置'); }
+}

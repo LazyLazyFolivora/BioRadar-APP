@@ -125,7 +125,11 @@ upstream.py 与 evidence_adapter.py 适配实际信封、v1 卡片及版本原�
 
 ## 身份与部署边界
 
-开发账号采用 PBKDF2 哈希。JWT 必须含 sub/iat/exp/iss/aud，issuer 为 bioradar-mobile，audience 为 bioradar-app。移动 API 一律验证会话并按所有者过滤。生产环境由身份网关签发符合此契约的短期会话，使用强随机签名密钥，通过 HTTPS 网关部署。本项目不含公开注册、找回密码或企业 SSO 页面。
+运营工作台新增 **安卓版本** 页面：上传 APK 后自动识别版本号，保存发布后 App 检查并提示更新；客户端下载后校验并调用系统安装器。APK 与版本配置保存在 `var/app-updates`，部署时需保留。接口、反向代理上传限制与签名要求见 [安卓应用内更新说明](../docs/安卓应用内更新与版本发布.md)。
+
+开发账号采用 PBKDF2 哈希。JWT 必须含 sub/iat/exp/iss/aud，issuer 为 bioradar-mobile，audience 为 bioradar-app。用户业务 API 验证会话并按所有者过滤。`GET /api/v1/mobile/radar/dashboard` 为公开的运营看板数据，不含用户内容；编辑接口仍要求管理员会话。生产环境由身份网关签发符合此契约的短期会话，使用强随机签名密钥，通过 HTTPS 网关部署。本项目不含公开注册、找回密码或企业 SSO 页面。
+
+态势看板使用 `config/dashboard.json` 初始化，API 启动时预热到缓存 Redis。后台 **态势看板** 页面可查看、修改数据和图表展示属性，发布后同步 Redis；持久化结果保存在 `var/dashboard/published.json`，历史版本在同目录的 `history/`。Redis 被清空时从持久化文件恢复，不读业务数据库。发布目录必须允许服务账号写入，并纳入服务器备份。没有配置 Redis 时仅使用开发单进程内存模式，后台会明确显示。详细说明见 `../docs/态势看板与Excel数据维护.md`。
 
 compose.yaml 的数据库口令仅是本机开发默认值，生产部署应使用独立凭据和数据库。不要复用含测试稿件的库作为正式业务库。
 

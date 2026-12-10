@@ -24,11 +24,21 @@ final class MobileApi {
     private static final Set<String> IMAGE_TYPES = Set.of("image/png", "image/jpeg", "image/svg+xml", "image/webp", "image/gif");
     private static final int MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
     private final WebView webView;
+    private final AppUpdater updater;
     private final ExecutorService executor = Executors.newFixedThreadPool(3);
     private volatile boolean closed;
 
-    MobileApi(WebView webView) {
+    MobileApi(WebView webView, AppUpdater updater) {
         this.webView = webView;
+        this.updater = updater;
+    }
+
+    @JavascriptInterface
+    public String versionName() { return updater.versionName(); }
+
+    @JavascriptInterface
+    public void checkForUpdate(String base, boolean manual) {
+        if (!closed) webView.post(() -> updater.check(base, manual));
     }
 
     @JavascriptInterface

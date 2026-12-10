@@ -23,6 +23,10 @@ const descriptions = {
 };
 const labels = {draft:"待审核",published:"已发布",rejected:"已退回",withdrawn:"已下架",queued:"排队中",running:"生成中",succeeded:"已完成",failed:"失败",brief:"快讯",topic:"专题",topic_report:"专题报告",compile:"配方编译",demo:"演示数据"};
 Object.assign(names,{usercontents:'用户内容',publicationrules:'发布白名单'});
+Object.assign(names,{dashboard:'态势看板'});
+Object.assign(names,{appupdates:'安卓版本'});
+Object.assign(descriptions,{appupdates:'上传 APK、配置当前发布版本与更新说明。'});
+Object.assign(descriptions,{dashboard:'维护看板数据与展示属性，发布到内存缓存供 App 获取。'});
 Object.assign(descriptions,{usercontents:'查看用户原稿，审核是否公开。审核不影响本人阅读自己的结果。',publicationrules:'按用户和内容类型配置免人工审核；仅对启用后提交的新任务生效。'});
 labels.pending='待审核';
 
@@ -81,6 +85,7 @@ function requestKey() {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 function signOut() {
+  window.DashboardEditor?.reset();
   token="";sessionStorage.removeItem("radar-admin-token");configState=null;pageVersion++;
   $("#workspace").hidden=true;$("#login-view").hidden=false;
   if($("#modal").open)$("#modal").close();
@@ -115,7 +120,7 @@ async function renderPage() {
   $("#page-eyebrow").textContent={overview:"WORKSPACE",contents:"EDITORIAL REVIEW",usercontents:"USER CONTENT",publicationrules:"PUBLICATION RULES",presets:"RESEARCH PROGRAMS",library:"TOPIC LIBRARY",jobs:"GENERATION TASKS",skills:"RESEARCH METHODS",settings:"CONFIGURATION",audit:"AUDIT LOG"}[page];
   const host=$("#page-content");clear(host,el("div",{class:"loading"},"正在加载…"));
   try{
-    const view=await ({overview:overview,contents:contents,usercontents:userContents,publicationrules:publicationRules,presets:presets,library:library,jobs:jobs,skills:skills,settings:settings,audit:audit}[page])();
+    const view=await ({overview:overview,contents:contents,usercontents:userContents,publicationrules:publicationRules,presets:presets,library:library,jobs:jobs,skills:skills,settings:settings,audit:audit,dashboard:()=>DashboardEditor.render(),appupdates:()=>AppReleases.render()}[page])();
     if(version===pageVersion)clear(host,view);
   }catch(error){
     if(version===pageVersion)clear(host,el("div",{class:"error-panel",role:"alert"},el("strong",{},"加载失败"),el("p",{},error.message),button("重新加载",()=>renderPage())));

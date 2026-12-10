@@ -1,0 +1,193 @@
+"""Validate editorial snapshot semantics and exercise the actual dashboard UI."""
+import json
+from pathlib import Path
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import threading
+import sys
+import tempfile
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+ASSETS = ROOT / "app/src/main/assets"
+sys.path.insert(0, str(ROOT / 'backend'))
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from radar_backend.config import Settings
+from radar_backend.dashboard import DashboardStore, DashboardUpdate, dashboard_router
+
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.startswith('/api/v1/mobile/radar/dashboard'):
+            result = self.server.api_client.get(self.path)
+            self.send_response(result.status_code)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(result.content)
+            return
+        super().do_GET()
+
+    def log_message(self, *_args):
+        pass
+
+
+def check_data():
+    data = json.loads((ROOT / "backend/config/dashboard.json").read_text(encoding="utf-8"))
+    boards = {b["id"]: b for b in data["boards"]}
+    assert [len(boards[k]["records"]) for k in ["cn1", "cn2", "combo", "fda"]] == [247, 173, 70, 237]
+    for b in boards.values():
+        ids = {r["id"] for r in b["records"]}
+        assert len(ids) == len(b["records"])
+        for p in b["panels"]:
+            for series in p.get("series", []):
+                assert len(series["values"]) == len(p["categories"])
+                assert all(isinstance(v, (int, float)) for v in series["values"]), p["title"]
+            for group in p.get("drill", []):
+                assert set(group) <= ids
+            if p.get("drill") and p["kind"] in {"map", "donut", "rank"}:
+                assert [len(set(g)) for g in p["drill"]] == p["series"][0]["values"], p["title"]
+    cn1 = boards["cn1"]["panels"][0]
+    assert [sum(s["values"][i] for s in cn1["series"]) for i in range(6)] == [31, 14, 40, 48, 76, 38]
+    cn2 = boards["cn2"]["panels"][2]
+    assert sum(sum(s["values"]) for s in cn2["series"]) == 235  # annual counts are not cross-year distinct
+    region = boards["combo"]["panels"][1]
+    assert dict(zip(region["categories"], region["series"][0]["values"])) == {"国内": 22, "境外": 48}
+    graph = boards["combo"]["panels"][2]
+    assert len(graph["nodes"]) == 48 and len(graph["edges"]) == 34
+    for e in graph["edges"]:
+        assert len(set(e["ids"])) == e["count"]
+    assert boards["fda"]["total"] == 238
+    assert len([r for r in boards["fda"]["records"] if r["year"] == '2025']) == 45
+    return data
+
+
+def main():
+    check_data()
+    out = ROOT / "backend/artifacts/dashboard-check"
+    out.mkdir(parents=True, exist_ok=True)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(ASSETS)))
+    temporary = tempfile.TemporaryDirectory()
+    settings = Settings(_env_file=None, auth_secret='dashboard-browser-test-'+'x'*32,
+                        dashboard_store_dir=Path(temporary.name), redis_cache_url='')
+    store = DashboardStore(settings)
+    api_app = FastAPI()
+    api_app.include_router(dashboard_router(settings, store))
+    server.api_client = TestClient(api_app)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(channel="chrome", headless=True)
+            page = browser.new_page(reduced_motion="reduce")
+            errors = []
+            requests = []
+            page.on('request', lambda r: requests.append(r.url) if '/radar/dashboard' in r.url else None)
+            page.on('pageerror', lambda e: errors.append(str(e)))
+            url = f"http://127.0.0.1:{server.server_port}"
+            page.goto(url + '/dashboard.html')
+            page.wait_for_selector('.db-panel')
+            for width in [320, 412, 1280]:
+                page.set_viewport_size(dict(width=width, height=860))
+                for index, count in enumerate([5, 9, 3, 10]):
+                    page.locator('.db-tab').nth(index).click()
+                    page.wait_for_function("() => document.querySelectorAll('.db-panel').length === " + str(count))
+                    page.wait_for_timeout(180)
+                    assert page.locator('.db-chart svg').count() > 0
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), (width, index)
+                    if width < 1100:
+                        boxes = page.locator('.db-panel').evaluate_all('(els) => els.map(e => ({left:e.offsetLeft,top:e.offsetTop,width:e.offsetWidth}))')
+                        assert len({b['left'] for b in boxes}) == 1, boxes
+                        assert all(boxes[i]['top'] < boxes[i + 1]['top'] for i in range(len(boxes) - 1))
+                    assert not page.locator('svg [d*="NaN"],svg [height="NaN"]').count()
+                    if index in {0, 1}:
+                        # A polygon with wrong winding paints almost the entire
+                        # globe. Shanghai must remain a small region of the map.
+                        region = page.locator('.db-svg path[aria-label^="上海"]')
+                        bounds = region.evaluate('(e) => ({w:e.getBBox().width,h:e.getBBox().height})')
+                        assert 0 < bounds['w'] < 35 and 0 < bounds['h'] < 35, bounds
+                    page.locator('.db-panel').first.get_by_role('button', name='查看数据', exact=True).click()
+                    assert page.locator('.db-dialog[open] table').count() == 1
+                    page.keyboard.press('Escape')
+                    assert not page.locator('.db-dialog[open]').count()
+                    page.screenshot(path=str(out / f'board-{index}-{width}.png'), full_page=True)
+            # Network edges drill to the exact compounds from Excel, not inferred links.
+            page.set_viewport_size(dict(width=412, height=860))
+            page.locator('.db-tab').nth(2).click()
+            page.get_by_label('聚焦靶点网络', exact=True).select_option('PBPs')
+            page.get_by_label('选择靶点', exact=True).select_option('PBPs')
+            assert page.locator('.db-dialog[open]').is_visible()
+            assert '6 个药品' in page.locator('.db-dialog .db-note').inner_text()
+            page.locator('.db-dialog .db-record-link').first.click()
+            assert page.locator('.db-fields dd').count() > 5
+            page.keyboard.press('Escape')
+            assert page.locator('.db-dialog .db-record-link').count() == 6
+            page.keyboard.press('Escape')
+            # The corrected denominator must produce 31.4%, not 733.3%.
+            region = page.locator('.db-panel').nth(1)
+            assert '31.4%' in region.inner_text() and '68.6%' in region.inner_text()
+            # Search works and handles source text as text, never markup.
+            page.get_by_role('button', name='药品明细 · 70', exact=True).click()
+            page.get_by_label('搜索药品明细').fill('二甲双胍')
+            assert page.locator('.db-record-link').count() > 0
+            page.get_by_label('搜索药品明细').fill('<img onerror=alert(1)>')
+            assert page.locator('.db-record-link').count() == 0
+            page.keyboard.press('Escape')
+            # Integration inside the actual app and browser/native back hook.
+            assert len(requests) == 1, requests
+            page.goto(url + '/index.html')
+            page.wait_for_function("() => typeof switchTab === 'function'")
+            page.evaluate("closeSettings(); switchTab('radar')")
+            page.locator('#radarDashboard .db-panel').first.wait_for()
+            page.get_by_role('button', name='药品明细 · 247', exact=True).click()
+            assert page.evaluate('bioBack()')
+            assert not page.locator('.db-dialog[open]').count()
+            page.get_by_role('button', name='大屏模式', exact=True).click()
+            assert page.locator('.db-expanded').count() == 1
+            assert page.evaluate('bioBack()')
+            assert not page.locator('.db-expanded').count()
+            page.evaluate("switchTab('pulse'); switchTab('radar')")
+            assert page.locator('#radarDashboard .db-panel').count() == 5
+            assert len(requests) == 2, requests
+            # Concurrent remounts share the in-flight Promise, and a detached DOM
+            # can remount from memory without rereading the API.
+            page.evaluate("async () => { const node=document.getElementById('radarDashboard'); delete node.dataset.ready; await Promise.all([BioDashboard.mount(node),BioDashboard.mount(node)]); }")
+            assert len(requests) == 2
+            doc = store.inspect()
+            doc['publication']['boards'][0]['title'] = '后台动态修改的主题'
+            store.publish(DashboardUpdate(expected_revision=doc['revision'],publication=doc['publication']), 'browser-test')
+            page.evaluate("switchTab('pulse'); switchTab('radar')")
+            assert '后台动态修改' not in page.locator('.db-masthead h1').inner_text()
+            assert len(requests) == 2
+            page.evaluate("async () => {BioDashboard.release(); await Promise.all([BioDashboard.mount(document.getElementById('radarDashboard')),BioDashboard.mount(document.getElementById('radarDashboard'))]);}")
+            assert len(requests) == 3
+            assert '后台动态修改' in page.locator('.db-masthead h1').inner_text()
+            # A failed request must not poison the cache: explicit retry succeeds.
+            page.route('**/radar/dashboard',lambda route: route.fulfill(status=503,json={'code':503,'status':'unresolved','message':'测试暂不可用','data':{}}),times=1)
+            page.evaluate("async () => {BioDashboard.release();await BioDashboard.mount(document.getElementById('radarDashboard'));}")
+            page.get_by_role('button',name='重新加载',exact=True).click()
+            page.locator('#radarDashboard .db-panel').first.wait_for()
+            assert len(requests) == 5
+            # Motion is visible only when requested and respects reduced motion.
+            page.emulate_media(reduced_motion='no-preference')
+            page.locator('.db-tab').nth(1).click()
+            page.wait_for_function("() => document.getAnimations().some(a=>a.effect?.target?.classList.contains('db-metric'))")
+            page.emulate_media(reduced_motion='reduce')
+            page.locator('.db-tab').first.click()
+            page.wait_for_timeout(450)
+            assert not page.evaluate("document.getAnimations().some(a=>a.playState==='running' && a.effect?.target?.closest('.db-root'))")
+            assert not errors, errors
+            browser.close()
+            print(json.dumps(dict(status='passed', widths=[320, 412, 1280], boards=4, charts=27, errors=errors)))
+    finally:
+        server.shutdown()
+        server.server_close()
+        server.api_client.close()
+        temporary.cleanup()
+        thread.join(timeout=5)
+
+
+if __name__ == '__main__':
+    main()
