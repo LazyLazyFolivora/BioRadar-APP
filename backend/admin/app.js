@@ -116,6 +116,18 @@ function navigate() {
 async function renderPage() {
   const version=++pageVersion;
   document.querySelectorAll("nav a").forEach(a=>{a.classList.toggle("active",a.dataset.page===page);if(a.dataset.page===page)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
+  const selected = document.querySelector('.sidebar nav a.active');
+  if (selected) {
+    const navigation=selected.closest('nav'), link=selected.getBoundingClientRect(), area=navigation.getBoundingClientRect();
+    if (navigation.scrollHeight>navigation.clientHeight) {
+      if(link.top<area.top)navigation.scrollTop+=link.top-area.top;
+      else if(link.bottom>area.bottom)navigation.scrollTop+=link.bottom-area.bottom;
+    }
+    if (navigation.scrollWidth>navigation.clientWidth) {
+      if(link.left<area.left)navigation.scrollLeft+=link.left-area.left;
+      else if(link.right>area.right)navigation.scrollLeft+=link.right-area.right;
+    }
+  }
   $("#page-title").textContent=names[page];$("#breadcrumb").textContent=names[page];$("#page-description").textContent=descriptions[page];
   $("#page-eyebrow").textContent={overview:"WORKSPACE",contents:"EDITORIAL REVIEW",usercontents:"USER CONTENT",publicationrules:"PUBLICATION RULES",presets:"RESEARCH PROGRAMS",library:"TOPIC LIBRARY",jobs:"GENERATION TASKS",skills:"RESEARCH METHODS",settings:"CONFIGURATION",audit:"AUDIT LOG"}[page];
   const host=$("#page-content");clear(host,el("div",{class:"loading"},"正在加载…"));

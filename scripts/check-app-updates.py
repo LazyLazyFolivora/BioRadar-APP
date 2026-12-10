@@ -60,6 +60,26 @@ def main():
                     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
                     page.add_init_script("sessionStorage.setItem('radar-admin-token','release-test')")
                     page.goto(f'http://127.0.0.1:{server.server_port}/admin/#appupdates')
+                    for width,height in [(1366,650),(1280,720),(900,450),(390,844)]:
+                        page.set_viewport_size({'width':width,'height':height})
+                        page.reload()
+                        page.get_by_label('选择 APK').wait_for()
+                        link=page.locator('.sidebar [data-page="appupdates"]')
+                        bounds=link.bounding_box()
+                        assert bounds['y']>=0 and bounds['y']+bounds['height']<=height, bounds
+                        assert bounds['x']>=0 and bounds['x']+bounds['width']<=width, bounds
+                        if width>700:
+                            assert page.locator('.sidebar nav').evaluate("n=>getComputedStyle(n).overflowY")=='auto'
+                            footer=page.locator('.sidebar-bottom').bounding_box()
+                            assert footer['y']+footer['height']<=height, footer
+                            # Bottom entries must be reachable by scrolling independently of the page.
+                            page.locator('.sidebar nav').evaluate('n=>n.scrollTop=n.scrollHeight')
+                            audit=page.locator('[data-page="audit"]').bounding_box()
+                            assert audit['y']+audit['height']<=footer['y'], audit
+                        link.click()
+                        assert page.locator('#page-title').inner_text()=='安卓版本'
+                        assert page.get_by_role('button',name='上传 APK',exact=True).is_visible()
+                    page.set_viewport_size({'width':1280,'height':1000})
                     page.get_by_label('选择 APK').set_input_files(str(apk))
                     page.get_by_role('button',name='上传 APK',exact=True).click()
                     page.get_by_text('上传完成，尚未发布。',exact=False).wait_for()
