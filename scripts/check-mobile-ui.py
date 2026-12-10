@@ -102,6 +102,7 @@ def verify_notifications(page):
       mobileApi.request = async (path, options) => {
         if(path==='/articles/generate' || path==='/topics/topic-test/runs')
           return {data:{job_id:'job-submitted'}};
+        if(path==='/jobs/job-submitted/status') return {data:{job_id:'job-submitted',status:'queued'}};
         if(path==='/notifications') return {data:{items:noticeFixture.items},total:noticeFixture.total};
         if(path==='/notifications/read') { noticeFixture={items:[],total:0}; return {data:{}}; }
         return original(path, options);
@@ -241,6 +242,139 @@ def verify_anonymous_navigation(page):
     page.evaluate("""()=>{closeSettings();Object.defineProperties(mobileApi,savedApiProperties);refreshConnection('profile');}""")
 
 
+def verify_processing(page, output):
+    page.evaluate(FIXTURES)
+    page.evaluate("""() => {
+      window.progressFixture={job_id:'progress-test',kind:'brief',status:'queued'};
+      window.progressCalls=0; window.progressOffline=false;
+      const original=mobileApi.request;
+      mobileApi.request=async (path, options)=>{
+        if(path==='/jobs') return {data:[progressFixture]};
+        if(path==='/jobs/progress-test/status') {
+          progressCalls++;
+          if(progressOffline) throw Error('offline');
+          return {data:{...progressFixture}};
+        }
+        return original(path,options);
+      };
+      openContentPanel('任务进度');showTaskSubmitted(progressFixture,'brief');
+    }""")
+    page.get_by_text('正在排队，等待开始处理', exact=True).wait_for()
+    assert page.locator('.processing-spinner').evaluate("e=>getComputedStyle(e).animationName") == 'none'
+    page.emulate_media(reduced_motion='no-preference')
+    assert page.locator('.processing-spinner').evaluate("e=>getComputedStyle(e).animationName") == 'processing-turn'
+    before = page.locator('.processing-spinner').evaluate("e=>getComputedStyle(e).transform")
+    page.wait_for_timeout(180)
+    assert page.locator('.processing-spinner').evaluate("e=>getComputedStyle(e).transform") != before
+    page.evaluate("progressFixture.status='running';progressFixture.progress={stage:'research',last_progress:'INTERNAL_MCP_TOOL'}")
+    page.get_by_text('正在检索相关资料', exact=True).wait_for(timeout=8000)
+    assert 'INTERNAL_MCP_TOOL' not in page.locator('#contentBody').inner_text()
+    for width in (320, 360, 412):
+        page.set_viewport_size({'width': width, 'height': 740})
+        assert page.evaluate('document.documentElement.scrollWidth') <= width
+        page.screenshot(path=str(output / f'processing-{width}.png'))
+    page.evaluate('progressOffline=true')
+    page.get_by_text('暂时无法更新进度，正在重新连接；任务不会因此取消。', exact=True).wait_for(timeout=8000)
+    page.evaluate("progressOffline=false;progressFixture.status='succeeded';progressFixture.result_id='layout-test'")
+    page.get_by_text('内容已生成，可以阅读了', exact=True).wait_for(timeout=8000)
+    assert page.locator('.processing-spinner').count() == 0
+    calls = page.evaluate('progressCalls')
+    page.wait_for_timeout(3200)
+    assert page.evaluate('progressCalls') == calls, 'Completed jobs must stop polling'
+    page.get_by_role('button', name='查看内容', exact=True).click()
+    page.locator('.reader-article').wait_for()
+
+    # The list refreshes automatically, retaining unchanged rows and scroll position.
+    page.evaluate("progressFixture.status='running';delete progressFixture.result_id;openContentJobs()")
+    page.locator('.job-list .processing-spinner').wait_for()
+    page.evaluate("window.originalJobRow=document.querySelector('.job-list article')")
+    page.wait_for_timeout(5300)
+    assert page.evaluate("originalJobRow===document.querySelector('.job-list article')")
+    page.get_by_role('button', name='查看进度', exact=True).click()
+    page.evaluate("progressFixture.status='failed';progressFixture.error_message='该时间范围资料不足'")
+    page.get_by_text('本次任务未生成内容', exact=True).wait_for(timeout=8000)
+    assert page.locator('.processing-spinner').count() == 0
+    assert '该时间范围资料不足' in page.locator('#contentBody').inner_text()
+    page.evaluate('openContentJobs()')
+    page.get_by_text('未生成', exact=True).wait_for()
+    page.evaluate("progressFixture.status='succeeded';progressFixture.result_id='layout-test'")
+    page.get_by_role('button', name='查看内容', exact=True).wait_for(timeout=8000)
+
+    # Hidden pages pause requests; returning resumes, but a closed page stays stopped.
+    page.evaluate("""()=>{
+      progressFixture.status='running';openContentPanel('任务进度');showTaskSubmitted(progressFixture);
+      Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});
+      document.dispatchEvent(new Event('visibilitychange'));
+    }""")
+    calls = page.evaluate('progressCalls')
+    page.wait_for_timeout(3200)
+    assert page.evaluate('progressCalls') == calls
+    page.evaluate("delete document.hidden;document.dispatchEvent(new Event('visibilitychange'))")
+    page.wait_for_function('(calls)=>progressCalls>calls', arg=calls)
+    page.evaluate('closeContentPanel()')
+    calls = page.evaluate('progressCalls')
+    page.wait_for_timeout(3200)
+    assert page.evaluate('progressCalls') == calls
+
+    # A late response cannot overwrite another screen after navigating away.
+    page.evaluate("""()=>{
+      const original=mobileApi.request;
+      mobileApi.request=(path,options)=>path==='/jobs/progress-test/status'
+        ? new Promise(resolve=>{window.finishOldProgress=resolve}) : original(path,options);
+      openContentPanel('任务进度');showTaskSubmitted(progressFixture);
+      openBriefComposer();finishOldProgress({data:{status:'succeeded',result_id:'layout-test'}});
+    }""")
+    assert page.locator('#briefPrompt').is_visible()
+    assert page.locator('.processing-result').count() == 0
+    page.evaluate('closeContentPanel()')
+    page.emulate_media(reduced_motion='reduce')
+
+
+def verify_progress_errors(page):
+    """Exercise real API error classification, including the backend's unresolved 404 envelope."""
+    response_status = [401]
+
+    def reply(route):
+        path = route.request.url.split('/api/v1/mobile', 1)[-1]
+        status = 200
+        envelope = {'status': 'normal', 'data': {}}
+        if path == '/auth/login':
+            envelope['data'] = {'token': 'test-only', 'capabilities': {'generated_content': True}}
+        elif path == '/topics/mcp-compile':
+            envelope['data'] = {'job_id': 'error-test'}
+        elif path.startswith('/jobs'):
+            status = response_status[0]
+            envelope = {'code': status, 'status': 'unresolved', 'message': '任务不存在或无权访问', 'data': {}}
+        route.fulfill(status=status, content_type='application/json', body=json.dumps(envelope))
+
+    page.route('**/api/v1/mobile/**', reply)
+    page.evaluate("async()=>{await mobileApi.connect(location.origin,'test','test');closeSettings();}")
+    for code in (401, 403, 404):
+        response_status[0] = code
+        error = page.evaluate("""async()=>{
+          try { await mobileApi.request('/jobs/error-test/status'); }
+          catch(e) { return {status:e.httpStatus,retryable:e.retryable}; }
+        }""")
+        assert error == {'status': code, 'retryable': False}, error
+        page.evaluate("openContentPanel('任务进度');showTaskSubmitted({job_id:'error-test'});")
+        page.get_by_text('无法查询任务进度', exact=True).wait_for()
+        assert page.locator('.processing-spinner').count() == 0
+        if code in (401, 403):
+            assert page.get_by_role('button', name='前往配置', exact=True).is_visible()
+        page.evaluate('closeContentPanel();openContentJobs()')
+        page.get_by_role('button', name='重试', exact=True).wait_for()
+        page.evaluate("closeContentPanel();openMcpBuilder('测试生成研究提纲');compileTopic()")
+        page.wait_for_function("!$('compileButton').disabled")
+        assert page.locator('.is-working').count() == 0
+        assert '重新连接' not in page.locator('#mcpPreviewText').inner_text()
+        page.evaluate('closeMcpBuilder()')
+    for code in (408, 429, 503):
+        response_status[0] = code
+        assert page.evaluate("""async()=>{
+          try { await mobileApi.request('/jobs/error-test/status'); } catch(e) { return e.retryable; }
+        }""")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--browser", default="chrome", choices=["chrome", "chromium"])
@@ -265,6 +399,7 @@ def main():
             verify_notifications(page)
             verify_schedule(page)
             verify_anonymous_navigation(page)
+            verify_processing(page, output)
             values = page.evaluate("""[
               readerTime('2026-12-09T18:00:00Z'),readerTime('2026-12-09 16:10'),readerTime('bad-date'),
               eventWindowLabel({start:'2026-12-09T16:00:00Z',end:'2026-12-10T16:00:00Z'}),
@@ -272,6 +407,12 @@ def main():
             ]""")
             assert values == ["2026-12-10 02:00", "2026-12-09 16:10", "", "2026-12-10（北京时间）",
                               "2026-12-10 01:00 至 2026-12-10 02:00（北京时间，不含结束时刻）"], values
+            error_page = context.new_page()
+            error_page.on("pageerror", lambda error: errors.append(str(error)))
+            error_page.goto(f"http://127.0.0.1:{server.server_port}")
+            error_page.wait_for_function("typeof openBriefComposer === 'function'")
+            verify_progress_errors(error_page)
+            error_page.close()
             assert not errors, errors
             print(json.dumps({"widths": [320, 360, 412], "checks": "passed", "page_errors": errors}, ensure_ascii=False))
             browser.close()

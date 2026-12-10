@@ -538,6 +538,20 @@ html, body, .stage, .phone-wrap, .phone-screen { width:100%; height:100%; min-he
 input[type=checkbox] { accent-color:#0f3d6e; }
 .form-label { display:block; font-size:13px; margin:10px 0 4px; color:#334155; }
 .inline-status { font-size:12px; color:#475569; padding:6px 0; }
+.processing-card { padding:20px 16px; }
+.processing-heading { display:block; margin-bottom:16px; color:#15324f; }
+.processing-line { display:flex; align-items:center; gap:10px; margin:12px 0; font-size:14px; color:#256b78; }
+.processing-spinner, .is-working::before {
+  display:inline-block; width:16px; height:16px; flex:0 0 16px; box-sizing:border-box;
+  border:2px solid #256b7830; border-top-color:#256b78; border-radius:50%;
+  animation:processing-turn 1.1s linear infinite;
+}
+.is-working::before { content:''; margin-right:8px; vertical-align:middle; }
+button.primary-btn.is-working::before { border-color:#ffffff50; border-top-color:#fff; }
+.processing-result { width:20px; text-align:center; font-weight:700; }
+.processing-failed .processing-line { color:#9f473e; }
+@keyframes processing-turn { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .processing-spinner, .is-working::before { animation:none; } }
 .source-image { max-width:100%; max-height:280px; border-radius:8px; object-fit:contain; }
 .report-thumb img { max-height:68px; max-width:90px; object-fit:contain; }
 button.scope-pool-card, button.org-row { text-align:left; font:inherit; }

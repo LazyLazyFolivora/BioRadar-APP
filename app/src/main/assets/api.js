@@ -97,6 +97,11 @@ const mobileApi = (() => {
     return { status: res.status, body: await res.text() };
   }
 
+  function requestError(text, status) {
+    return Object.assign(new Error(text), { httpStatus: status,
+      retryable: status === 408 || status === 429 || status >= 500 });
+  }
+
   async function remote(base, token, path, params, body) {
     const query = new URLSearchParams(params || {}).toString();
     const route = prefix + path + (query ? '?' + query : '');
@@ -104,24 +109,24 @@ const mobileApi = (() => {
     if (reply.error) throw new Error(reply.error);
     if (reply.exported) return { status: 'normal', data: { exported: true } };
     if (reply.status === 401 || reply.status === 403) {
-      throw new Error('登录已失效或访问权限不足，请在我的 → 配置中检查账号。');
+      throw requestError('登录已失效或访问权限不足，请在我的 → 配置中检查账号。', reply.status);
     }
     if (reply.image && reply.status >= 200 && reply.status < 300) return reply.image;
     let envelope;
     try {
       envelope = JSON.parse(reply.body || '{}');
     } catch {
-      throw new Error('服务返回了无法识别的数据。');
+      throw requestError('服务返回了无法识别的数据。', reply.status);
     }
-    if (reply.status >= 300 && !(reply.status === 404 && envelope.status === 'unresolved')) {
-      throw new Error(envelope.message && envelope.message !== 'ok'
-        ? envelope.message : '请求失败（HTTP ' + reply.status + '）。');
+    if (reply.status >= 300 && !(reply.status === 404 && envelope.status === 'unresolved' && !path.startsWith('/jobs'))) {
+      throw requestError(envelope.message && envelope.message !== 'ok'
+        ? envelope.message : '请求失败（HTTP ' + reply.status + '）。', reply.status);
     }
     if (!Object.hasOwn(envelope, 'status') || !Object.hasOwn(envelope, 'data')) {
-      throw new Error('服务返回的数据与移动端接口约定不一致。');
+      throw requestError('服务返回的数据与移动端接口约定不一致。', reply.status);
     }
     if (envelope.code && !['partial_coverage', 'unresolved', 'ambiguous'].includes(envelope.status)) {
-      throw new Error(envelope.message || '服务暂时不可用。');
+      throw requestError(envelope.message || '服务暂时不可用。', reply.status);
     }
     return envelope;
   }

@@ -379,7 +379,33 @@ function generatedArticleCard(item) {
     node('div', 'inline-status', readerTime(item.published_at)));
 }
 
+let contentRefreshCleanup = null;
+function stopContentRefresh() {
+  contentRefreshCleanup?.();
+  contentRefreshCleanup = null;
+}
+
+// One visible screen owns one refresh loop; never overlap requests or keep polling a closed screen.
+function refreshWhileVisible(active, refresh, interval = 3000) {
+  let disposed = false, busy = false, timer;
+  const tick = async () => {
+    clearTimeout(timer);
+    if (disposed || busy || !active() || document.hidden) return;
+    busy = true;
+    try { await refresh(); }
+    finally {
+      busy = false;
+      if (!disposed && active() && !document.hidden) timer = setTimeout(tick, interval);
+    }
+  };
+  const resume = () => { if (document.hidden) clearTimeout(timer); else void tick(); };
+  document.addEventListener('visibilitychange', resume);
+  void tick();
+  return () => { disposed = true; clearTimeout(timer); document.removeEventListener('visibilitychange', resume); };
+}
+
 function openContentPanel(title) {
+  stopContentRefresh();
   nextSerial('content');
   $('contentTitle').textContent = title;
   $('contentHeaderActions').replaceChildren();
@@ -390,6 +416,7 @@ function openContentPanel(title) {
 }
 
 function closeContentPanel() {
+  stopContentRefresh();
   nextSerial('content');
   closeLayer('contentOverlay');
 }
@@ -477,18 +504,37 @@ async function openGeneratedArticle(id, report = false) {
 }
 
 async function waitForContentJob(id, active, update) {
-  for (let attempt = 0; attempt < 240; attempt++) {
-    if (!active()) return null;
-    const response = await mobileApi.request('/jobs/' + encodeURIComponent(id) + '/status');
+  while (active()) {
+    if (document.hidden) { await new Promise(resolve => setTimeout(resolve, 2000)); continue; }
+    let response;
+    try { response = await mobileApi.request('/jobs/' + encodeURIComponent(id) + '/status'); }
+    catch (error) {
+      if (!active()) return null;
+      if (error.retryable === false) throw error;
+      update('暂时无法更新进度，正在重新连接；任务不会因此取消。');
+      await new Promise(resolve => setTimeout(resolve, 5000));
+      continue;
+    }
     if (!active()) return null;
     const job = response.data;
     if (job.status === 'succeeded') return (await mobileApi.request('/jobs/' + encodeURIComponent(id))).data;
     if (job.status === 'failed') throw new Error(job.error_message || '生成失败，详见任务记录。');
-    update(job.status === 'queued' ? '任务已排队，可稍后在任务记录查看。' :
-      (job.progress?.last_progress || '正在查询资料并生成内容…'));
+    update(jobStageLabel(job));
     await new Promise(resolve => setTimeout(resolve, 2000));
   }
-  throw new Error('任务仍在后台处理，可从首页的任务记录继续查看。');
+  return null;
+}
+
+function jobStageLabel(job) {
+  if (job.status === 'queued') return '正在排队，等待开始处理';
+  return ({ starting:'正在准备研究任务', planning:'正在整理研究问题', research:'正在检索相关资料',
+    prepare:'正在整理研究材料', draft:'正在撰写正文', review:'正在检查内容与引用', persist:'正在保存结果'
+  })[job.progress?.stage] || '正在处理资料，请稍候';
+}
+
+function processingStatus(text) {
+  const spinner = node('span', 'processing-spinner'); spinner.setAttribute('aria-hidden', 'true');
+  return node('div', 'processing-line', spinner, node('span', '', text));
 }
 
 function openBriefComposer() {
@@ -524,13 +570,14 @@ function openBriefComposer() {
     if (prompt.length < 2) { status.textContent = '请填写需要研究的问题。'; return; }
     if (!start.value || !end.value || start.value > end.value) { status.textContent = '请选择有效日期，开始日期不能晚于结束日期。'; return; }
     submit.disabled = true;
+    submit.classList.add('is-working');
     status.textContent = '正在提交任务…';
     try {
-      await mobileApi.request('/articles/generate', { body: { prompt, date_range: { start: start.value, end: end.value } } });
-      if (current('content', serial)) showTaskSubmitted();
+      const response = await mobileApi.request('/articles/generate', { body: { prompt, date_range: { start: start.value, end: end.value } } });
+      if (current('content', serial)) showTaskSubmitted(response.data, 'brief');
     } catch (error) {
       if (current('content', serial)) {
-        status.textContent = message(error); status.classList.add('content-failure'); submit.disabled = false;
+        status.textContent = message(error); status.classList.add('content-failure'); submit.disabled = false; submit.classList.remove('is-working');
       }
     }
   }, 'primary-btn');
@@ -538,21 +585,60 @@ function openBriefComposer() {
     notice('结果可在「我的快讯」查看，进度可在「任务记录」查看。'));
 }
 
-function showTaskSubmitted() {
-  const confirmation = notice('任务已提交。生成需要一些时间，你可以先浏览其他内容。完成后会在应用内通知你，也可稍后从「通知」查看结果。');
-  confirmation.setAttribute('role', 'status');
-  $('contentBody').replaceChildren(confirmation,
-    button('先去浏览', closeContentPanel, 'primary-btn'),
-    button('查看任务进度', openContentJobs));
+function showTaskSubmitted(job = {}, kind = 'brief') {
+  stopContentRefresh();
+  const serial = state.serials.get('content');
+  const heading = node('strong', 'processing-heading', '任务已提交');
+  const line = processingStatus(jobStageLabel(job));
+  line.setAttribute('role', 'status');
+  const hint = node('p', 'inline-status', '进度会自动更新，查询资料可能需要一些时间。');
+  const actions = node('div', 'form-row content-actions', button('先去浏览', closeContentPanel, 'primary-btn'),
+    button('查看任务记录', openContentJobs));
+  const card = node('section', 'card processing-card', heading, line, hint);
+  $('contentBody').replaceChildren(card,
+    notice('任务已提交。你可以先浏览其他内容，生成成功后会在应用内通知你。'), actions);
+  if (!job.job_id) return;
+  let finished = false;
+  contentRefreshCleanup = refreshWhileVisible(() => current('content', serial) && !finished, async () => {
+    try {
+      const response = await mobileApi.request('/jobs/' + encodeURIComponent(job.job_id) + '/status');
+      if (!current('content', serial)) return;
+      const latest = response.data;
+      finished = ['succeeded', 'failed'].includes(latest.status);
+      card.classList.toggle('processing-failed', latest.status === 'failed');
+      if (finished) {
+        line.replaceChildren(node('span', 'processing-result', latest.status === 'succeeded' ? '✓' : '!'),
+          node('span', '', latest.status === 'succeeded' ? '内容已生成，可以阅读了' : '本次任务未生成内容'));
+        heading.textContent = latest.status === 'succeeded' ? '已完成' : '未生成';
+        hint.textContent = latest.status === 'failed' ? latest.error_message || '请到任务记录查看原因。' : '结果已保存，也可稍后从通知或任务记录查看。';
+        if (kind === 'compile' && latest.status === 'succeeded') actions.replaceChildren(
+          button('继续保存专题', () => resumeCompiledTopic(job.job_id), 'primary-btn'), button('先去浏览', closeContentPanel));
+        else if (latest.result_id && latest.status === 'succeeded') actions.replaceChildren(
+          button('查看内容', () => openGeneratedArticle(latest.result_id, kind === 'topic_report'), 'primary-btn'),
+          button('先去浏览', closeContentPanel));
+        void refreshInAppNotifications();
+      } else {
+        heading.textContent = latest.status === 'queued' ? '等待处理' : '正在生成';
+        line.lastChild.textContent = jobStageLabel(latest);
+        hint.textContent = '正在自动更新进度，无需重复提交；你也可以先去浏览。';
+      }
+    } catch (error) {
+      if (!current('content', serial)) return;
+      if (error.retryable === false) {
+        finished = true;
+        card.replaceChildren(node('strong', 'processing-heading', '无法查询任务进度'), notice(message(error)));
+      } else hint.textContent = '暂时无法更新进度，正在重新连接；任务不会因此取消。';
+    }
+  });
 }
 
 async function generateTopicReport(id) {
   const serial = openContentPanel('运行专题');
-  const status = notice('提交专题任务…');
+  const status = processingStatus('正在提交专题任务…');
   $('contentBody').replaceChildren(status);
   try {
-    await mobileApi.request('/topics/' + encodeURIComponent(id) + '/runs', { body: {} });
-    if (current('content', serial)) showTaskSubmitted();
+    const response = await mobileApi.request('/topics/' + encodeURIComponent(id) + '/runs', { body: {} });
+    if (current('content', serial)) showTaskSubmitted(response.data, 'topic_report');
   } catch (error) {
     if (current('content', serial)) { status.textContent = message(error); status.classList.add('content-failure'); }
   }
@@ -629,21 +715,49 @@ async function openTopicSchedule(id) {
 async function openContentJobs() {
   const serial = openContentPanel('任务记录');
   const target = $('contentBody');
-  target.replaceChildren(notice('加载任务…'));
-  try {
-    const response = await mobileApi.request('/jobs');
-    if (!current('content', serial)) return;
-    const rows = list(response.data).map(job => node('article', 'card content-article',
-      node('strong', '', ({ compile: '专题编译', brief: '快讯生成', topic_report: '专题运行' })[job.kind] || job.kind),
-      node('p', '', ({ queued: '排队中', running: '处理中', succeeded: '已完成', failed: '未生成' })[job.status]),
-      job.window && node('p', 'job-window', '事件范围：' + eventWindowLabel(job.window)),
-      node('div', 'inline-status', job.error_message || commentaryTime(job.created_at)),
-      job.result_id && button('查看内容', () => openGeneratedArticle(job.result_id, job.kind === 'topic_report')),
-      job.kind === 'compile' && job.status === 'succeeded' && button('继续保存专题', () => resumeCompiledTopic(job.job_id))));
-    target.replaceChildren(button('刷新', openContentJobs), ...rows, ...(!rows.length ? [notice('暂无任务。')] : []));
-  } catch (error) {
-    if (current('content', serial)) target.replaceChildren(notice(message(error), '', openContentJobs));
-  }
+  const status = node('div', 'inline-status', '正在加载任务…');
+  status.setAttribute('role', 'status');
+  const container = node('div', 'job-list');
+  const cache = new Map();
+  let stopped = false;
+  target.replaceChildren(status, container);
+  contentRefreshCleanup = refreshWhileVisible(() => current('content', serial) && !stopped, async () => {
+    try {
+      const response = await mobileApi.request('/jobs');
+      if (!current('content', serial)) return;
+      const jobs = list(response.data), keep = new Set();
+      jobs.forEach((job, index) => {
+        keep.add(job.job_id);
+        const snapshot = JSON.stringify([job.kind, job.status, job.window, job.error_message, job.created_at, job.result_id]);
+        let entry = cache.get(job.job_id);
+        if (!entry || entry.snapshot !== snapshot) {
+          const pending = ['queued', 'running'].includes(job.status);
+          const label = ({ queued: '排队中', running: '处理中', succeeded: '已完成', failed: '未生成' })[job.status] || '状态待更新';
+          const row = node('article', 'card content-article',
+            node('strong', '', ({ compile: '专题编译', brief: '快讯生成', topic_report: '专题运行' })[job.kind] || job.kind),
+            pending ? processingStatus(label) : node('p', '', label),
+            job.window && node('p', 'job-window', '事件范围：' + eventWindowLabel(job.window)),
+            node('div', 'inline-status', job.error_message || commentaryTime(job.created_at)),
+            pending && button('查看进度', () => { openContentPanel('任务进度'); showTaskSubmitted(job, job.kind); }),
+            job.result_id && button('查看内容', () => openGeneratedArticle(job.result_id, job.kind === 'topic_report')),
+            job.kind === 'compile' && job.status === 'succeeded' && button('继续保存专题', () => resumeCompiledTopic(job.job_id)));
+          if (entry) entry.row.replaceWith(row);
+          entry = { snapshot, row }; cache.set(job.job_id, entry);
+        }
+        // Keep unchanged rows in place so refreshing does not reset focus or animations.
+        if (container.children[index] !== entry.row) container.insertBefore(entry.row, container.children[index] || null);
+      });
+      for (const [id, entry] of cache) if (!keep.has(id)) { entry.row.remove(); cache.delete(id); }
+      status.textContent = jobs.length ? '状态每 5 秒自动更新，可先浏览其他内容。' : '暂无任务。';
+    } catch (error) {
+      if (!current('content', serial)) return;
+      if (error.retryable === false) {
+        stopped = true;
+        container.replaceChildren();
+        status.replaceChildren(notice(message(error), '', openContentJobs));
+      } else status.textContent = '暂时无法更新任务，正在重新连接；任务不会因此取消。';
+    }
+  }, 5000);
 }
 
 async function resumeCompiledTopic(id) {

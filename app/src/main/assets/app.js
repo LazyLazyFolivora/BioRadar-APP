@@ -424,6 +424,8 @@ function resetRecipe() {
   $('mcpPreviewText').textContent = '请先生成配方预览。';
   $('createTopicButton').disabled = true;
   $('compileButton').disabled = false;
+  $('compileButton').classList.remove('is-working');
+  $('mcpPreviewText').classList.remove('is-working');
 }
 function loadMcpPreset(key, element) {
   resetRecipe();
@@ -436,6 +438,8 @@ async function compileTopic() {
   resetRecipe();
   const serial = nextSerial('recipe');
   $('compileButton').disabled = true;
+  $('compileButton').classList.add('is-working');
+  $('mcpPreviewText').classList.add('is-working');
   $('mcpPreviewText').textContent = '正在生成预览…';
   try {
     let response = await mobileApi.request('/topics/mcp-compile', { body: { prompt } });
@@ -465,7 +469,11 @@ async function compileTopic() {
   } catch (error) {
     if (current('recipe', serial)) $('mcpPreviewText').textContent = message(error);
   } finally {
-    if (current('recipe', serial)) $('compileButton').disabled = false;
+    if (current('recipe', serial)) {
+      $('compileButton').disabled = false;
+      $('compileButton').classList.remove('is-working');
+      $('mcpPreviewText').classList.remove('is-working');
+    }
   }
 }
 async function commitNewTopic() {
