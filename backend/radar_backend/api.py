@@ -20,6 +20,7 @@ from .insight_reports import insight_reports_router
 from .schemas import (
     ArticlePage,
     BriefChannelRequest,
+    ResearchStartRequest,
     CreateTopicRequest,
     Envelope,
     GenerateRequest,
@@ -145,6 +146,19 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
 
     from .library import LibraryService
     library = LibraryService(db, hide_demo=settings.environment == "production")
+
+    @app.post(PREFIX + "/research/start", status_code=202, response_model=Envelope[dict])
+    def start_research_request(payload: ResearchStartRequest, owner: User):
+        from .research_start import start_research
+        job = start_research(db, config, jobs, owner, payload)
+        return Envelope(data={"job": job_view(job).model_dump(mode="json"), "topic_id": job.topic_id},
+                        message="已开始生成，完成后会在应用内提醒")
+
+    @app.get(PREFIX + "/topic-library/following", response_model=Envelope[dict])
+    def followed_topics(owner: User, kind: Literal["brief", "topic_report"] = "brief",
+                        offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=50)):
+        rows = topics.list(owner, limit=limit+1, offset=offset, kind=kind, view="following")
+        return Envelope(data={"items": rows[:limit], "next_offset":offset+limit if len(rows)>limit else None})
 
     @app.get(PREFIX + "/brief-channels", response_model=Envelope[dict])
     def brief_channels(owner: User, limit: int = Query(20, ge=1, le=50), offset: int = Query(0, ge=0)):
@@ -389,10 +403,11 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
         limit: int = Query(8, ge=1, le=30),
         offset: int = Query(0, ge=0),
         pinned_only: bool = False,
+        view: Literal["all", "recommended", "mine"] = "all",
     ):
         scope = scope_filter(space_code)
         if directory:
-            entries = topics.list(owner, scope, limit=limit + 1, offset=offset, pinned_only=pinned_only)
+            entries = topics.list(owner, scope, limit=limit + 1, offset=offset, pinned_only=pinned_only, view=view)
             recommended = contents.recommended_report(scope) if offset == 0 and not pinned_only else None
             if recommended:
                 with db.session.begin() as session:

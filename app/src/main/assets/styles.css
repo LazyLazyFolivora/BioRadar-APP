@@ -768,3 +768,14 @@ button:enabled:active {
 .usage-section { padding: 16px; margin-bottom: 12px; }
 .usage-section h3 { margin: 0 0 10px; color: var(--navy); font-size: 15px; }
 .usage-section p { margin: 8px 0; line-height: 1.75; font-size: 14px; }
+/* Keep the existing card palette; give the two reader destinations one shared control. */
+.reader-tabs { display:flex; gap:4px; padding:4px; margin:12px 0; background:var(--bg-app,#eef2f6); border-radius:12px; }
+.reader-tabs button { flex:1; padding:10px 16px; border:0; border-radius:9px; background:transparent; color:var(--text-2); font:inherit; font-weight:600; }
+.reader-tabs button.active { background:var(--bg-card,#fff); color:var(--text-1); box-shadow:0 1px 4px #12213712; }
+.reader-intro { color:var(--text-2); font-size:13px; line-height:1.7; margin:12px 0; }
+.reader-auto-toggle { display:flex; align-items:center; gap:9px; padding:16px 0 8px; font-weight:600; }
+.reader-auto-toggle input { width:19px; height:19px; accent-color:#168f88; }
+.reader-options { margin:14px 0; font-size:13px; }
+.reader-options summary { cursor:pointer; padding:8px 0; color:var(--text-2); }
+.reader-date-fields { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; }
+.reader-date-fields[hidden] { display:none; }

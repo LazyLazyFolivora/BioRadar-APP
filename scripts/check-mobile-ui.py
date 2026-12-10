@@ -50,7 +50,7 @@ FIXTURES = """() => {
 def verify(page, width, output):
     page.set_viewport_size({"width": width, "height": 740})
     page.evaluate(FIXTURES)
-    page.locator(".content-title").wait_for()
+    page.locator("#pulseSignalList .content-title").wait_for()
     bounds = page.locator(".content-tags .pill").evaluate_all("""els => els.map(e => {
       const r=e.getBoundingClientRect(), p=e.closest('.content-article').getBoundingClientRect();
       return {text:e.textContent, fits:r.left>=p.left && r.right<=p.right+1};
@@ -59,9 +59,9 @@ def verify(page, width, output):
     assert not page.locator(".entity-tags").first.is_visible()
     page.screenshot(path=str(output / f"feed-{width}.png"))
 
-    page.get_by_role("button", name="我的快讯", exact=True).click()
+    page.locator('.reader-tabs').get_by_role("button", name="我的", exact=True).click()
     assert not page.locator("#pulseSubTabs").is_visible()
-    page.get_by_role("button", name="返回平台快讯", exact=True).click()
+    page.locator('.reader-tabs').get_by_role("button", name="推荐", exact=True).click()
     assert page.locator("#pulseSubTabs").is_visible()
 
     page.get_by_role("button", name="任务记录", exact=True).click()
@@ -70,7 +70,7 @@ def verify(page, width, output):
     assert "T00:00" not in page.locator("#contentBody").inner_text()
     page.evaluate("closeContentPanel()")
 
-    page.locator(".content-title").click()
+    page.locator("#pulseSignalList .content-title").click()
     page.locator(".reader-article").wait_for()
     page.evaluate("$('contentBody').scrollTop=300;openLayer('provBackdrop')")
     assert page.evaluate("bioBack()")
@@ -88,6 +88,7 @@ def verify(page, width, output):
     assert page.locator(".content-form-status").is_visible()
     assert "请填写" in page.locator(".content-form-status").inner_text()
     page.locator("#briefPrompt").fill("测试监管进展")
+    page.locator('#briefPeriod').select_option('custom')
     page.locator("#briefStart").fill("2026-12-10")
     page.locator("#briefEnd").fill("2026-12-01")
     page.locator("#contentBody .primary-btn").click()
@@ -101,6 +102,7 @@ def verify_notifications(page):
       window.noticeFixture = {items:[], total:0};
       const original = mobileApi.request;
       mobileApi.request = async (path, options) => {
+        if(path==='/research/start') return {data:{job:{job_id:'job-submitted'}}};
         if(path==='/articles/generate' || path==='/topics/topic-test/runs')
           return {data:{job_id:'job-submitted'}};
         if(path==='/jobs/job-submitted/status') return {data:{job_id:'job-submitted',status:'queued'}};
@@ -113,7 +115,7 @@ def verify_notifications(page):
     page.locator('#briefPrompt').fill('测试异步生成')
     page.locator('#contentBody .primary-btn').click()
     page.get_by_text('任务已提交。', exact=False).wait_for()
-    page.get_by_role('button', name='先去浏览', exact=True).click()
+    page.get_by_role('button', name='返回我的快讯', exact=True).click()
     assert not page.locator('#contentOverlay').is_visible()
     page.evaluate("""async () => {
       noticeFixture={total:1,items:[{notice_id:'notice-one',title:'你提交的内容已生成',
@@ -214,7 +216,7 @@ def verify_profile_navigation(page, width, output):
     assert not page.locator('#environmentBadge').is_visible()
     page.locator('#tab-profile .profile-menu-item').nth(1).click()
     assert page.locator('#contentTitle').inner_text() == '使用说明'
-    assert '保存专题只保存研究需求' in page.locator('#contentBody').inner_text()
+    assert '提交后直接开始' in page.locator('#contentBody').inner_text()
     page.evaluate('bioBack()')
     assert page.locator('#tab-profile').is_visible()
     page.locator('#tab-profile .profile-menu-item').nth(2).click()
@@ -226,7 +228,7 @@ def verify_profile_navigation(page, width, output):
     page.get_by_role('button', name='全部标为已读', exact=True).wait_for()
     page.evaluate('bioBack()')
     page.locator('#nav-pulse').click()
-    page.locator('.content-title').wait_for()
+    page.locator('#pulseSignalList .content-title').wait_for()
 
 
 def verify_anonymous_navigation(page):
@@ -264,6 +266,13 @@ def verify_library(page, width, output):
         }
         if(path==='/brief-channels/channel-test/schedule') {channelFixture.schedule=options.body;return {data:channelFixture};}
         if(path==='/brief-channels/channel-test/runs') {channelRuns++;return {data:{job_id:'channel-job',status:'queued'}};}
+        if(path==='/research/start') {
+          channelRuns++;channelSaved=options.body;channelFixture={...options.body,topic_id:'channel-test',
+            kind:options.body.kind,source:'user',status:'active',config_revision:1,schedule:options.body.schedule||{},reports:{items:[]}};
+          return {data:{job:{job_id:'channel-job',kind:options.body.kind,status:'queued'},topic_id:'channel-test'}};
+        }
+        if(path==='/topic-library/following') return {data:{items:publicTheme.subscribed?[publicTheme]:[]}};
+        if(path==='/topics/library-test/subscribe') {publicTheme.subscribed=options.body.push;return {data:{}};}
         if(path==='/jobs/channel-job/status') return {data:{status:'queued'}};
         if(path==='/topic-library') return {data:{items:[publicTheme],next_offset:null}};
         if(path==='/topics/library-test') return {data:publicTheme};
@@ -274,24 +283,28 @@ def verify_library(page, width, output):
       };
       openBriefChannels();
     }""")
-    page.get_by_role('button', name='新建定制快讯', exact=True).click()
-    page.locator('#channelTitle').fill('我的 ADC 快讯')
-    page.locator('#channelPrompt').fill('持续关注 ADC 监管审批进展')
-    page.locator('#channelLookback').fill('14')
-    page.get_by_role('button', name='保存定制快讯', exact=True).click()
-    page.get_by_text('手动生成查询最近 14 天', exact=True).wait_for()
-    assert page.evaluate('channelRuns') == 0
-    page.get_by_role('button', name='编辑', exact=True).click()
+    page.get_by_role('button', name='新建快讯', exact=True).click()
+    page.locator('#briefPrompt').fill('持续关注 ADC 监管审批进展')
+    assert not page.locator('#researchAutomatic').is_checked()
+    page.locator('#briefPeriod').select_option('30')
+    page.locator('#researchAutomatic').check()
+    page.get_by_role('button', name='生成并开启自动更新', exact=True).click()
+    page.get_by_text('正在排队，等待开始处理', exact=True).wait_for()
+    assert page.evaluate('channelRuns') == 1
+    assert page.evaluate('channelSaved.schedule.lookback_days') == 30
+    page.evaluate("openBriefChannel('channel-test')")
+    page.get_by_text('手动生成查询最近 30 天', exact=True).wait_for()
+    page.get_by_role('button', name='修改需求', exact=True).click()
     page.locator('#channelTitle').fill('更新后的快讯')
     page.get_by_role('button', name='保存定制快讯', exact=True).click()
     page.get_by_text('更新后的快讯', exact=True).wait_for()
     assert page.evaluate('channelSaved.expected_revision') == 1
-    page.get_by_role('button', name='定时生成', exact=True).click()
+    page.get_by_role('button', name='自动更新设置', exact=True).click()
     page.locator('#scheduleFrequency').select_option('daily')
     page.locator('#contentBody input[type=checkbox]').check()
     page.get_by_role('button', name='保存定时设置', exact=True).click()
     page.get_by_role('button', name='返回定制快讯', exact=True).click()
-    page.get_by_role('button', name='生成一期', exact=True).wait_for()
+    page.get_by_role('button', name='生成新快讯', exact=True).wait_for()
     assert page.evaluate('channelFixture.schedule.enabled')
     assert not any(word in page.locator('#contentBody').inner_text() for word in ('undefined', 'null', 'false'))
     page.screenshot(path=str(output / f'brief-channel-{width}.png'))
@@ -301,16 +314,79 @@ def verify_library(page, width, output):
     page.screenshot(path=str(output / f'topic-library-{width}.png'))
     page.get_by_role('button', name='已有的监管快讯', exact=True).click()
     page.locator('.reader-article').wait_for()
-    assert page.evaluate('channelRuns') == 0, 'Reading shared content must not generate again'
-    page.evaluate("openLibraryTopic('library-test')")
-    page.get_by_role('button', name='加入我的定制', exact=True).click()
-    page.get_by_role('button', name='查看来源主题的已有内容', exact=True).wait_for()
-    assert page.evaluate('channelRuns') == 0, 'Adopting a theme must not silently submit a job'
-    page.get_by_role('button', name='生成一期', exact=True).click()
+    assert page.evaluate('channelRuns') == 1, 'Reading shared content must not generate again'
+    page.evaluate('bioBack()')
+    page.get_by_role('button', name='关注', exact=True).click()
+    page.get_by_role('button', name='已关注 · 取消', exact=True).wait_for()
+    assert page.evaluate('channelRuns') == 1, 'Following must not generate'
+    page.get_by_role('button', name='按我的需求生成', exact=True).click()
+    assert page.locator('#briefPrompt').input_value() == '持续关注 ADC 监管变化'
+    assert not page.locator('#researchAutomatic').is_checked()
+    page.get_by_role('button', name='开始生成', exact=True).click()
     page.get_by_text('正在排队，等待开始处理', exact=True).wait_for()
-    assert page.evaluate('channelRuns') == 1
+    assert page.evaluate('channelRuns') == 2
     assert page.evaluate('document.documentElement.scrollWidth') <= width
     page.evaluate('closeContentPanel()')
+
+
+def verify_reader_topics(page, width, output):
+    page.evaluate(FIXTURES)
+    page.evaluate("""() => {
+      window.researchRequests=[];window.researchFailOnce=true;
+      const original=mobileApi.request;
+      mobileApi.request=async(path,options={})=>{
+        if(path==='/topics') return {data:{live_topics: options.params?.view==='mine' ?
+          [{topic_id:'mine-topic',title:'我的测试研究',source:'user',prompt:'测试研究问题',schedule:{}}] :
+          [{topic_id:'public-topic',title:'平台测试研究',source:'platform',prompt:'测试公开研究'}],next_offset:null}};
+        if(path==='/research/start') {
+          researchRequests.push(options.body);
+          if(researchFailOnce){researchFailOnce=false;throw Error('连接暂时中断，请重试');}
+          return {data:{job:{job_id:'new-report',kind:'topic_report',status:'queued'}}};
+        }
+        if(path==='/jobs/new-report/status') return {data:{job_id:'new-report',status:'queued'}};
+        return original(path,options);
+      };
+      switchTab('topics');
+    }""")
+    page.get_by_role('button', name='平台测试研究', exact=True).wait_for()
+    page.locator('#reportList .reader-tabs').get_by_role('button', name='我的', exact=True).click()
+    page.get_by_role('button', name='我的测试研究', exact=True).wait_for()
+    page.get_by_role('button', name='＋ 新建专题', exact=True).click()
+    page.locator('#briefPrompt').fill('比较 ADC 项目进展及临床证据')
+    assert not page.locator('#researchAutomatic').is_checked()
+    page.screenshot(path=str(output / f'new-topic-{width}.png'))
+    page.get_by_role('button', name='开始生成', exact=True).click()
+    page.get_by_text('连接暂时中断，请重试', exact=True).wait_for()
+    page.get_by_role('button', name='开始生成', exact=True).click()
+    page.get_by_text('正在排队，等待开始处理', exact=True).wait_for()
+    assert page.evaluate('researchRequests.length') == 2
+    assert page.evaluate('researchRequests[0].request_id===researchRequests[1].request_id')
+    assert page.evaluate('researchRequests[1].kind') == 'topic_report'
+    assert page.evaluate('researchRequests[1].schedule') is None
+    page.get_by_role('button', name='返回我的专题', exact=True).click()
+    page.get_by_role('button', name='我的测试研究', exact=True).wait_for()
+    page.evaluate('refreshConnection()')
+    assert page.evaluate('readerTrail.length') == 0
+
+
+def verify_late_root_response(page):
+    page.evaluate(FIXTURES)
+    page.evaluate("""() => {
+      window.rootJobCalls=0;window.releaseFeed=null;
+      const original=mobileApi.request;
+      mobileApi.request=async(path,options={})=>{
+        if(path==='/feed') return await new Promise(resolve=>{releaseFeed=()=>resolve({status:'normal',data:{items:[]}});});
+        if(path==='/jobs') {rootJobCalls++;return {data:[{job_id:'pending-report',kind:'topic_report',
+          status:rootJobCalls>=3?'succeeded':'queued'}]};}
+        return original(path,options);
+      };
+      generatedFeed.mine=false;void renderGeneratedFeed();
+      state.topicView='mine';switchTab('topics');
+    }""")
+    page.wait_for_function('() => rootJobCalls>=2 && releaseFeed!==null')
+    page.evaluate('releaseFeed()')
+    page.wait_for_function('() => rootJobCalls>=3', timeout=12000)
+    page.wait_for_function("() => !$('reportList').textContent.includes('专题报告排队中')")
 
 
 def verify_processing(page, output):
@@ -474,9 +550,11 @@ def main():
                 verify(page, width, output)
                 verify_profile_navigation(page, width, output)
                 verify_library(page, width, output)
+                verify_reader_topics(page, width, output)
             verify_notifications(page)
             verify_schedule(page)
             verify_anonymous_navigation(page)
+            verify_late_root_response(page)
             verify_processing(page, output)
             values = page.evaluate("""[
               readerTime('2026-12-09T18:00:00Z'),readerTime('2026-12-09 16:10'),readerTime('bad-date'),

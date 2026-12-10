@@ -5,6 +5,7 @@ from typing import Generic, Literal, TypeVar
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from .topic_schedule import TopicScheduleRequest
 
 T = TypeVar("T")
 
@@ -82,6 +83,28 @@ class CreateTopicRequest(BaseModel):
     recipe_id: UUID
     topic_name: str = Field(min_length=1, max_length=200)
     pin_to_home: bool = True
+
+
+class ResearchStartRequest(GenerateRequest):
+    request_id: UUID
+    kind: Literal["brief", "topic_report"]
+    title: str = Field(default="", max_length=200)
+    lookback_days: int = Field(default=7, ge=1, le=365)
+    schedule: TopicScheduleRequest | None = None
+    template_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def one_window(self):
+        if self.as_of_date is not None:
+            raise ValueError("请选择资料时间范围")
+        if self.schedule and self.schedule.enabled:
+            days = ((date.fromisoformat(self.date_range.end) - date.fromisoformat(self.date_range.start)).days + 1
+                    if self.date_range else self.lookback_days)
+            if days > 365:
+                raise ValueError("自动更新的资料范围最多为 365 天")
+            self.lookback_days = days
+            self.schedule = self.schedule.model_copy(update={"lookback_days": days})
+        return self
 
 
 class BriefChannelRequest(GenerateRequest):

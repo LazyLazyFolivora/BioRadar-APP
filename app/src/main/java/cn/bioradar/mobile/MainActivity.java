@@ -34,6 +34,7 @@ public final class MainActivity extends Activity {
         "/api.js", "application/javascript",
         "/content.js", "application/javascript",
         "/library.js", "application/javascript",
+        "/reader-flow.js", "application/javascript",
         "/fixtures.json", "application/json"
     );
 

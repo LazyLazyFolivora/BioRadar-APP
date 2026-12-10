@@ -325,16 +325,14 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) void
 
 async function renderGeneratedFeed() {
   $('pulseSubTabs').hidden = generatedFeed.mine;
-  $('digestScopeTag').textContent = generatedFeed.mine ? '仅本人可见' : '平台快讯';
+  $('digestScopeTag').textContent = generatedFeed.mine ? '我的快讯' : '平台快讯';
   const serial = nextSerial('generated-feed');
   const target = $('pulseSignalList');
-  const toolbar = node('div', 'form-row content-actions',
-    mobileApi.canGenerate && button('生成快讯', openBriefComposer, 'primary-btn'),
-    mobileApi.canGenerate && button('定制快讯', () => openBriefChannels()),
-    mobileApi.canGenerate && button('推荐主题', () => openTopicLibrary('brief')),
-    mobileApi.canGenerate && button(generatedFeed.mine ? '返回平台快讯' : '我的快讯', () => {
-      generatedFeed.mine = !generatedFeed.mine; generatedFeed.cursors = [null]; generatedFeed.page = 1; renderGeneratedFeed();
-    }));
+  const toolbar = node('div', '', readerTabs(generatedFeed.mine ? 'mine' : 'recommended', key => {
+    generatedFeed.mine = key === 'mine'; generatedFeed.cursors = [null]; generatedFeed.page = 1; renderGeneratedFeed();
+  }), node('div', 'form-row content-actions',
+    mobileApi.canGenerate && button('＋ 新建快讯', openBriefComposer, 'primary-btn'),
+    button(generatedFeed.mine ? '关注与自动更新' : '按主题浏览', () => generatedFeed.mine ? openMySubscriptions('brief') : openTopicLibrary('brief'))));
   target.replaceChildren(toolbar, notice('加载快讯…'));
   $('pulseTickerBar').replaceChildren(notice('统计数据待接入'));
   if (generatedFeed.page === 1 && generatedFeed.cursors.length === 1) {
@@ -344,16 +342,18 @@ async function renderGeneratedFeed() {
     }).catch(() => { /* The quick links are optional; the feed and its actions remain available. */ });
   }
   try {
-    const feed = await mobileApi.request(generatedFeed.mine ? '/articles/mine' : '/feed', {
+    const [feed, jobsResponse] = await Promise.all([mobileApi.request(generatedFeed.mine ? '/articles/mine' : '/feed', {
         params: generatedFeed.mine ? { limit: 20, ...(generatedFeed.cursors.at(-1) ? { cursor: generatedFeed.cursors.at(-1) } : {}) }
           : { page: generatedFeed.page, page_size: 20,
             ...({ reg: { column: 'regulatory' }, industry: { column: 'industry' }, clinical: { column: 'clinical' }, rd: { column: 'research' }, frontline: { column: 'frontline' }, pharm: { label: '药学与质量' } }[state.pulseCategory] || {}) }
-    });
+    }), generatedFeed.mine ? mobileApi.request('/jobs') : Promise.resolve({ data: [] })]);
     if (!current('generated-feed', serial)) return;
     const items = list(feed.data?.items).map(item => generatedArticleCard(item));
-    const empty = generatedFeed.mine ? '暂无个人快讯。点击「生成快讯」提交一个研究问题。'
+    const jobs = list(jobsResponse.data);
+    const pending = jobs.filter(job => job.kind === 'brief' && ['queued', 'running'].includes(job.status));
+    const empty = generatedFeed.mine ? '还没有快讯。点击「新建快讯」，填写想了解的内容。'
       : '暂无已发布的平台快讯。管理员发布后会出现在这里。';
-    target.replaceChildren(toolbar,
+    target.replaceChildren(toolbar, ...pending.map(pendingResearchCard),
       ...[feed.mock && notice('演示数据', 'coverage'), items.length && overlapStatus(feed), ...items,
         !items.length && notice(feed.message && feed.message !== 'ok' ? feed.message : empty),
         feed.data?.deferred_notice && notice(feed.data.deferred_notice, 'coverage')].filter(Boolean));
@@ -365,6 +365,7 @@ async function renderGeneratedFeed() {
       if (generatedFeed.mine) generatedFeed.cursors.push(feed.data.next_cursor); else generatedFeed.page = feed.data.next_page; renderGeneratedFeed();
     }));
     target.append(controls);
+    watchRootJobs(() => current('generated-feed', serial) && state.tab === 'pulse' && !$('contentOverlay').classList.contains('open'), jobs, renderGeneratedFeed);
   } catch (error) {
     if (current('generated-feed', serial)) target.replaceChildren(toolbar, notice(message(error), '', renderGeneratedFeed));
   }
@@ -407,6 +408,8 @@ function refreshWhileVisible(active, refresh, interval = 3000) {
 }
 
 function openContentPanel(title) {
+  if (!readerRoutePending) readerTrail = [];
+  readerRoutePending = false;
   stopContentRefresh();
   nextSerial('content');
   $('contentTitle').textContent = title;
@@ -418,9 +421,15 @@ function openContentPanel(title) {
 }
 
 function closeContentPanel() {
+  const wasOpen = $('contentOverlay').classList.contains('open');
+  readerTrail = []; readerRoutePending = false;
   stopContentRefresh();
   nextSerial('content');
   closeLayer('contentOverlay');
+  if (wasOpen && mobileApi.contentBackend) {
+    if (state.tab === 'pulse') void renderGeneratedFeed();
+    if (state.tab === 'topics') void renderReports();
+  }
 }
 
 function readerProse(value) {
@@ -432,6 +441,7 @@ function readerProse(value) {
 }
 
 async function openGeneratedArticle(id, report = false) {
+  readerRoute('article:' + id, () => openGeneratedArticle(id, report));
   const serial = openContentPanel(report ? '专题简报' : '快讯正文');
   const target = $('contentBody');
   target.replaceChildren(notice('加载正文…'));
@@ -539,7 +549,8 @@ function processingStatus(text) {
   return node('div', 'processing-line', spinner, node('span', '', text));
 }
 
-function openBriefComposer() {
+function openBriefComposer() { openResearchComposer('brief'); }
+function legacyBriefComposer() {
   const serial = openContentPanel('生成快讯');
   const input = node('textarea', 'form-field');
   input.id = 'briefPrompt';
@@ -594,7 +605,7 @@ function showTaskSubmitted(job = {}, kind = 'brief') {
   const line = processingStatus(jobStageLabel(job));
   line.setAttribute('role', 'status');
   const hint = node('p', 'inline-status', '进度会自动更新，查询资料可能需要一些时间。');
-  const actions = node('div', 'form-row content-actions', button('先去浏览', closeContentPanel, 'primary-btn'),
+  const actions = node('div', 'form-row content-actions', button(kind === 'brief' ? '返回我的快讯' : '返回我的专题', () => goToMyContent(kind), 'primary-btn'),
     button('查看任务记录', openContentJobs));
   const card = node('section', 'card processing-card', heading, line, hint);
   $('contentBody').replaceChildren(card,
@@ -658,6 +669,7 @@ function topicScheduleLabel(schedule = {}) {
 }
 
 async function openTopicSchedule(id, kind = 'topic_report') {
+  readerRoute('schedule:' + id, () => openTopicSchedule(id, kind));
   const base = (kind === 'brief' ? '/brief-channels/' : '/topics/') + encodeURIComponent(id);
   const serial = openContentPanel('定时生成');
   const target = $('contentBody');

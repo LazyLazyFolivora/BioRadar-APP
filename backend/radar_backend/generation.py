@@ -436,7 +436,7 @@ class Pipeline:
             "min_cards": skill.min_cards,
         }
         recipe = None
-        if payload["kind"] == "compile":
+        if payload["kind"] == "compile" or (payload["kind"] == "topic_report" and (payload.get("recipe") or {}).get("plan_on_run")):
             await report_stage("planning", "正在整理研究问题和专题配方")
             recipe = Recipe.model_validate(
                 await model.json(
@@ -538,7 +538,7 @@ class Pipeline:
             or settings.llm_mode == "fixture"
             or any(c.get("is_preview") for c in evidence.cards),
         }
-        if recipe:
+        if recipe and payload["kind"] == "compile":
             return {
                 **details,
                 "recipe": recipe.model_dump(),
@@ -546,6 +546,8 @@ class Pipeline:
                 "preview": {"hits": len(evidence.cards), "cards": evidence.cards, "gaps": evidence.gaps},
                 "upstream_save_status": "not_requested",
             }
+        if recipe:
+            details["research_plan"] = recipe.model_dump()
         if daily_brief and len(evidence.cards) < skill.min_cards:
             raise PipelineError(
                 "evidence_insufficient",

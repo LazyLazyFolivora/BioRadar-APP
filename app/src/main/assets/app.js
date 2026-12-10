@@ -13,6 +13,7 @@ const state = {
   pulseTrack: 'all',
   pulsePage: 1,
   topic: '',
+  topicView: 'recommended',
   topicOffset: 0,
   reportCursors: [null],
   mode: 'structured_ontology',
@@ -153,13 +154,11 @@ function openUsageGuide() {
   openContentPanel('使用说明');
   const sections = [
     ['快讯和专题怎么选？', '快讯：围绕一项近期变化生成短文，快速了解发生了什么。', '专题：保存一组研究问题，比较和解释多条资料，同一专题可以积累多篇报告。'],
-    ['生成快讯', '快讯页 → 生成快讯 → 输入问题、选择日期 → 提交。日期按北京时间计算，包含开始和结束当天。', '个人结果在“我的快讯”中查看，平台快讯与个人快讯分别展示。'],
-    ['定制快讯', '快讯页 → 定制快讯 → 新建：保存名称、关注问题和最近天数。之后可以生成一期、编辑需求或开启定时生成。保存配置不会立即生成文章。'],
-    ['推荐主题和内容复用', '快讯和专题页都可以进入推荐主题。已有文章可以直接阅读，不会重新生成；加入我的定制后，可按自己的需要设置生成计划。', '个人内容不会自动公开。管理员筛选、收录并审核发布后，才成为其他用户可读的平台文章。'],
-    ['创建并运行专题', '专题页 → 定制专题 → 描述需求 → 生成研究提纲 → 确认名称 → 保存活专题 → 运行专题。', '保存专题只保存研究需求。运行专题后，才会生成报告正文。'],
-    ['定时生成', '在自己的专题详情中点击“定时生成”，明确开启并选择每天或每周、北京时间和最近多少天的资料范围。', '保存后查看下次计划。关闭定时不会取消已提交任务；上一轮尚未结束时会等待，停机恢复只安排最近一期。', '关注专题只接收新内容通知，不会自动开启定时生成。平台专题的计划由管理员设置。'],
+    ['新建快讯或专题', '进入快讯或专题，点击“新建”，填写想了解的问题、选择资料时间范围，再点“开始生成”。提交后直接开始，提纲会在后台准备，无需另行保存或运行。', '自己的文章和正在生成的任务在对应栏目的“我的”中查看。日期按北京时间计算，包含开始和结束当天。'],
+    ['自动更新', '新建时可以打开“自动更新”，选择每天或每周的提交时间。现在生成第一篇，之后按照同样的资料范围持续更新。默认只生成一次。', '快讯的更新计划在“我的 → 关注与自动更新”，专题的更新计划在自己的专题详情中修改。关闭计划不会取消已提交任务。'],
+    ['推荐主题和关注', '推荐中的文章可以直接阅读；关注主题后，在“我的”中查看并接收新文章提醒。关注不会替你生成新文章。需要改变问题时，选择“按我的需求生成”。', '个人内容不会自动公开。管理员筛选、收录并审核发布后，才成为平台文章。'],
     ['进度和完成通知', '主页面右上角的清单图标是任务记录，铃铛是通知。铃铛红点表示有未读消息。', '提交成功后可以先浏览，任务会在后台继续。生成完成后在 App 内提醒，点击通知可查看结果。', '关闭 App 后不会发送手机通知栏推送；重新登录同一账号仍可查看未读通知。任务失败原因请到任务记录查看。'],
-    ['研究提纲与报告', '生成提纲时离开页面，可在任务记录里找到“专题编译”任务，完成后点击“继续保存专题”。提纲完成不等于报告完成。', '阅读文章时可查看参考来源。专题报告出现导出按钮时，导出文件保存在手机的下载目录。'],
+    ['阅读与导出', '阅读文章时可查看参考来源。专题报告出现导出按钮时，导出文件保存在手机的下载目录。'],
     ['资料不足怎么办？', '先检查任务记录中的原因，核对对象名称和日期范围，必要时缩小问题或扩大查询日期。没有查到不代表没有发生。'],
     ['账号与数据说明', '我的 → 配置：管理服务器地址和登录连接，也可以切换到内置演示。', '我的 → 数据说明：查看当前来源及覆盖范围。演示数据不代表真实业务结果。']
   ];
@@ -252,8 +251,8 @@ function topicStrip(id, topics) {
     item.setAttribute('aria-label', topic.label || '专题');
     return item;
   });
-  const add = button('', () => openMcpBuilder(), 'quick-item');
-  add.append(node('div', 'quick-icon dashed', '+'), node('span', 'quick-label', '定制专题'));
+  const add = button('', () => mobileApi.canGenerate ? openResearchComposer('topic_report') : openMcpBuilder(), 'quick-item');
+  add.append(node('div', 'quick-icon dashed', '+'), node('span', 'quick-label', '新建专题'));
   $(id).replaceChildren(...items, add);
 }
 function filterPulse(category, element) {
@@ -343,7 +342,10 @@ function reportCard(report) {
   }
   return card;
 }
-async function renderReports() {
+function renderReports() {
+  return mobileApi.contentBackend ? renderReaderTopics() : legacyRenderReports();
+}
+async function legacyRenderReports() {
   const serial = nextSerial('topics');
   const target = $('reportList');
   target.replaceChildren(notice('加载专题…'));
@@ -1021,6 +1023,7 @@ function refreshConnection(targetTab = 'pulse') {
   }
   state.scopeOptions = null;
   state.topic = '';
+  state.topicView = 'recommended';
   state.topicOffset = 0;
   state.reportCursors = [null];
   state.pulsePage = 1;
@@ -1030,7 +1033,7 @@ function refreshConnection(targetTab = 'pulse') {
     : mobileApi.demo ? '演示模式 · 样例数据' : '尚未登录';
   if (mobileApi.backendDemo) $('environmentBadge').textContent += ' · 合成测试数据';
   document.body.classList.toggle('content-backend', mobileApi.contentBackend);
-  document.querySelector('.digest-title').firstChild.textContent = mobileApi.contentBackend ? '📡 生成快讯 ' : '📡 今日重要事件 ';
+  document.querySelector('.digest-title').firstChild.textContent = mobileApi.contentBackend ? '📡 快讯 ' : '📡 今日重要事件 ';
   document.querySelector('.digest-sub').textContent = mobileApi.contentBackend ? '引用可查' : '原件可查';
   nextSerial('content');
   nextSerial('generated-feed');
@@ -1054,7 +1057,7 @@ function refreshConnection(targetTab = 'pulse') {
 }
 window.bioBack = function () {
   const layers = [
-    ['contentOverlay', closeContentPanel],
+    ['contentOverlay', backContentPanel],
     ['provBackdrop', closeProvenance], ['settingsOverlay', closeSettings],
     ['mcpBuilderOverlay', closeMcpBuilder], ['objectOverlay', closeObjectPage],
     ['searchOverlay', closeSearch], ['scopeBackdrop', closeScopePanel]

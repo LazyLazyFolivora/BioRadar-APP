@@ -18,7 +18,8 @@ from radar_backend.config import ROOT, Configuration, Settings
 from radar_backend.jobs import Jobs
 from radar_backend.library import CurateRequest, LibraryService
 from radar_backend.runtime_config import sync_topics
-from radar_backend.schemas import BriefChannelRequest
+from radar_backend.schemas import BriefChannelRequest, ResearchStartRequest
+from radar_backend.research_start import start_research
 from radar_backend.services import ContentService, TopicService
 from radar_backend.storage import Base, Content, ContentCitation, ContentReuse, ContentRevision, Database, GenerationJob, Topic, now
 from radar_backend.topic_schedule import TopicScheduleRequest
@@ -50,6 +51,69 @@ class LibraryTests(unittest.TestCase):
 
     def brief(self, owner="A", **kwargs):
         return self.library.save_brief(owner, BriefChannelRequest(title="ADC 动态", prompt="研究 ADC 监管进展", **kwargs))
+
+    def start(self, **kwargs):
+        payload = ResearchStartRequest(request_id=uuid4(), kind="brief", prompt="研究 ADC 监管进展", **kwargs)
+        return start_research(self.db, self.config, self.jobs, "A", payload)
+
+    def test_start_brief_is_one_submission_and_retry_is_idempotent(self):
+        payload = ResearchStartRequest(request_id=uuid4(), kind="brief", prompt="研究 ADC 监管进展")
+        first = start_research(self.db, self.config, self.jobs, "A", payload)
+        self.assertIsNone(first.topic_id)
+        with self.db.session.begin() as session:
+            session.get(GenerationJob, first.id).status = "succeeded"
+        again = start_research(self.db, self.config, self.jobs, "A", payload)
+        self.assertEqual(first.id, again.id)
+        with self.assertRaises(HTTPException) as conflict:
+            start_research(self.db, self.config, self.jobs, "A", payload.model_copy(update={"prompt":"不同的问题"}))
+        self.assertEqual(conflict.exception.status_code, 409)
+
+    def test_start_automatic_brief_and_topic_rollback_on_submit_failure(self):
+        job = self.start(date_range={"start":"2026-12-01", "end":"2026-12-10"},
+                         schedule=TopicScheduleRequest(enabled=True, frequency="daily", hour=9, lookback_days=3))
+        topic = self.topics.get(job.topic_id, "A")
+        self.assertEqual(topic.lookback_days, 10)
+        self.assertEqual(topic.schedule_config["lookback_days"], 10)
+        self.assertTrue(topic.schedule_config["next_run_at"])
+        with self.db.session() as session:
+            count = session.scalar(sa.select(sa.func.count()).select_from(Topic))
+        with patch.object(self.jobs, "submit", side_effect=HTTPException(429, "busy")):
+            with self.assertRaises(HTTPException):
+                self.start(schedule=TopicScheduleRequest(enabled=True, frequency="daily", hour=9))
+        with self.db.session() as session:
+            self.assertEqual(session.scalar(sa.select(sa.func.count()).select_from(Topic)), count)
+
+    def test_new_report_plans_and_writes_without_separate_compile(self):
+        from radar_backend.generation import Pipeline
+        payload = ResearchStartRequest(request_id=uuid4(), kind="topic_report", prompt="研究 ADC 监管进展")
+        submitted = start_research(self.db, self.config, self.jobs, "A", payload)
+        job = self.jobs.claim(submitted.id)
+        output = asyncio.run(Pipeline(self.settings, self.db).run(job.input_json, "A"))
+        self.assertIn("draft", output)
+        self.assertTrue(self.jobs.finish(job, output))
+        with self.db.session() as session:
+            finished = session.get(GenerationJob, job.id)
+            self.assertIsNotNone(finished.result_content_id)
+            self.assertEqual(session.get(Content, finished.result_content_id).kind, "topic_report")
+            self.assertEqual(session.scalar(sa.select(sa.func.count()).select_from(GenerationJob)), 1)
+        self.assertEqual(self.topics.list("B", view="mine"), [])
+
+    def test_start_template_privacy_kind_and_followed_directory(self):
+        from radar_backend.storage import TopicSubscription
+        private = self.brief()
+        with self.assertRaises(HTTPException):
+            self.start(template_id=private.id)
+        with self.db.session.begin() as session:
+            public = Topic(source="platform", kind="brief", title="公共快讯", prompt="研究监管")
+            report = Topic(source="platform", kind="topic_report", title="公共专题", prompt="研究监管")
+            session.add_all([public, report]); session.flush()
+            session.add(TopicSubscription(topic_id=public.id, user_id="A", push=True))
+        with self.assertRaises(HTTPException):
+            self.start(template_id=report.id)
+        self.start(template_id=public.id)
+        self.assertEqual([x["topic_id"] for x in self.topics.list("A", kind="brief", view="following")], [public.id])
+        self.assertEqual(self.topics.list("B", kind="brief", view="following"), [])
+        self.assertEqual([x["topic_id"] for x in self.topics.list("A", kind="brief", view="recommended")], [public.id])
 
     def test_save_update_owner_and_snapshot(self):
         topic = self.brief(lookback_days=10)
@@ -249,6 +313,15 @@ class LibraryTests(unittest.TestCase):
         base = "/api/v1/mobile"
         with TestClient(create_app(self.settings, self.db)) as client:
             self.assertEqual(client.get(base+"/brief-channels").status_code, 401)
+            request = {"request_id":str(uuid4()), "kind":"topic_report", "prompt":"研究监管进展"}
+            self.assertEqual(client.post(base+"/research/start", json=request).status_code, 401)
+            started = client.post(base+"/research/start", headers=headers("A"), json=request)
+            self.assertEqual(started.status_code, 202, started.text)
+            self.assertEqual(started.json()["data"]["job"]["kind"], "topic_report")
+            repeated = client.post(base+"/research/start", headers=headers("A"), json=request)
+            self.assertEqual(repeated.json()["data"]["job"]["job_id"], started.json()["data"]["job"]["job_id"])
+            mine = client.get(base+"/topics?directory=true&view=mine", headers=headers("B"))
+            self.assertEqual(mine.json()["data"]["live_topics"], [])
             saved = client.post(base+"/brief-channels", headers=headers("A"), json={"title":"快讯", "prompt":"研究监管"})
             self.assertEqual(saved.status_code, 200, saved.text)
             identity = saved.json()["data"]["topic_id"]

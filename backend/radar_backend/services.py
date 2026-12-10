@@ -430,17 +430,23 @@ class TopicService:
 
     def list(
         self, owner: str, scope: dict | None = None, *, limit: int = 200, offset: int = 0,
-        pinned_only: bool = False, kind: str = "topic_report",
+        pinned_only: bool = False, kind: str = "topic_report", view: str = "all",
     ) -> list[dict]:
         with self.db.session() as session:
+            from .storage import TopicSubscription
             query = select(Topic).where(visible(Topic, owner), Topic.status == "active", Topic.kind == kind)
+            follows = select(TopicSubscription.topic_id).where(TopicSubscription.user_id == owner, TopicSubscription.push.is_(True))
+            if view == "recommended":
+                query = query.where(Topic.source == "platform")
+            elif view == "mine":
+                query = query.where(or_(Topic.owner_user_id == owner, Topic.id.in_(follows)))
+            elif view == "following":
+                query = query.where(Topic.source == "platform", Topic.id.in_(follows))
             if scope:
                 query = query.where(Topic.scope_json.contains(scope))
             if pinned_only:
                 query = query.where(Topic.pin_to_home.is_(True))
             rows = session.scalars(query.order_by(Topic.created_at.desc(), Topic.id).offset(offset).limit(limit)).all()
-            from .storage import TopicSubscription
-
             subscribed = set(
                 session.scalars(
                     select(TopicSubscription.topic_id).where(
