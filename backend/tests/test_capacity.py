@@ -422,7 +422,8 @@ class PostgresCapacityTests(unittest.TestCase):
     def personal_topic(self, owner="A", source="user"):
         from radar_backend.storage import Topic
         with self.db.session.begin() as session:
-            topic = Topic(source=source, owner_user_id=owner, title="Research", prompt="研究临床进展",
+            topic = Topic(source=source, owner_user_id=owner if source == "user" else None,
+                          title="Research", prompt="研究临床进展",
                           recipe_json={"objective":"研究临床进展", "questions":["发生了什么变化？"]})
             session.add(topic)
             session.flush()

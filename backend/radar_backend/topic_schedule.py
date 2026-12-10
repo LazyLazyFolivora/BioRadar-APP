@@ -1,8 +1,8 @@
 """Calendar scheduling for personal topics; all user times are Beijing time."""
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-from typing import Literal
 
 BEIJING = timezone(timedelta(hours=8))
 
