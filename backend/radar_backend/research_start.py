@@ -13,16 +13,24 @@ from .upstream import digest
 
 def start_research(db, config, jobs, owner, payload):
     request = payload.model_dump(mode="json")
+    if payload.retry_job_id is None:
+        request.pop("retry_job_id")
+    else:
+        request.pop("request_id")
     fingerprint = digest(request)
-    key = "start:" + str(payload.request_id)
+    key = "retry:" + str(payload.retry_job_id) if payload.retry_job_id else "start:" + str(payload.request_id)
     with configuration_snapshot(config, db) as (effective, session):
         session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"user:{owner}"})
         previous = session.scalar(select(GenerationJob).where(
             GenerationJob.idempotency_scope == f"user:{owner}:{payload.kind}", GenerationJob.idempotency_key == key))
         if previous:
             if previous.input_json.get("start_request_hash") != fingerprint:
+                if payload.retry_job_id:
+                    raise HTTPException(409, "这次快讯已经提交重试，请返回我的快讯查看")
                 raise HTTPException(409, "这次提交的内容已经改变，请重新提交")
             return previous
+        if payload.retry_job_id:
+            return retry_brief(session, effective, jobs, owner, payload, key, fingerprint)
         recipe = {}
         if payload.template_id:
             template = session.scalar(select(Topic).where(Topic.id == str(payload.template_id),
@@ -63,4 +71,31 @@ def start_research(db, config, jobs, owner, payload):
                           topic_id=topic.id if topic else None, recipe=recipe, skill_id=skill_id, window=window,
                           _session=session, _config=effective)
         job.input_json = {**job.input_json, "start_request_hash":fingerprint}
+        if payload.kind == "brief":
+            job.input_json = {**job.input_json, "brief_title": payload.title.strip()}
         return job
+
+
+def retry_brief(session, config, jobs, owner, payload, key, fingerprint):
+    previous = session.scalar(select(GenerationJob).where(
+        GenerationJob.id == str(payload.retry_job_id), GenerationJob.owner_user_id == owner,
+        GenerationJob.kind == "brief"))
+    if not previous:
+        raise HTTPException(404, "快讯任务不存在或无权访问")
+    if previous.status != "failed":
+        raise HTTPException(409, "只有生成失败的快讯可以重试")
+    inputs = previous.input_json
+    old_recipe = inputs.get("recipe") or {}
+    recipe = {**old_recipe, "objective": payload.prompt, "questions": [payload.prompt]}
+    skill_id = old_recipe.get("skill_id")
+    if skill_id and skill_id not in config.skills:
+        raise HTTPException(409, "原研究方法暂不可用，请联系管理员")
+    job = jobs.submit(kind="brief", owner=owner, key=key, prompt=payload.prompt,
+                      scope=inputs.get("scope") or {}, topic_id=previous.topic_id, recipe=recipe,
+                      skill_id=skill_id, retry_of=previous.id,
+                      window=payload.date_range.window() if payload.date_range else inputs.get("window"),
+                      _session=session, _config=config)
+    job.input_json = {**job.input_json, "start_request_hash": fingerprint,
+                      "brief_group_id": inputs.get("brief_group_id") or previous.id,
+                      "brief_title": payload.title.strip() or inputs.get("brief_title", "")}
+    return job

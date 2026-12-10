@@ -1,7 +1,7 @@
 package cn.bioradar.mobile;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -10,7 +10,6 @@ import android.net.Uri;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.security.NetworkSecurityPolicy;
-import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -35,6 +34,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class AppUpdater {
     private static final long MAX_BYTES = 256L * 1024 * 1024;
     private final Activity activity;
+    private final UpdateDialog updateDialog;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final AtomicBoolean busy = new AtomicBoolean();
     private final AtomicBoolean cancelled = new AtomicBoolean();
@@ -42,7 +42,7 @@ final class AppUpdater {
     private volatile HttpURLConnection activeConnection;
     private long lastCheck;
     private String lastOrigin = "";
-    private AlertDialog dialog;
+    private Dialog dialog;
     private Toast feedback;
     // UI-thread state: a manual tap can subscribe to an automatic check in flight.
     private boolean checking;
@@ -50,7 +50,10 @@ final class AppUpdater {
     private File pendingInstall;
     private Release pendingRelease;
 
-    AppUpdater(Activity activity) { this.activity = activity; }
+    AppUpdater(Activity activity) {
+        this.activity = activity;
+        this.updateDialog = new UpdateDialog(activity);
+    }
 
     String versionName() {
         try { return installed().versionName; } catch (Exception error) { return "未知"; }
@@ -138,27 +141,20 @@ final class AppUpdater {
         checking = false;
         manualCheck = false;
         clearFeedback();
-        dialog = new AlertDialog.Builder(activity).setTitle("发现新版本 " + release.name)
-            .setMessage(String.format(java.util.Locale.CHINA, "安装包 %.1f MB\n\n%s", release.size / 1048576.0, release.notes))
-            .setNegativeButton("稍后再说", (d, which) -> busy.set(false))
-            .setPositiveButton("下载更新", (d, which) -> download(origin, release))
-            .setOnCancelListener(d -> busy.set(false)).create();
-        dialog.show();
+        String notes = release.notes.trim().isEmpty() ? "本次更新未提供说明。" : release.notes;
+        String description = String.format(java.util.Locale.CHINA, "安装包 %.1f MB\n\n%s", release.size / 1048576.0, notes);
+        dialog = updateDialog.show("发现新版本 " + release.name, updateDialog.description(description),
+            "稍后再说", () -> busy.set(false), "下载更新", () -> download(origin, release));
     }
 
     private void download(URI origin, Release release) {
         cancelled.set(false);
         ProgressBar progress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
-        TextView label = new TextView(activity); label.setText("正在下载 0%");
-        LinearLayout layout = new LinearLayout(activity); layout.setOrientation(LinearLayout.VERTICAL);
-        int padding = Math.round(24 * activity.getResources().getDisplayMetrics().density);
-        layout.setPadding(padding, padding, padding, padding); layout.addView(label); layout.addView(progress);
-        dialog = new AlertDialog.Builder(activity).setTitle("下载更新 " + release.name).setView(layout)
-            .setNegativeButton("取消", (d, which) -> cancelDownload())
-            .setOnCancelListener(d -> cancelDownload()).create();
-        dialog.show();
-        final AlertDialog downloadDialog = dialog;
+        TextView label = updateDialog.description("正在下载 0%");
+        final Dialog downloadDialog = updateDialog.show("下载更新 " + release.name,
+            updateDialog.progressBody(label, progress), "取消下载", this::cancelDownload, null, null);
+        dialog = downloadDialog;
         executor.execute(() -> {
             File directory = new File(activity.getCacheDir(), "updates");
             File target = new File(directory, release.sha + ".apk");
@@ -192,15 +188,18 @@ final class AppUpdater {
                     catch (Exception error) { target.delete(); throw error; }
                 }
                 ui(() -> {
-                    downloadDialog.dismiss(); busy.set(false);
-                    if (!cancelled.get()) install(target, release);
+                    downloadDialog.dismiss();
+                    if (cancelled.get()) { busy.set(false); return; }
+                    dialog = updateDialog.show("下载完成", updateDialog.description("安装包已校验。点击安装后，安卓会提示你确认更新。"),
+                        "稍后", () -> busy.set(false), "安装更新", () -> install(target, release));
                 });
             } catch (Exception error) {
                 ui(() -> {
                     downloadDialog.dismiss(); busy.set(false);
-                    if (!cancelled.get()) new AlertDialog.Builder(activity).setTitle("更新未完成")
-                        .setMessage(error instanceof IOException ? error.getMessage() : "安装包校验失败，请联系管理员重新发布")
-                        .setPositiveButton("知道了", null).show();
+                    if (!cancelled.get()) {
+                        String message = error instanceof IOException ? error.getMessage() : "安装包校验失败，请联系管理员重新发布";
+                        dialog = updateDialog.show("更新未完成", updateDialog.description(message), null, null, "知道了", null);
+                    }
                 });
             } finally { partial.delete(); }
         });
@@ -237,16 +236,20 @@ final class AppUpdater {
 
     private void install(File file, Release release) {
         if (!activity.getPackageManager().canRequestPackageInstalls()) {
-            new AlertDialog.Builder(activity).setTitle("允许安装更新")
-                .setMessage("安装包已校验。请在系统设置中允许药研雷达安装应用，然后返回继续安装。")
-                .setNegativeButton("稍后", null).setPositiveButton("去设置", (d, which) -> {
+            dialog = updateDialog.show("允许安装更新",
+                updateDialog.description("请在系统设置中允许药研雷达安装应用，返回后即可继续。"),
+                "稍后", () -> busy.set(false), "去设置", () -> {
                     pendingInstall = file; pendingRelease = release;
                     try { activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + activity.getPackageName()))); }
-                    catch (Exception error) { pendingInstall = null; toast("请在系统设置中允许安装未知应用后重试"); }
-                }).show();
+                    catch (Exception error) {
+                        pendingInstall = null; pendingRelease = null; busy.set(false);
+                        toast("请在系统设置中允许安装未知应用后重试");
+                    }
+                });
             return;
         }
+        busy.set(false);
         try {
             Uri uri = Uri.parse("content://" + activity.getPackageName() + ".updates/" + file.getName());
             Intent intent = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
@@ -259,7 +262,7 @@ final class AppUpdater {
         if (pendingInstall == null) return;
         File file = pendingInstall; Release release = pendingRelease; pendingInstall = null; pendingRelease = null;
         if (activity.getPackageManager().canRequestPackageInstalls()) install(file, release);
-        else toast("尚未允许安装更新，可在“我的”中再次检查更新");
+        else { busy.set(false); toast("尚未允许安装更新，可在“我的”中再次检查更新"); }
     }
 
     private void cancelDownload() {

@@ -93,9 +93,12 @@ class ResearchStartRequest(GenerateRequest):
     lookback_days: int = Field(default=7, ge=1, le=365)
     schedule: TopicScheduleRequest | None = None
     template_id: UUID | None = None
+    retry_job_id: UUID | None = None
 
     @model_validator(mode="after")
     def one_window(self):
+        if self.retry_job_id and (self.kind != "brief" or self.schedule or self.template_id):
+            raise ValueError("快讯重试会沿用原计划和主题")
         if self.as_of_date is not None:
             raise ValueError("请选择资料时间范围")
         if self.schedule and self.schedule.enabled:
@@ -134,6 +137,7 @@ class LoginRequest(BaseModel):
 
 class JobView(BaseModel):
     window: dict | None = None
+    brief_request: dict | None = None
     job_id: str
     kind: str
     status: Literal["queued", "running", "succeeded", "failed"]

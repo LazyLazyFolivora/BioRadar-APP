@@ -653,11 +653,23 @@ button:enabled:active {
   .touch-feedback { display: none; }
 }
 /* Generated-content backend. Legacy ontology filters remain available in offline/old-gateway mode. */
+.reader-pulse-title,.reader-pulse-create { display:none; }
+.content-backend .reader-pulse-title { display:block; color:#fff; font-size:16px; }
+.content-backend .reader-pulse-create:not([hidden]) { display:block; }
+.content-backend .pulse-search-row { gap:8px; }
+.content-backend .pulse-search-row .header-action-slot { margin-left:auto; }
+.content-backend #homeQuickTopics,.content-backend #pulseSubTabs,.content-backend .digest-head,
+.content-backend #scopeTriggerBtn,
 .content-backend .live-filter-strip,
 .content-backend #scopeTriggerBtn + .search-pill,
 .content-backend #pulseTickerBar { display: none !important; }
-.content-backend #scopeTriggerBtn { pointer-events: none; }
-.content-backend #scopeArrow { visibility: hidden; }
+.content-backend .digest-card { background:transparent; border:0; box-shadow:none; padding:0; }
+.brief-list-tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 0 14px; }
+.brief-list-tools select { width:auto; min-height:44px; padding:6px 10px; }
+.brief-card-meta { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px 12px; }
+.brief-card-meta .processing-status { margin:0; }
+.reader-pulse-create { white-space:nowrap; }
+.article-reading-notes { color:var(--text-2); font-size:13px; margin:16px 0; }
 .content-actions { flex-wrap: wrap; padding: 12px 0; gap: 12px; }
 .content-article { padding: 14px; margin: 12px 0; line-height: 1.75; }
 .content-title { font-size: 15px; font-weight: 700; text-align: left; }

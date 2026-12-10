@@ -12,11 +12,12 @@
 .db-root button,.db-root input,.db-root select,.db-dialog button,.db-dialog input,.db-dialog select { font:inherit; }
 .db-root button,.db-dialog button { cursor:pointer; }
 .db-root button:disabled,.db-dialog button:disabled { opacity:.4; cursor:default; }
-.db-root :focus-visible,.db-dialog :focus-visible { outline:2px solid #ffcc75; outline-offset:3px; }
+.db-root :focus-visible,.db-dialog :focus-visible { outline:2px solid #ffcc75; outline-offset:-2px; }
 .db-root [hidden],.db-dialog [hidden] { display:none!important; }
 .db-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-bottom:24px; }
 .db-tab { min-height:44px; padding:10px 6px; background:#0e273b; border:1px solid var(--db-line); color:var(--db-muted); border-radius:8px; }
-.db-tab.is-active { color:#bff6ff; border-color:#34bfd4; background:#13384b; box-shadow:inset 0 -2px #38d3eb; }
+.db-tab.is-active { color:#bff6ff; background:#13384b; border-color:transparent; border-bottom:3px solid #38d3eb; padding-bottom:8px; }
+.db-root .db-tab:focus-visible { outline:none; border-color:transparent; border-bottom:3px solid #ffcc75; padding-bottom:8px; }
 .db-toolbar { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .db-eyebrow { color:#6fcada; font-size:10px; letter-spacing:1.5px; }
 .db-masthead { padding:0 0 22px; border-bottom:1px solid var(--db-line); }
@@ -43,10 +44,16 @@
 .db-index { color:#49c6da; font-size:11px; font-variant-numeric:tabular-nums; }
 .db-panel-foot { display:flex; justify-content:space-between; align-items:center; color:var(--db-muted); font-size:11px; margin-top:12px; border-top:1px solid #24465d80; }
 .db-chart { min-width:0; }
-.db-svg { display:block; overflow:visible; max-width:100%; }
+.db-svg { display:block; overflow:visible; max-width:100%; -webkit-tap-highlight-color:transparent; }
 .db-svg text { font-family:inherit; }
 .db-svg [role=button] { cursor:pointer; }
 .db-svg [role=button]:hover { filter:brightness(1.3); }
+.db-svg [role=button]:focus-visible { outline:none; }
+.db-svg :is(path,rect,circle)[role=button]:is(:focus-visible,.is-pressed),
+.db-svg g[role=button]:is(:focus-visible,.is-pressed) > circle,
+.db-svg .db-edge:is(:focus-within,.is-pressed) > .db-edge-line {
+  stroke:#ffcc75; stroke-width:2px; stroke-opacity:1; vector-effect:non-scaling-stroke;
+}
 .db-grid-lines line { stroke:#24445a; stroke-dasharray:3 5; }
 .db-grid-lines .domain,.db-axis .domain { display:none; }
 .db-axis text,.db-axis-label { fill:#a7bed1; font-size:10px; }

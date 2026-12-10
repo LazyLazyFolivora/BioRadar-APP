@@ -1,6 +1,6 @@
 'use strict';
 
-const generatedFeed = { mine: false, cursors: [null], page: 1 };
+const generatedFeed = { mine: false, cursors: [null], page: 1, submitted: null, processing: new Set() };
 const readerColumns = { regulatory: '监管', industry: '产业', clinical: '临床', research: '科研', frontline: '一线' };
 
 function entityTagChips(tags) {
@@ -76,7 +76,7 @@ async function openTagPage(tagId, page = 1, column = '') {
       summary.status === 'summary_unavailable' ? notice('暂无概况。' + (summary.coverage_statement || ''), 'coverage') : overlapStatus(summary),
       ...renderDocumentBlocks({ blocks: summary.data.blocks }),
       summary.status === 'normal' && summary.coverage_statement && node('p', 'article-limitation', summary.coverage_statement),
-      filters, ...list(feed.data.items).map(generatedArticleCard),
+      filters, ...list(feed.data.items).map(item => generatedArticleCard(item)),
       !list(feed.data.items).length && notice('该标签下暂无可见内容。'), controls].filter(Boolean));
   } catch (error) {
     if (current('content', serial)) target.replaceChildren(notice(message(error), '', () => openTagPage(tagId, page, column)));
@@ -328,39 +328,45 @@ async function refreshInAppNotifications() {
 setInterval(refreshInAppNotifications, 15000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshInAppNotifications(); });
 
-async function renderGeneratedFeed() {
-  $('pulseSubTabs').hidden = generatedFeed.mine;
-  $('digestScopeTag').textContent = generatedFeed.mine ? '我的快讯' : '平台快讯';
+async function renderGeneratedFeed(background = false, receivedJobs = null) {
   const serial = nextSerial('generated-feed');
   const target = $('pulseSignalList');
-  const toolbar = node('div', '', readerTabs(generatedFeed.mine ? 'mine' : 'recommended', key => {
-    generatedFeed.mine = key === 'mine'; generatedFeed.cursors = [null]; generatedFeed.page = 1; renderGeneratedFeed();
-  }), node('div', 'form-row content-actions',
-    mobileApi.canGenerate && button('＋ 新建快讯', openBriefComposer, 'primary-btn'),
-    button(generatedFeed.mine ? '关注与自动更新' : '按主题浏览', () => generatedFeed.mine ? openMySubscriptions('brief') : openTopicLibrary('brief'))));
-  target.replaceChildren(toolbar, notice('加载快讯…'));
-  $('pulseTickerBar').replaceChildren(notice('统计数据待接入'));
-  if (generatedFeed.page === 1 && generatedFeed.cursors.length === 1) {
-    topicStrip('homeQuickTopics', []);
-    mobileApi.request('/topics', { params: { directory: true, pinned_only: true, limit: 6 } }).then(response => {
-      if (current('generated-feed', serial)) topicStrip('homeQuickTopics', list(response.data?.live_topics).filter(topic => topic.pin_to_home).slice(0, 6));
-    }).catch(() => { /* The quick links are optional; the feed and its actions remain available. */ });
+  const mine = generatedFeed.mine;
+  const firstPage = mine && generatedFeed.cursors.length === 1;
+  const category = node('select', 'form-field');
+  category.setAttribute('aria-label','快讯分类');
+  for (const [key,label] of [['all','全部分类'],['reg','监管审评'],['clinical','临床进展'],['industry','产业动态'],['rd','科研进展'],['pharm','药学与质量'],['frontline','一线线索']]) {
+    const option = node('option','',label); option.value = key; category.append(option);
   }
+  category.value = state.pulseCategory || 'all';
+  category.onchange = () => { state.pulseCategory = category.value; generatedFeed.page = 1; renderGeneratedFeed(); };
+  const toolbar = node('div', '', readerTabs(mine ? 'mine' : 'recommended', key => {
+    generatedFeed.mine = key === 'mine'; generatedFeed.cursors = [null]; generatedFeed.page = 1; renderGeneratedFeed();
+  }), node('div', 'brief-list-tools', ...(mine
+    ? [button('关注的主题', () => openMySubscriptions()), button('定时生成计划', () => openBriefChannels())]
+    : [category, button('按主题浏览', () => openTopicLibrary('brief'))])));
+  if (!background) target.replaceChildren(toolbar, notice('加载快讯…'));
+  const jobParams = { kind: 'brief', limit: 30 };
   try {
-    const [feed, jobsResponse] = await Promise.all([mobileApi.request(generatedFeed.mine ? '/articles/mine' : '/feed', {
-        params: generatedFeed.mine ? { limit: 20, ...(generatedFeed.cursors.at(-1) ? { cursor: generatedFeed.cursors.at(-1) } : {}) }
-          : { page: generatedFeed.page, page_size: 20,
-            ...({ reg: { column: 'regulatory' }, industry: { column: 'industry' }, clinical: { column: 'clinical' }, rd: { column: 'research' }, frontline: { column: 'frontline' }, pharm: { label: '药学与质量' } }[state.pulseCategory] || {}) }
-    }), generatedFeed.mine ? mobileApi.request('/jobs') : Promise.resolve({ data: [] })]);
+    const jobRequest = firstPage && !receivedJobs ? mobileApi.request('/jobs', { params: jobParams }).catch(() => null) : null;
+    const params = mine ? { limit:20, ...(generatedFeed.cursors.at(-1) ? {cursor:generatedFeed.cursors.at(-1)} : {}) }
+      : { page:generatedFeed.page, page_size:20,
+        ...({reg:{column:'regulatory'},industry:{column:'industry'},clinical:{column:'clinical'},rd:{column:'research'},
+          frontline:{column:'frontline'},pharm:{label:'药学与质量'}}[state.pulseCategory] || {}) };
+    const [feed, jobResponse] = await Promise.all([mobileApi.request(mine ? '/articles/mine' : '/feed', {params}), jobRequest]);
     if (!current('generated-feed', serial)) return;
-    const items = list(feed.data?.items).map(item => generatedArticleCard(item));
-    const jobs = list(jobsResponse.data);
-    const pending = jobs.filter(job => job.kind === 'brief' && ['queued', 'running'].includes(job.status));
-    const empty = generatedFeed.mine ? '还没有快讯。点击「新建快讯」，填写想了解的内容。'
-      : '暂无已发布的平台快讯。管理员发布后会出现在这里。';
-    target.replaceChildren(toolbar, ...pending.map(pendingResearchCard),
-      ...[feed.mock && notice('演示数据', 'coverage'), items.length && overlapStatus(feed), ...items,
-        !items.length && notice(feed.message && feed.message !== 'ok' ? feed.message : empty),
+    const jobs = list(receivedJobs || jobResponse?.data).filter(job => job.kind === 'brief');
+    if (firstPage && generatedFeed.submitted) {
+      if (!jobs.some(job => job.job_id === generatedFeed.submitted.job_id)) jobs.unshift(generatedFeed.submitted);
+      else generatedFeed.submitted = null;
+    }
+    const articles = list(feed.data?.items);
+    const cards = firstPage ? myBriefCards(articles, jobs) : articles.map(item => generatedArticleCard(item));
+    const empty = mine ? '还没有快讯。点击「定制快讯」，填写想了解的内容。' : '暂时没有可阅读的快讯。';
+    target.replaceChildren(toolbar,
+      ...[feed.mock && notice('演示数据', 'coverage'),
+        firstPage && !jobResponse && !receivedJobs && notice('暂时无法更新生成进度。', '', renderGeneratedFeed), ...cards,
+        !cards.length && notice(feed.message && feed.message !== 'ok' ? feed.message : empty),
         feed.data?.deferred_notice && notice(feed.data.deferred_notice, 'coverage')].filter(Boolean));
     const controls = node('div', 'form-row content-actions');
     if (generatedFeed.cursors.length > 1 || generatedFeed.page > 1) controls.append(button('上一页', () => {
@@ -370,24 +376,77 @@ async function renderGeneratedFeed() {
       if (generatedFeed.mine) generatedFeed.cursors.push(feed.data.next_cursor); else generatedFeed.page = feed.data.next_page; renderGeneratedFeed();
     }));
     target.append(controls);
-    watchRootJobs(() => current('generated-feed', serial) && state.tab === 'pulse' && !$('contentOverlay').classList.contains('open'), jobs, renderGeneratedFeed);
+    if (firstPage) watchRootJobs(() => current('generated-feed', serial) && state.tab === 'pulse',
+      jobs, fresh => renderGeneratedFeed(true, fresh), jobParams, !jobResponse && !receivedJobs);
   } catch (error) {
     if (current('generated-feed', serial)) target.replaceChildren(toolbar, notice(message(error), '', renderGeneratedFeed));
   }
 }
 
-function generatedArticleCard(item) {
+function briefFailureText(job) {
+  if (job.error_code === 'evidence_insufficient') return '所选日期内的资料不足。可以扩大日期范围再试。';
+  if (job.error_code === 'mcp_unavailable') return '暂时无法获取资料，请稍后重试。';
+  if (job.error_code === 'task_timeout') return '这次生成用时过长，请重试或缩小问题范围。';
+  return '这次没有生成快讯。你可以调整需求和日期后重试。';
+}
+
+function myBriefCards(articles, jobs) {
+  const latest = new Map(), byResult = new Map();
+  const articleIds = new Set(articles.map(item => item.doc_id || item.id));
+  for (const job of jobs) {
+    const group = job.brief_request?.group_id || job.job_id;
+    if (!latest.has(group)) latest.set(group, job);
+  }
+  const tasks = [];
+  for (const [group,job] of latest) {
+    const pending = ['queued','running'].includes(job.status);
+    if (pending) generatedFeed.processing.add(job.job_id);
+    const justCompleted = job.status === 'succeeded' && generatedFeed.processing.has(job.job_id);
+    if (job.status === 'failed' || articleIds.has(job.result_id)) generatedFeed.processing.delete(job.job_id);
+    if (job.result_id && articleIds.has(job.result_id)) {
+      byResult.set(job.result_id, group);
+      continue;
+    }
+    if (!pending && job.status !== 'failed' && !(justCompleted && job.result_id)) continue;
+    const request = job.brief_request || {};
+    const heading = request.title || request.prompt || '我的快讯';
+    const status = pending ? processingStatus(job.status === 'queued' ? '排队中' : '正在生成')
+      : node('span','inline-status',job.status === 'failed' ? '未生成' : '可阅读');
+    const card = node('article','card content-article',node('div','brief-card-meta',status,
+      node('span','inline-status',readerTime(job.created_at))),node('h3','content-title',heading),
+      job.window && node('p','inline-status','资料范围 ' + eventWindowLabel(job.window)),
+      pending && node('p','inline-status','完成后会在应用内通知你。'),
+      job.status === 'failed' && node('p','inline-status',briefFailureText(job)),
+      job.status === 'failed' && request.prompt && mobileApi.canGenerate && button('调整并重试',() => openResearchComposer('brief',null,job)),
+      pending && button('查看进度',() => {openContentPanel('生成进度');showTaskSubmitted(job,'brief');}),
+      justCompleted && button('阅读快讯',() => openGeneratedArticle(job.result_id),'primary-btn'));
+    card.dataset.briefId = group;
+    tasks.push(card);
+  }
+  return [...tasks, ...articles.map(item => generatedArticleCard(item,byResult.get(item.doc_id || item.id)))];
+}
+
+function acceptBriefSubmission(job) {
+  if (!job?.job_id) throw new Error('未收到生成任务，请重试提交。');
+  generatedFeed.submitted = job;
+  generatedFeed.processing.add(job.job_id);
+  goToMyContent('brief');
+  toast('已提交。生成完成后会在应用内通知你。');
+}
+
+function generatedArticleCard(item, briefGroup = null) {
   const cover = item.cover_media_sha256 ? node('div', 'article-cover') : null;
   if (cover) loadMedia(cover, item.cover_media_sha256, item.cover_media?.caption || '来源配图');
-  return node('article', 'card content-article',
+  const card = node('article', 'card content-article',
     cover,
     button(item.title, () => openGeneratedArticle(item.doc_id || item.id, item.doc_type === 'report' || item.kind === 'topic_report'), 'text-button content-title'),
     node('p', 'content-preview', item.lead || item.summary),
     node('div', 'content-tags', item.withdrawn ? pill('已撤回', 'clue') : item.has_correction && pill('已更正', 'clue'), item.is_demo && pill('合成测试', 'clue'),
       readerColumns[item.column_code] && pill(readerColumns[item.column_code]), item.card_kind === 'lead' && pill('线索 · 未经官方证实', 'clue'),
-      ...list(item.tags).map(t => pill(t))), entityTagChips(item.entity_tags),
-    item.commentary_count > 0 && node('p', 'commentary-count', '专家评议 ' + item.commentary_count + ' 条' + (item.has_new_commentary ? ' · 新增 ' + (item.new_commentary_count || '') + ' 条评议' : '')),
-    node('div', 'inline-status', readerTime(item.published_at)));
+      ...list(item.tags).filter(t => t !== readerColumns[item.column_code]).slice(0,3).map(t => pill(t))),
+    node('div', 'brief-card-meta inline-status', readerTime(item.published_at), briefGroup && '可阅读'));
+  if (briefGroup) card.dataset.briefId = briefGroup;
+  return card;
 }
 
 let contentRefreshCleanup = null;
@@ -406,7 +465,7 @@ function refreshWhileVisible(active, refresh, interval = 3000) {
     try { await refresh(); }
     finally {
       busy = false;
-      if (!disposed && active() && !document.hidden) timer = setTimeout(tick, interval);
+      if (!disposed && active() && !document.hidden) timer = setTimeout(tick, typeof interval === 'function' ? interval() : interval);
     }
   };
   const resume = () => { if (document.hidden) clearTimeout(timer); else void tick(); };
@@ -499,20 +558,24 @@ async function openGeneratedArticle(id, report = false) {
       detail.id = 'citation-' + source.number;
       return detail;
     });
+    const mentions = list(article.unlinked_mentions), omitted = article.commentary_stats?.folded_mention_count || 0;
+    const hasNotes = mentions.length || omitted > 0 || list(article.entity_tags).length || list(article.confidence_parts).length;
     const body = node('article', 'reader-article' + (report ? ' reader-report' : '') + (article.withdrawn ? ' withdrawn-document' : ''),
       node('div', 'article-kicker', report ? '专题研究' : '药研快讯'),
       node('h2', '', article.title),
       ...(article.is_demo || response.mock ? [notice('演示数据：用于验收流程，不代表真实行业事件。', 'coverage')] : []),
       node('div', 'article-meta', article.published_at ? '发布于 ' + readerTime(article.published_at) + '（北京时间）' : ''),
-      node('p', 'content-summary', readerProse(article.lead || article.summary)),
-      entityTagChips(article.entity_tags),
-      list(article.unlinked_mentions).length > 0 && node('p', 'article-limitation', '文中另提及：' + article.unlinked_mentions.join('、')),
-      article.commentary_stats?.folded_mention_count > 0 && node('p', 'article-limitation', '另有 ' + article.commentary_stats.folded_mention_count + ' 位提及；评议人数不代表事实可靠程度。'),
-      ...(list(article.coverage?.gaps).length ? [node('p', 'article-limitation', '本文依据已取得的资料整理，部分问题尚需更多资料支持。')] : []),
       ...documentNotices(article),
+      node('p', 'content-summary', readerProse(article.lead || article.summary)),
+      ...(list(article.coverage?.gaps).length && !list(article.blocks).some(block => block.type === 'coverage_note')
+        ? [node('p', 'article-limitation', '部分问题尚需更多资料支持，请结合现有证据阅读。')] : []),
       ...(list(article.toc).length ? [node('details', 'reader-options article-toc', node('summary', '', '目录'), ...article.toc.map(t => button(t.text, () => document.getElementById('block-' + t.block_id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 'text-button')))] : []),
-      ...sections, node('footer', 'article-sources', node('h3', '', '参考来源'), ...citations),
-      documentConfidence(article), documentFeedback(article),
+      ...sections, citations.length > 0 && node('footer', 'article-sources', node('h3', '', '参考来源'), ...citations),
+      hasNotes > 0 && node('details','article-reading-notes',node('summary','','补充资料'),
+        mentions.length > 0 && node('p','article-limitation','文中另提及 ' + mentions.join('、')),
+        omitted > 0 && node('p','article-limitation','另有 ' + omitted + ' 位提及。评议人数不代表事实可靠程度。'),
+        entityTagChips(article.entity_tags),documentConfidence(article)),
+      documentFeedback(article),
       ...(report ? list(article.exportable_formats).filter(f => ['md', 'docx'].includes(f)).map(format => button('导出 ' + format.toUpperCase(), async () => {
         try { await mobileApi.request('/reports/' + encodeURIComponent(id) + '/export', { params: { format } }); toast('已导出，请在下载目录查看。'); }
         catch (error) { toast(message(error)); }
@@ -631,7 +694,9 @@ function showTaskSubmitted(job = {}, kind = 'brief') {
         line.replaceChildren(node('span', 'processing-result', latest.status === 'succeeded' ? '✓' : '!'),
           node('span', '', latest.status === 'succeeded' ? '内容已生成，可以阅读了' : '本次任务未生成内容'));
         heading.textContent = latest.status === 'succeeded' ? '已完成' : '未生成';
-        hint.textContent = latest.status === 'failed' ? latest.error_message || '请到任务记录查看原因。' : '结果已保存，也可稍后从通知或任务记录查看。';
+        hint.textContent = latest.status === 'failed'
+          ? kind === 'brief' ? briefFailureText(latest) : latest.error_message || '请到任务记录查看原因。'
+          : '结果已保存，也可稍后从通知或任务记录查看。';
         if (kind === 'compile' && latest.status === 'succeeded') actions.replaceChildren(
           button('继续保存专题', () => resumeCompiledTopic(job.job_id), 'primary-btn'), button('先去浏览', closeContentPanel));
         else if (latest.result_id && latest.status === 'succeeded') actions.replaceChildren(
@@ -660,7 +725,10 @@ async function generateTopicReport(id, kind = 'topic_report') {
   $('contentBody').replaceChildren(status);
   try {
     const response = await mobileApi.request((brief ? '/brief-channels/' : '/topics/') + encodeURIComponent(id) + '/runs', { body: {} });
-    if (current('content', serial)) showTaskSubmitted(response.data, kind);
+    if (current('content', serial)) {
+      if (brief) acceptBriefSubmission(response.data);
+      else showTaskSubmitted(response.data, kind);
+    }
   } catch (error) {
     if (current('content', serial)) { status.textContent = message(error); status.classList.add('content-failure'); }
   }
@@ -746,12 +814,14 @@ async function openContentJobs() {
   const container = node('div', 'job-list');
   const cache = new Map();
   let stopped = false;
+  let hasPending = true;
   target.replaceChildren(status, container);
   contentRefreshCleanup = refreshWhileVisible(() => current('content', serial) && !stopped, async () => {
     try {
       const response = await mobileApi.request('/jobs');
       if (!current('content', serial)) return;
       const jobs = list(response.data), keep = new Set();
+      hasPending = jobs.some(job => job.status === 'queued' || job.status === 'running');
       jobs.forEach((job, index) => {
         keep.add(job.job_id);
         const snapshot = JSON.stringify([job.kind, job.status, job.window, job.error_message, job.created_at, job.result_id]);
@@ -774,7 +844,7 @@ async function openContentJobs() {
         if (container.children[index] !== entry.row) container.insertBefore(entry.row, container.children[index] || null);
       });
       for (const [id, entry] of cache) if (!keep.has(id)) { entry.row.remove(); cache.delete(id); }
-      status.textContent = jobs.length ? '状态每 5 秒自动更新，可先浏览其他内容。' : '暂无任务。';
+      status.textContent = hasPending ? '有任务正在处理，状态会自动更新。' : jobs.length ? '' : '暂无任务。';
     } catch (error) {
       if (!current('content', serial)) return;
       if (error.retryable === false) {
@@ -783,7 +853,7 @@ async function openContentJobs() {
         status.replaceChildren(notice(message(error), '', openContentJobs));
       } else status.textContent = '暂时无法更新任务，正在重新连接；任务不会因此取消。';
     }
-  }, 5000);
+  }, () => hasPending ? 5000 : 30000);
 }
 
 async function resumeCompiledTopic(id) {

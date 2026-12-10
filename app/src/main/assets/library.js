@@ -4,19 +4,18 @@ function libraryBody(target, ...children) { target.replaceChildren(...children.f
 
 async function openBriefChannels(offset = 0) {
   readerRoute('channels:' + offset, () => openBriefChannels(offset));
-  const serial = openContentPanel('定制快讯'), body = $('contentBody');
-  body.replaceChildren(notice('加载定制快讯…'));
+  const serial = openContentPanel('定时生成计划'), body = $('contentBody');
+  body.replaceChildren(notice('加载生成计划…'));
   try {
     const response = await mobileApi.request('/brief-channels', { params: { offset, limit: 20 } });
     if (!current('content', serial)) return;
-    libraryBody(body, node('div', 'form-row content-actions',
-      button('新建快讯', () => openResearchComposer('brief'), 'primary-btn'), button('从推荐主题选择', () => openTopicLibrary('brief'))),
-      notice('保存关注的问题，之后直接生成，也可以设置每天或每周定时生成。'),
+    libraryBody(body, button('定制快讯', () => openResearchComposer('brief'), 'primary-btn'),
+      notice('定制快讯时，在更多设置开启定时生成。生成的结果会出现在「我的快讯」。'),
       ...list(response.data.items).map(item => node('article', 'card content-article',
         button(item.title, () => openBriefChannel(item.topic_id), 'text-button content-title'),
         node('p', 'content-preview', item.prompt), node('p', 'inline-status', topicScheduleLabel(item.schedule)),
         button('查看与设置', () => openBriefChannel(item.topic_id)))),
-      !list(response.data.items).length && notice('还没有定制快讯，可以新建或采用推荐主题。'),
+      !list(response.data.items).length && notice('还没有定时生成计划。'),
       node('div', 'form-row content-actions', offset > 0 && button('上一页', () => openBriefChannels(Math.max(0, offset - 20))),
         response.data.next_offset != null && button('下一页', () => openBriefChannels(response.data.next_offset))));
   } catch (error) { if (current('content', serial)) body.replaceChildren(notice(message(error), '', () => openBriefChannels(offset))); }
@@ -66,13 +65,13 @@ async function openBriefChannel(id, cursors = [null]) {
     const response = await mobileApi.request('/brief-channels/' + encodeURIComponent(id), { params: cursors.at(-1) ? { cursor: cursors.at(-1) } : {} });
     if (!current('content', serial)) return;
     const item = response.data;
-    libraryBody(body, button('← 关注与自动更新', () => openMySubscriptions('brief')), node('h2', '', item.title),
+    libraryBody(body, button('← 定时生成计划', () => openBriefChannels()), node('h2', '', item.title),
       node('p', 'content-paragraph', item.prompt), node('p', 'inline-status', '手动生成查询最近 ' + item.lookback_days + ' 天'),
       node('div', 'form-row content-actions', button('生成新快讯', () => generateTopicReport(id, 'brief'), 'primary-btn'),
         button('自动更新设置', () => openTopicSchedule(id, 'brief')), button('修改需求', () => editBriefChannel(item))),
       node('p', 'inline-status', topicScheduleLabel(item.schedule)),
       item.origin_topic_id && button('查看来源主题的已有内容', () => openLibraryTopic(item.origin_topic_id)),
-      node('h3', '', '已生成的快讯'), ...list(item.reports?.items).map(generatedArticleCard),
+      node('h3', '', '已生成的快讯'), ...list(item.reports?.items).map(report => generatedArticleCard(report)),
       !list(item.reports?.items).length && notice('尚未生成。点击“生成新快讯”，或开启自动更新。'),
       node('div', 'form-row content-actions', cursors.length > 1 && button('上一页', () => openBriefChannel(id, cursors.slice(0, -1))),
         item.reports?.next_cursor && button('下一页', () => openBriefChannel(id, [...cursors, item.reports.next_cursor]))));
@@ -128,8 +127,8 @@ async function openLibraryTopic(id, cursors = [null]) {
     }, 'primary-btn');
     libraryBody(body, node('h2', '', item.title), node('p', 'content-paragraph', item.prompt),
       item.status === 'active' ? node('div', 'form-row content-actions', follow, customize) : notice('此主题已停止推荐。'),
-      notice('下方文章可以直接阅读。关注后在“我的”中查看更新；需要调整问题时，选择“按我的需求生成”。'),
-      ...list(item.reports?.items).map(generatedArticleCard), !list(item.reports?.items).length && notice('暂无已发布的内容。'),
+      notice('关注后，平台发布新文章时会在应用内通知你。'),
+      ...list(item.reports?.items).map(report => generatedArticleCard(report)), !list(item.reports?.items).length && notice('暂无已发布的内容。'),
       node('div', 'form-row content-actions', cursors.length > 1 && button('上一页', () => openLibraryTopic(id, cursors.slice(0, -1))),
         item.reports?.next_cursor && button('下一页', () => openLibraryTopic(id, [...cursors, item.reports.next_cursor]))));
   } catch (error) { if (current('content', serial)) body.replaceChildren(notice(message(error), '', () => openLibraryTopic(id, cursors))); }

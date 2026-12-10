@@ -6,6 +6,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import threading
 import sys
 import tempfile
+import time
 
 from playwright.sync_api import sync_playwright
 
@@ -115,7 +116,24 @@ def main():
                     page.screenshot(path=str(out / f'board-{index}-{width}.png'), full_page=True)
             # Network edges drill to the exact compounds from Excel, not inferred links.
             page.set_viewport_size(dict(width=412, height=860))
+            page.locator('.db-tab').first.click()
+            active = page.locator('.db-tab.is-active')
+            style = active.evaluate("e=>{const s=getComputedStyle(e);return [s.borderTopColor,s.borderBottomWidth,s.borderBottomColor]}")
+            assert style == ['rgba(0, 0, 0, 0)', '3px', 'rgb(56, 211, 235)'], style
+            region_mark = page.locator('.db-svg path[aria-label^="上海"]')
+            page.keyboard.press('Tab')
+            region_mark.focus()
+            style = region_mark.evaluate("e=>{const s=getComputedStyle(e);return [s.outlineStyle,s.stroke,s.strokeWidth]}")
+            assert style == ['none', 'rgb(255, 204, 117)', '2px'], style
+            page.keyboard.press('Enter')
+            assert page.locator('.db-dialog[open]').is_visible()
+            page.keyboard.press('Escape')
             page.locator('.db-tab').nth(2).click()
+            edge = page.locator('.db-edge [role=button]').first
+            page.keyboard.press('Tab')
+            edge.focus()
+            style = edge.evaluate("e=>[getComputedStyle(e).outlineStyle,getComputedStyle(e).strokeWidth,getComputedStyle(e.previousElementSibling).stroke]")
+            assert style == ['none', '18px', 'rgb(255, 204, 117)'], style
             page.get_by_label('聚焦靶点网络', exact=True).select_option('PBPs')
             page.get_by_label('选择靶点', exact=True).select_option('PBPs')
             assert page.locator('.db-dialog[open]').is_visible()
@@ -141,6 +159,28 @@ def main():
             page.wait_for_function("() => typeof switchTab === 'function'")
             page.evaluate("closeSettings(); switchTab('radar')")
             page.locator('#radarDashboard .db-panel').first.wait_for()
+            # The App's touch feedback must leave SVG marks to the chart renderer.
+            page.emulate_media(reduced_motion='no-preference')
+            cdp = page.context.new_cdp_session(page)
+            mark = page.locator('#radarDashboard .db-svg rect[role=button]').first
+            mark.scroll_into_view_if_needed()
+            box = mark.bounding_box()
+            point = {'x':box['x']+box['width']/2, 'y':box['y']+box['height']/2}
+            page.evaluate("""() => {
+                window.chartTouch=[];
+                document.addEventListener('pointerup', e => {
+                    const shape=e.target.closest('.db-svg [role=button]');
+                    if(shape) chartTouch.push({pointer:e.pointerType,stroke:getComputedStyle(shape).stroke,
+                        ripple:!!document.querySelector('.touch-feedback .tap-ripple-region')});
+                },true);
+            }""")
+            stamp = time.time()
+            cdp.send('Input.dispatchTouchEvent', {'type':'touchStart','timestamp':stamp,'touchPoints':[point]})
+            cdp.send('Input.dispatchTouchEvent', {'type':'touchEnd','timestamp':stamp+.05,'touchPoints':[]})
+            page.locator('.db-dialog[open]').wait_for()
+            assert page.evaluate('chartTouch.at(-1)') == {'pointer':'touch','stroke':'rgb(255, 204, 117)','ripple':False}
+            assert page.evaluate('bioBack()')
+            page.emulate_media(reduced_motion='reduce')
             page.get_by_role('button', name='药品明细 · 247', exact=True).click()
             assert page.evaluate('bioBack()')
             assert not page.locator('.db-dialog[open]').count()

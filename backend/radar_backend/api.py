@@ -31,7 +31,7 @@ from .schemas import (
     TopicCreated,
     TopicDetail,
 )
-from .services import ContentService, TopicService, compile_view, job_view, topic_view
+from .services import ContentService, TopicService, compile_view, job_history_views, job_view, topic_view
 from .storage import Database, GenerationJob, Notification, TopicSubscription
 from .workers import worker_status
 from .topic_schedule import TopicScheduleRequest
@@ -352,15 +352,11 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
         return reader_document(content_id, owner, "topic_report")
 
     @app.get(PREFIX + "/jobs", response_model=Envelope[list[JobView]])
-    def job_history(owner: User, limit: int = Query(30, ge=1, le=100)):
+    def job_history(owner: User, limit: int = Query(30, ge=1, le=100),
+                    kind: Literal["brief", "topic_report", "compile"] | None = None,
+                    include_result: bool = Query(False, description="按需返回完整结果；列表默认只返回摘要")):
         with db.session() as session:
-            rows = session.scalars(
-                select(GenerationJob)
-                .where(GenerationJob.owner_user_id == owner)
-                .order_by(GenerationJob.created_at.desc(), GenerationJob.id)
-                .limit(limit)
-            ).all()
-            return Envelope(data=[job_view(j) for j in rows])
+            return Envelope(data=job_history_views(session, owner, limit, kind, include_result))
 
     @app.get(PREFIX + "/jobs/{job_id}", response_model=Envelope[JobView])
     def get_job(job_id: UUID, owner: User):

@@ -181,7 +181,20 @@ window.BioDashboard = (() => {
       .attr('width', '100%').attr('height', height).attr('class', 'db-svg');
   }
   function interactive(selection, label, action) {
+    const mark = selection.node();
+    const highlight = mark.closest('.db-edge') || mark;
+    let pressTimeout;
     selection.attr('role', 'button').attr('tabindex', 0).attr('aria-label', label)
+      .on('pointerdown.highlight', event => {
+        if (!event.isPrimary || event.button !== 0) return;
+        clearTimeout(pressTimeout);
+        highlight.classList.add('is-pressed');
+        pressTimeout = setTimeout(() => highlight.classList.remove('is-pressed'), 350);
+      })
+      .on('pointercancel.highlight', () => {
+        clearTimeout(pressTimeout);
+        highlight.classList.remove('is-pressed');
+      })
       .on('click', action).on('keydown', event => {
         if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); action(); }
       });
@@ -341,8 +354,9 @@ window.BioDashboard = (() => {
       .on('zoom', event => canvas.attr('transform', event.transform));
     plot.call(zoom).call(zoom.transform, initial).on('dblclick.zoom', null);
     links.forEach(link => {
-      const g = canvas.append('g');
-      g.append('line').attr('x1', link.source.x).attr('y1', link.source.y).attr('x2', link.target.x).attr('y2', link.target.y)
+      const g = canvas.append('g').attr('class', 'db-edge');
+      g.append('line').attr('class', 'db-edge-line')
+        .attr('x1', link.source.x).attr('y1', link.source.y).attr('x2', link.target.x).attr('y2', link.target.y)
         .attr('stroke', '#9db8ce').attr('stroke-opacity', .65).attr('stroke-width', 1 + link.count);
       const hit = g.append('line').attr('x1', link.source.x).attr('y1', link.source.y).attr('x2', link.target.x).attr('y2', link.target.y)
         .attr('stroke', 'transparent').attr('stroke-width', 18);

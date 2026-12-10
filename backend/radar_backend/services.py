@@ -20,9 +20,21 @@ def visible(model, owner: str):
     return or_(model.source == "platform", model.owner_user_id == owner)
 
 
+def brief_job_request(kind, job_id, prompt, title, group_id):
+    if kind == "brief":
+        return {"prompt": prompt or "", "title": title or "", "group_id": group_id or job_id}
+    return None
+
+
 def job_view(job: GenerationJob) -> JobView:
+    inputs = job.input_json or {}
+    brief_request = None
+    if job.kind == "brief" and job.owner_user_id:
+        brief_request = brief_job_request(job.kind, job.id, inputs.get("prompt"),
+                                          inputs.get("brief_title"), inputs.get("brief_group_id"))
     return JobView(
-        window=(job.input_json or {}).get("window"),
+        window=inputs.get("window"),
+        brief_request=brief_request,
         job_id=job.id,
         kind=job.kind,
         status=job.status,
@@ -34,6 +46,27 @@ def job_view(job: GenerationJob) -> JobView:
         created_at=job.created_at,
         finished_at=job.finished_at,
     )
+
+
+def job_history_views(session, owner, limit, kind=None, include_result=False):
+    job = GenerationJob
+    query = select(job).where(job.owner_user_id == owner).order_by(job.created_at.desc(), job.id).limit(limit)
+    if kind:
+        query = query.where(job.kind == kind)
+    if include_result:
+        return [job_view(row) for row in session.scalars(query)]
+
+    # Keep the result and configuration JSON out of the list query itself.
+    inputs = job.input_json
+    summary = query.with_only_columns(
+        job.id.label("job_id"), job.kind, job.status, job.attempt_count, job.result_content_id.label("result_id"),
+        job.error_code, job.error_message, job.created_at, job.finished_at, inputs["window"].label("window"),
+        inputs["prompt"].as_string().label("prompt"), inputs["brief_title"].as_string().label("title"),
+        inputs["brief_group_id"].as_string().label("group_id"),
+    )
+    return [JobView(**row, result={}, brief_request=brief_job_request(
+        row["kind"], row["job_id"], row["prompt"], row["title"], row["group_id"]))
+        for row in session.execute(summary).mappings()]
 
 
 def article_summary(content: Content, revision: ContentRevision) -> ArticleSummary:

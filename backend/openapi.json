@@ -4665,6 +4665,39 @@
             }
           },
           {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "brief",
+                    "topic_report",
+                    "compile"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "include_result",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "按需返回完整结果；列表默认只返回摘要",
+              "default": false,
+              "title": "Include Result"
+            },
+            "description": "按需返回完整结果；列表默认只返回摘要"
+          },
+          {
             "name": "authorization",
             "in": "header",
             "required": false,
@@ -6808,6 +6841,18 @@
             ],
             "title": "Window"
           },
+          "brief_request": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brief Request"
+          },
           "job_id": {
             "type": "string",
             "title": "Job Id"
@@ -7650,6 +7695,18 @@
               }
             ],
             "title": "Template Id"
+          },
+          "retry_job_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry Job Id"
           }
         },
         "additionalProperties": false,

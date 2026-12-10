@@ -59,10 +59,11 @@ def verify(page, width, output):
     assert not page.locator(".entity-tags").first.is_visible()
     page.screenshot(path=str(output / f"feed-{width}.png"))
 
-    page.locator('.reader-tabs').get_by_role("button", name="我的", exact=True).click()
+    assert not page.locator('#scopeTriggerBtn, #homeQuickTopics, #pulseSubTabs').evaluate_all('items=>items.some(el=>el.getClientRects().length)')
+    page.locator('.reader-tabs').get_by_role("button", name="我的快讯", exact=True).click()
     assert not page.locator("#pulseSubTabs").is_visible()
-    page.locator('.reader-tabs').get_by_role("button", name="推荐", exact=True).click()
-    assert page.locator("#pulseSubTabs").is_visible()
+    page.locator('.reader-tabs').get_by_role("button", name="推荐快讯", exact=True).click()
+    assert page.get_by_label('快讯分类').is_visible()
 
     page.get_by_role("button", name="任务记录", exact=True).click()
     page.get_by_text("事件范围：2026-12-01 至 2026-12-10（北京时间，含首尾日期）").wait_for()
@@ -98,11 +99,12 @@ def verify(page, width, output):
 
 
 def verify_notifications(page):
+    page.evaluate(FIXTURES)
     page.evaluate("""() => {
       window.noticeFixture = {items:[], total:0};
       const original = mobileApi.request;
       mobileApi.request = async (path, options) => {
-        if(path==='/research/start') return {data:{job:{job_id:'job-submitted'}}};
+        if(path==='/research/start') return {data:{job:{job_id:'job-submitted',kind:'brief',status:'queued'}}};
         if(path==='/articles/generate' || path==='/topics/topic-test/runs')
           return {data:{job_id:'job-submitted'}};
         if(path==='/jobs/job-submitted/status') return {data:{job_id:'job-submitted',status:'queued'}};
@@ -114,8 +116,7 @@ def verify_notifications(page):
     }""")
     page.locator('#briefPrompt').fill('测试异步生成')
     page.locator('#contentBody .primary-btn').click()
-    page.get_by_text('任务已提交。', exact=False).wait_for()
-    page.get_by_role('button', name='返回我的快讯', exact=True).click()
+    page.locator('#pulseSignalList').get_by_text('排队中', exact=True).wait_for()
     assert not page.locator('#contentOverlay').is_visible()
     page.evaluate("""async () => {
       noticeFixture={total:1,items:[{notice_id:'notice-one',title:'你提交的内容已生成',
@@ -283,13 +284,14 @@ def verify_library(page, width, output):
       };
       openBriefChannels();
     }""")
-    page.get_by_role('button', name='新建快讯', exact=True).click()
+    page.locator('#contentBody').get_by_role('button', name='定制快讯', exact=True).click()
     page.locator('#briefPrompt').fill('持续关注 ADC 监管审批进展')
     assert not page.locator('#researchAutomatic').is_checked()
     page.locator('#briefPeriod').select_option('30')
+    page.get_by_text('更多设置（选填）',exact=True).click()
     page.locator('#researchAutomatic').check()
-    page.get_by_role('button', name='生成并开启自动更新', exact=True).click()
-    page.get_by_text('正在排队，等待开始处理', exact=True).wait_for()
+    page.get_by_role('button', name='生成并开启定时更新', exact=True).click()
+    page.locator('#pulseSignalList').get_by_text('排队中', exact=True).wait_for()
     assert page.evaluate('channelRuns') == 1
     assert page.evaluate('channelSaved.schedule.lookback_days') == 30
     page.evaluate("openBriefChannel('channel-test')")
@@ -323,10 +325,74 @@ def verify_library(page, width, output):
     assert page.locator('#briefPrompt').input_value() == '持续关注 ADC 监管变化'
     assert not page.locator('#researchAutomatic').is_checked()
     page.get_by_role('button', name='开始生成', exact=True).click()
-    page.get_by_text('正在排队，等待开始处理', exact=True).wait_for()
+    page.locator('#pulseSignalList').get_by_text('排队中', exact=True).wait_for()
     assert page.evaluate('channelRuns') == 2
     assert page.evaluate('document.documentElement.scrollWidth') <= width
     page.evaluate('closeContentPanel()')
+
+
+def verify_brief_reader_flow(page, output):
+    page.evaluate(FIXTURES)
+    page.evaluate("""() => {
+      const original=mobileApi.request;
+      const request={prompt:'核对 ADC 药物申报进展',title:'ADC 申报',group_id:'brief-first'};
+      const window={start:'2026-12-01T00:00:00+08:00',end:'2026-12-11T00:00:00+08:00'};
+      const first={job_id:'brief-first',kind:'brief',status:'queued',brief_request:request,window};
+      const retry={...first,job_id:'brief-retry'};
+      const article={id:'brief-result',doc_id:'brief-result',title:'ADC 申报已受理',summary:'监管机构已受理一项申报。',
+        unlinked_mentions:['待补充的对象'],commentary_stats:{folded_mention_count:1},
+        blocks:[{type:'paragraph',block_id:'first',text:'监管机构已受理申报，仍在审评中。',nature:'fact'}]};
+      globalThis.briefStage='idle';
+      mobileApi.request=async(path,options={})=>{
+        if(path==='/research/start') {
+          if(options.body.retry_job_id){globalThis.retryBody=options.body;briefStage='retry';return {data:{job:retry}};}
+          briefStage='queued';return {data:{job:first}};
+        }
+        if(path==='/jobs') {
+          if(briefStage==='idle') return {data:[]};
+          if(briefStage==='queued') return {data:[first]};
+          const failed={...first,status:'failed',error_code:'evidence_insufficient'};
+          if(briefStage==='failed')return {data:[failed]};
+          return {data:[briefStage==='complete'?{...retry,status:'succeeded',result_id:article.id}:retry,failed]};
+        }
+        if(path==='/articles/mine') return {data:{items:briefStage==='complete'?[article]:[]}};
+        if(path==='/articles/brief-result')return {data:article};
+        if(path==='/topic-library/following'||path==='/brief-channels')return {data:{items:[]}};
+        return original(path,options);
+      };
+    }""")
+    page.set_viewport_size({'width':360,'height':740})
+    page.get_by_role('button',name='＋ 定制快讯',exact=True).click()
+    page.locator('#briefPrompt').fill('核对 ADC 药物申报进展')
+    page.get_by_role('button',name='开始生成',exact=True).click()
+    row=page.locator('[data-brief-id="brief-first"]')
+    row.get_by_text('排队中',exact=True).wait_for()
+    assert not page.locator('#contentOverlay').is_visible()
+    assert page.get_by_role('button',name='我的快讯',exact=True).get_attribute('aria-pressed')=='true'
+    page.evaluate("briefStage='failed'")
+    row.get_by_role('button',name='调整并重试').click(timeout=11000)
+    assert page.locator('#briefPrompt').input_value()=='核对 ADC 药物申报进展'
+    assert page.locator('#briefStart').input_value()=='2026-12-01'
+    assert page.locator('#briefEnd').input_value()=='2026-12-10'
+    page.locator('#briefStart').fill('2026-11-30')
+    page.get_by_role('button',name='重试生成',exact=True).click()
+    row.get_by_text('排队中',exact=True).wait_for()
+    assert page.evaluate('retryBody.retry_job_id')=='brief-first'
+    assert page.evaluate('retryBody.date_range.start')=='2026-11-30'
+    assert row.count()==1
+    page.evaluate("briefStage='complete'")
+    row.get_by_role('button',name='ADC 申报已受理',exact=True).wait_for(timeout=11000)
+    page.screenshot(path=str(output/'brief-reader-ready.png'))
+    row.get_by_role('button',name='ADC 申报已受理',exact=True).click()
+    page.get_by_text('监管机构已受理申报，仍在审评中。',exact=True).wait_for()
+    assert not page.get_by_text('文中另提及 待补充的对象',exact=True).is_visible()
+    page.get_by_text('补充资料',exact=True).click()
+    assert page.get_by_text('文中另提及 待补充的对象',exact=True).is_visible()
+    page.evaluate('closeContentPanel()')
+    for label in ('关注的主题','定时生成计划'):
+        page.get_by_role('button',name=label,exact=True).click()
+        assert page.locator('#contentTitle').inner_text()==label
+        page.evaluate('closeContentPanel()')
 
 
 def verify_reader_topics(page, width, output):
@@ -401,6 +467,7 @@ def verify_reader_topics(page, width, output):
     page.evaluate("topicStage='succeeded'")
     page.get_by_role('button', name='阅读专题', exact=True).wait_for(timeout=12000)
     assert page.locator('.topic-reader-card').count() == 1
+    page.locator('.topic-publication-note summary').click()
     assert '待平台审核' in page.locator('.topic-reader-card').inner_text()
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.screenshot(path=str(output / f'topic-ready-{width}.png'))
@@ -454,10 +521,10 @@ def verify_processing(page, output):
     page.evaluate(FIXTURES)
     page.evaluate("""() => {
       window.progressFixture={job_id:'progress-test',kind:'brief',status:'queued'};
-      window.progressCalls=0; window.progressOffline=false;
+      window.progressCalls=0; window.historyCalls=0; window.progressOffline=false;
       const original=mobileApi.request;
       mobileApi.request=async (path, options)=>{
-        if(path==='/jobs') return {data:[progressFixture]};
+        if(path==='/jobs') { historyCalls++;return {data:[progressFixture]}; }
         if(path==='/jobs/progress-test/status') {
           progressCalls++;
           if(progressOffline) throw Error('offline');
@@ -499,13 +566,16 @@ def verify_processing(page, output):
     page.wait_for_timeout(5300)
     assert page.evaluate("originalJobRow===document.querySelector('.job-list article')")
     page.get_by_role('button', name='查看进度', exact=True).click()
-    page.evaluate("progressFixture.status='failed';progressFixture.error_message='该时间范围资料不足'")
+    page.evaluate("progressFixture.status='failed';progressFixture.error_code='evidence_insufficient'")
     page.get_by_text('本次任务未生成内容', exact=True).wait_for(timeout=8000)
     assert page.locator('.processing-spinner').count() == 0
-    assert '该时间范围资料不足' in page.locator('#contentBody').inner_text()
+    assert '所选日期内的资料不足' in page.locator('#contentBody').inner_text()
     page.evaluate('openContentJobs()')
     page.get_by_text('未生成', exact=True).wait_for()
-    page.evaluate("progressFixture.status='succeeded';progressFixture.result_id='layout-test'")
+    calls = page.evaluate('historyCalls')
+    page.wait_for_timeout(5300)
+    assert page.evaluate('historyCalls') == calls, 'Idle history should not poll at the active frequency'
+    page.evaluate("progressFixture.status='succeeded';progressFixture.result_id='layout-test';openContentJobs()")
     page.get_by_role('button', name='查看内容', exact=True).wait_for(timeout=8000)
 
     # Hidden pages pause requests; returning resumes, but a closed page stays stopped.
@@ -612,6 +682,7 @@ def main():
                 verify_profile_navigation(page, width, output)
                 verify_library(page, width, output)
                 verify_reader_topics(page, width, output)
+            verify_brief_reader_flow(page, output)
             verify_notifications(page)
             verify_schedule(page)
             verify_anonymous_navigation(page)

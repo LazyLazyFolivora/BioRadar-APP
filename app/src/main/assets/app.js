@@ -156,9 +156,9 @@ function openUsageGuide() {
     ['快讯和专题怎么选？', '快讯：围绕一项近期变化生成短文，快速了解发生了什么。', '专题：保存一组研究问题，比较和解释多条资料，同一专题可以积累多篇报告。'],
     ['阅读推荐专题', '进入专题 → 推荐专题，点击标题或“阅读专题”，直接打开已经生成的报告，无需订阅或再生成。'],
     ['定制专题', '点击“＋ 定制专题”，填写想研究的问题，再点“提交生成”。名称、补充要求和资料时间范围都可以不填。', '提交后自动进入“我的专题”。同一张卡片显示排队或生成状态；完成后点击“阅读专题”。失败时需求会保留，可点击“重试生成”。'],
-    ['新建快讯', '进入快讯，点击“新建”，填写问题、选择资料时间范围，再点“开始生成”。自己的文章和任务在快讯的“我的”中查看。日期按北京时间计算，包含开始和结束当天。'],
-    ['自动更新', '快讯新建时可以打开“自动更新”，选择每天或每周的提交时间；专题默认只生成一篇。', '快讯的更新计划在“我的 → 关注与自动更新”，专题的更新计划在专题卡片的“历史报告与设置”中修改。关闭计划不会取消已提交任务。'],
-    ['公开推荐与个人阅读', '自己的专题生成后即可阅读，不用等待平台审核。“公开状态”仅表示是否进入其他用户可见的推荐区。', '普通账号的内容需管理员审核后公开；管理员明确加入发布白名单的账号，其后续提交的指定类型内容可自动公开。原稿和公共副本分别管理。关注的公共主题在“我的 → 关注与自动更新”中管理。'],
+    ['定制快讯', '点击“定制快讯”，填问题、选日期，再点“开始生成”。提交后自动进入“我的快讯”，在原卡片上查看进度、阅读或调整后重试。日期按北京时间计算，包含首尾两天。'],
+    ['关注与定时生成', '“我的快讯 → 关注的主题”用来接收平台新文章提醒。定制时可在更多设置开启定时生成，之后到“我的快讯 → 定时生成计划”修改。', '专题的计划在“历史报告与设置”中管理。关闭计划后，已提交的任务会继续处理。'],
+    ['公开推荐与个人阅读', '自己的专题生成后即可阅读。“公开状态”表示该报告是否进入平台推荐。', '普通账号的内容经管理员审核后公开。发布白名单内的账号按已配置的内容类型自动审核。'],
     ['进度和完成通知', '主页面右上角的清单图标是任务记录，铃铛是通知。铃铛红点表示有未读消息。', '提交成功后可以先浏览，任务会在后台继续。生成完成后在 App 内提醒，点击通知可查看结果。', '关闭 App 后不会发送手机通知栏推送；重新登录同一账号仍可查看未读通知。任务失败原因请到任务记录查看。'],
     ['阅读与导出', '阅读文章时可查看参考来源。专题报告出现导出按钮时，导出文件保存在手机的下载目录。'],
     ['资料不足怎么办？', '先检查任务记录中的原因，核对对象名称和日期范围，必要时缩小问题或扩大查询日期。没有查到不代表没有发生。'],
@@ -884,12 +884,9 @@ function setupTouchFeedback() {
   const moved = event => Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > 9;
 
   document.addEventListener('pointerdown', event => {
-    if (!event.isPrimary) {
-      tap = null;
-      return;
-    }
-    if (!(event.target instanceof Element) || event.button !== 0 || reducedMotion.matches
-      || event.target.closest('input, textarea, select, [contenteditable="true"], :disabled')) return;
+    tap = null;
+    if (!event.isPrimary || !(event.target instanceof Element) || event.button !== 0 || reducedMotion.matches
+      || event.target.closest('.db-svg, input, textarea, select, [contenteditable="true"], :disabled')) return;
     tap = {
       id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp,
       control: event.target.closest('button, a[href], [role="button"]'),
@@ -976,6 +973,7 @@ function refreshConnection(targetTab = 'pulse') {
     : mobileApi.demo ? '演示模式 · 样例数据' : '尚未登录';
   if (mobileApi.backendDemo) $('environmentBadge').textContent += ' · 合成测试数据';
   document.body.classList.toggle('content-backend', mobileApi.contentBackend);
+  $('newBriefEntry').hidden = !mobileApi.canGenerate;
   document.querySelector('.digest-title').firstChild.textContent = mobileApi.contentBackend ? '📡 快讯 ' : '📡 今日重要事件 ';
   document.querySelector('.digest-sub').textContent = mobileApi.contentBackend ? '引用可查' : '原件可查';
   nextSerial('content');
@@ -984,6 +982,8 @@ function refreshConnection(targetTab = 'pulse') {
   generatedFeed.mine = false;
   generatedFeed.cursors = [null];
   generatedFeed.page = 1;
+  generatedFeed.submitted = null;
+  generatedFeed.processing.clear();
   $('pulseSubTabs').hidden = false;
   closeProvenance();
   closeObjectPage();

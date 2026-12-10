@@ -83,6 +83,39 @@ class LibraryTests(unittest.TestCase):
         with self.db.session() as session:
             self.assertEqual(session.scalar(sa.select(sa.func.count()).select_from(Topic)), count)
 
+    def test_failed_brief_retry_reuses_one_card_and_does_not_duplicate_schedule(self):
+        first = self.start(title="我的监管快讯", scope={"space_code":"CN"},
+                           date_range={"start":"2026-12-01", "end":"2026-12-10"},
+                           schedule=TopicScheduleRequest(enabled=True, frequency="daily", hour=9))
+        def retry_payload(**kwargs):
+            return ResearchStartRequest(request_id=uuid4(), kind="brief", retry_job_id=first.id,
+                                        prompt="研究 ADC 监管进展", **kwargs)
+        with self.assertRaises(HTTPException) as still_queued:
+            start_research(self.db, self.config, self.jobs, "A", retry_payload())
+        self.assertEqual(still_queued.exception.status_code, 409)
+        with self.db.session.begin() as session:
+            session.get(GenerationJob, first.id).status = "failed"
+        with self.assertRaises(HTTPException) as wrong_owner:
+            start_research(self.db, self.config, self.jobs, "B", retry_payload())
+        self.assertEqual(wrong_owner.exception.status_code, 404)
+        retry = start_research(self.db, self.config, self.jobs, "A", retry_payload())
+        replay = start_research(self.db, self.config, self.jobs, "A", retry_payload())
+        self.assertEqual(retry.id, replay.id)
+        self.assertEqual(retry.topic_id, first.topic_id)
+        self.assertEqual(retry.input_json["brief_group_id"], first.id)
+        self.assertEqual(retry.input_json["brief_title"], "我的监管快讯")
+        self.assertEqual(retry.input_json["window"], first.input_json["window"])
+        self.assertEqual(retry.input_json["scope"], {"space_code":"CN"})
+        with self.db.session.begin() as session:
+            self.assertEqual(session.scalar(sa.select(sa.func.count()).select_from(Topic)), 1)
+            session.get(GenerationJob, retry.id).status = "failed"
+        edited = ResearchStartRequest(request_id=uuid4(), kind="brief", retry_job_id=retry.id,
+            prompt="研究 ADC 监管进展", date_range={"start":"2026-11-01", "end":"2026-12-10"})
+        third = start_research(self.db, self.config, self.jobs, "A", edited)
+        self.assertEqual(third.input_json["brief_group_id"], first.id)
+        self.assertEqual(third.input_json["window"], edited.date_range.window())
+        self.assertEqual(self.topics.get(first.topic_id, "A").schedule_config["lookback_days"], 10)
+
     def test_new_report_plans_and_writes_without_separate_compile(self):
         from radar_backend.generation import Pipeline
         payload = ResearchStartRequest(request_id=uuid4(), kind="topic_report", prompt="研究 ADC 监管进展")
@@ -410,6 +443,22 @@ class LibraryTests(unittest.TestCase):
             self.assertEqual(started.json()["data"]["job"]["kind"], "topic_report")
             repeated = client.post(base+"/research/start", headers=headers("A"), json=request)
             self.assertEqual(repeated.json()["data"]["job"]["job_id"], started.json()["data"]["job"]["job_id"])
+            topic_job_id = started.json()["data"]["job"]["job_id"]
+            brief_job = self.start(title="监管快讯")
+            with self.db.session.begin() as session:
+                session.get(GenerationJob, brief_job.id).result_json = {"draft":{"text":"正文"}, "query":{"trace":["测试依据"]}}
+            jobs = client.get(base+"/jobs", headers=headers("A")).json()["data"]
+            self.assertEqual([item["job_id"] for item in jobs], [brief_job.id, topic_job_id])
+            self.assertEqual(jobs[0]["result"], {})
+            self.assertEqual(jobs[0]["brief_request"]["title"], "监管快讯")
+            self.assertEqual(jobs[0]["window"], brief_job.input_json["window"])
+            only_briefs = client.get(base+"/jobs?kind=brief", headers=headers("A")).json()["data"]
+            self.assertEqual(only_briefs, jobs[:1])
+            self.assertEqual(client.get(base+"/jobs", headers=headers("B")).json()["data"], [])
+            detail = client.get(base+"/jobs/"+brief_job.id, headers=headers("A")).json()["data"]
+            self.assertEqual(detail["result"]["draft"]["text"], "正文")
+            expanded = client.get(base+"/jobs?include_result=true", headers=headers("A")).json()["data"]
+            self.assertEqual(expanded[0]["result"], detail["result"])
             mine = client.get(base+"/topics?directory=true&view=mine", headers=headers("B"))
             self.assertEqual(mine.json()["data"]["live_topics"], [])
             saved = client.post(base+"/brief-channels", headers=headers("A"), json={"title":"快讯", "prompt":"研究监管"})
