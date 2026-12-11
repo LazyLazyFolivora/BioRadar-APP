@@ -1,12 +1,12 @@
 import asyncio
 import json
 import time
+import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import jwt
-import pytest
 from fastapi import FastAPI, Response
 from fastapi.testclient import TestClient
 
@@ -27,148 +27,153 @@ def token(settings, owner):
     )
 
 
-def test_hosted_routes_use_authenticated_owner_for_all_requests(monkeypatch):
-    settings = Settings(_env_file=None, auth_secret="test-secret-" + "x" * 36,
-                        hosted_upstream_url="http://upstream.test", app_service_token="service-secret")
-    seen = []
+class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
+    def test_hosted_routes_use_authenticated_owner_for_all_requests(self):
+        settings = Settings(_env_file=None, auth_secret="test-secret-" + "x" * 36,
+                            hosted_upstream_url="http://upstream.test", app_service_token="service-secret")
+        seen = []
 
-    def upstream(request):
-        seen.append(request)
-        assert request.headers["authorization"] == "Bearer service-secret"
-        if request.method == "POST":
-            assert json.loads(request.content)["user_id"] == "owner-a"
-        else:
-            assert request.url.params["user_id"] == "owner-a"
-        if request.url.path.endswith("/ask"):
-            return httpx.Response(200, headers={"Content-Type": "text/event-stream"}, text=(
-                'event: session\ndata: {"session_id":"ask-1"}\n\n'
-                'event: result\ndata: ' + json.dumps({"answer_blocks": [],
-                    "citations": [{"id": "c1", "version_id": "a" * 64}], "coverage_statement": "Mock only"}) + '\n\n'
-                'event: done\ndata: {"status":"completed"}\n\n'
-            ))
-        if request.method == "POST":
-            return httpx.Response(202, json={"job_id": "job-1", "status": "queued"})
-        if request.url.path.endswith("/jobs/job-1"):
-            return httpx.Response(200, json={"job_id": "job-1", "status": "succeeded", "topic_id": "topic-a"})
-        if request.url.path.endswith("/custom-topics"):
-            return httpx.Response(200, json={"items": [
-                {"topic_id": "public", "visibility": "public", "owner_user_id": None},
-                {"topic_id": "topic-a", "visibility": "private", "owner_user_id": "owner-a"},
-                {"topic_id": "topic-b", "visibility": "private", "owner_user_id": "owner-b"},
-            ]})
-        return httpx.Response(200, json={"topic_id": "topic-b", "visibility": "private", "owner_user_id": "owner-b"})
+        def upstream(request):
+            seen.append(request)
+            assert request.headers["authorization"] == "Bearer service-secret"
+            if request.method == "POST":
+                assert json.loads(request.content)["user_id"] == "owner-a"
+            else:
+                assert request.url.params["user_id"] == "owner-a"
+            if request.url.path.endswith("/ask"):
+                return httpx.Response(200, headers={"Content-Type": "text/event-stream"}, text=(
+                    'event: session\ndata: {"session_id":"ask-1"}\n\n'
+                    'event: result\ndata: ' + json.dumps({"answer_blocks": [],
+                        "citations": [{"id": "c1", "version_id": "a" * 64}], "coverage_statement": "Mock only"}) + '\n\n'
+                    'event: done\ndata: {"status":"completed"}\n\n'
+                ))
+            if request.method == "POST":
+                return httpx.Response(202, json={"job_id": "job-1", "status": "queued"})
+            if request.url.path.endswith("/jobs/job-1"):
+                return httpx.Response(200, json={"job_id": "job-1", "status": "succeeded", "topic_id": "topic-a"})
+            if request.url.path.endswith("/custom-topics"):
+                return httpx.Response(200, json={"items": [
+                    {"topic_id": "public", "visibility": "public", "owner_user_id": None},
+                    {"topic_id": "topic-a", "visibility": "private", "owner_user_id": "owner-a"},
+                    {"topic_id": "topic-b", "visibility": "private", "owner_user_id": "owner-b"},
+                ]})
+            return httpx.Response(200, json={"topic_id": "topic-b", "visibility": "private", "owner_user_id": "owner-b"})
 
-    monkeypatch.setattr(hosted_upstream, "upstream_client", lambda *_: httpx.AsyncClient(
-        base_url="http://upstream.test", transport=httpx.MockTransport(upstream),
-        headers={"Authorization": "Bearer service-secret"},
-    ))
-    app = FastAPI()
-    app.include_router(hosted_upstream.hosted_router(settings, None, None))
-    with TestClient(app) as client:
-        owner = {"Authorization": token(settings, "owner-a")}
-        prefix = "/api/v1/mobile"
-        assert client.post(prefix + "/ask", json={"query": "未登录"}).status_code == 401
-        answer = client.post(prefix + "/ask", headers=owner, json={"query": "ADC", "user_id": "owner-b"})
-        assert answer.status_code == 200
-        citation = answer.json()["data"]["citations"][0]
-        denied = client.post(prefix + "/provenance/hosted", headers={"Authorization": token(settings, "owner-b")},
-                             json={"version_id": citation["version_id"], "proof": citation["provenance_proof"]})
-        assert denied.status_code == 404
-        created = client.post(prefix + "/custom-topics", headers=owner, json={"query": "持续汇总 ADC"})
-        assert created.status_code == 202
-        assert client.get(prefix + "/custom-topics/jobs/job-1", headers=owner).json()["data"]["topic_id"] == "topic-a"
-        listed = client.get(prefix + "/custom-topics?user_id=owner-b", headers=owner).json()["data"]["items"]
-        assert [item["topic_id"] for item in listed] == ["public", "topic-a"]
-        assert client.get(prefix + "/custom-topics/topic-b", headers=owner).status_code == 404
-    assert len(seen) == 5
-
-
-async def test_cancelling_answer_stops_same_session_and_retries_pending():
-    started = asyncio.Event()
-    stops = []
-
-    class Stream(httpx.AsyncByteStream):
-        async def __aiter__(self):
-            yield b'event: session\ndata: {"session_id":"ask-1"}\n\n'
-            started.set()
-            await asyncio.Future()
-
-    def upstream(request):
-        if request.url.path.endswith("/ask"):
-            return httpx.Response(200, headers={"Content-Type": "text/event-stream"}, stream=Stream())
-        stops.append(request.url.path)
-        assert json.loads(request.content) == {"user_id": "owner-a"}
-        return httpx.Response(503 if len(stops) == 1 else 200, json={"status": "stopped"})
-
-    async with httpx.AsyncClient(base_url="http://upstream.test", transport=httpx.MockTransport(upstream)) as client:
-        task = asyncio.create_task(hosted_upstream.ask(client, "owner-a", "ADC"))
-        await asyncio.wait_for(started.wait(), 2)
-        task.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await task
-    assert stops == ["/api/v1/upstream/ask/sessions/ask-1/stop"] * 2
+        self.enterContext(patch.object(hosted_upstream, "upstream_client", lambda *_: httpx.AsyncClient(
+            base_url="http://upstream.test", transport=httpx.MockTransport(upstream),
+            headers={"Authorization": "Bearer service-secret"},
+        )))
+        app = FastAPI()
+        app.include_router(hosted_upstream.hosted_router(settings, None, None))
+        with TestClient(app) as client:
+            owner = {"Authorization": token(settings, "owner-a")}
+            prefix = "/api/v1/mobile"
+            assert client.post(prefix + "/ask", json={"query": "未登录"}).status_code == 401
+            answer = client.post(prefix + "/ask", headers=owner, json={"query": "ADC", "user_id": "owner-b"})
+            assert answer.status_code == 200
+            citation = answer.json()["data"]["citations"][0]
+            denied = client.post(prefix + "/provenance/hosted", headers={"Authorization": token(settings, "owner-b")},
+                                 json={"version_id": citation["version_id"], "proof": citation["provenance_proof"]})
+            assert denied.status_code == 404
+            created = client.post(prefix + "/custom-topics", headers=owner, json={"query": "持续汇总 ADC"})
+            assert created.status_code == 202
+            assert client.get(prefix + "/custom-topics/jobs/job-1", headers=owner).json()["data"]["topic_id"] == "topic-a"
+            listed = client.get(prefix + "/custom-topics?user_id=owner-b", headers=owner).json()["data"]["items"]
+            assert [item["topic_id"] for item in listed] == ["public", "topic-a"]
+            assert client.get(prefix + "/custom-topics/topic-b", headers=owner).status_code == 404
+        assert len(seen) == 5
 
 
-def test_navigation_and_registered_media_preserve_contract_fields():
-    assert [c["column_code"] for c in HOME_COLUMNS] == [
-        "frontline", "regulatory", "clinical", "research", "pharmacy", "industry",
-    ]
-    assert sum(len(c["labels"]) for c in HOME_COLUMNS) == 22
-    assert len(OFFICIAL_TOPICS) == 4
-    card = {"card_id": "card-1", "topic_id": "adc_global_biweekly", "column_code": "pharmacy",
-            "tags": ["制剂递送"], "is_preprint": True, "cover_media_id": "m-2656",
-            "cover_media_url": "/api/v1/upstream/media/m-2656"}
-    reader = project_cards([card])
-    assert reader["upstream_topics"] == ["adc_global"]
-    assert reader["columns"] == ["pharmacy"]
-    assert reader["preprint_notice"] == "预印本，未经同行评议"
-    assert card_media(card)["handle"] == "m-2656"
-    assert cards_media([card], {}) == []
-    assert cards_media([card], {"m-2656": 0})[0]["handle"] == "m-2656"
-    assert card_media({**card, "cover_media_url": "https://example.com/m-2656"}) is None
+    async def test_cancelling_answer_stops_same_session_and_retries_pending(self):
+        started = asyncio.Event()
+        stops = []
+
+        class Stream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b'event: session\ndata: {"session_id":"ask-1"}\n\n'
+                started.set()
+                await asyncio.Future()
+
+        def upstream(request):
+            if request.url.path.endswith("/ask"):
+                return httpx.Response(200, headers={"Content-Type": "text/event-stream"}, stream=Stream())
+            stops.append(request.url.path)
+            assert json.loads(request.content) == {"user_id": "owner-a"}
+            return httpx.Response(503 if len(stops) == 1 else 200, json={"status": "stopped"})
+
+        async with httpx.AsyncClient(base_url="http://upstream.test", transport=httpx.MockTransport(upstream)) as client:
+            task = asyncio.create_task(hosted_upstream.ask(client, "owner-a", "ADC"))
+            await asyncio.wait_for(started.wait(), 2)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        assert stops == ["/api/v1/upstream/ask/sessions/ask-1/stop"] * 2
 
 
-async def test_http_pull_and_ack_reuse_the_card_credential_and_consumer(monkeypatch):
-    settings = Settings(_env_file=None, auth_secret="test-secret-" + "x" * 36,
-                        mcp_url="http://cards.test:9996/mcp", mcp_student_token="card-secret")
-    requests = []
-    client_type = httpx.AsyncClient
-
-    def upstream(request):
-        requests.append(request)
-        assert request.url.host == "cards.test"
-        assert request.headers["authorization"] == "Bearer card-secret"
-        if request.method == "GET":
-            assert dict(request.url.params) == {"consumer_id": "existing-app", "since_seq": "5729", "limit": "20"}
-            return httpx.Response(200, json={"mode": "pull", "next_since_seq": 5730})
-        assert json.loads(request.content) == {"consumer_id": "existing-app", "ack_seq": 5730}
-        return httpx.Response(200, json={"mode": "ack", "acked_seq": 5730})
-
-    monkeypatch.setattr(httpx, "AsyncClient", lambda **options: client_type(
-        transport=httpx.MockTransport(upstream), **options
-    ))
-    assert (await http_updates(settings, consumer_id="existing-app", since_seq=5729, limit=20))["next_since_seq"] == 5730
-    assert (await http_updates(settings, consumer_id="existing-app", ack_seq=5730))["acked_seq"] == 5730
-    assert [request.url.path for request in requests] == ["/api/v1/upstream/updates", "/api/v1/upstream/updates/ack"]
+    def test_navigation_and_registered_media_preserve_contract_fields(self):
+        assert [c["column_code"] for c in HOME_COLUMNS] == [
+            "frontline", "regulatory", "clinical", "research", "pharmacy", "industry",
+        ]
+        assert sum(len(c["labels"]) for c in HOME_COLUMNS) == 22
+        assert len(OFFICIAL_TOPICS) == 4
+        card = {"card_id": "card-1", "topic_id": "adc_global_biweekly", "column_code": "pharmacy",
+                "tags": ["制剂递送"], "is_preprint": True, "cover_media_id": "m-2656",
+                "cover_media_url": "/api/v1/upstream/media/m-2656"}
+        reader = project_cards([card])
+        assert reader["upstream_topics"] == ["adc_global"]
+        assert reader["columns"] == ["pharmacy"]
+        assert reader["preprint_notice"] == "预印本，未经同行评议"
+        assert card_media(card)["handle"] == "m-2656"
+        assert cards_media([card], {}) == []
+        assert cards_media([card], {"m-2656": 0})[0]["handle"] == "m-2656"
+        assert card_media({**card, "cover_media_url": "https://example.com/m-2656"}) is None
 
 
-@pytest.mark.parametrize(("decision", "expected"), [(None, {}), ("0", {"m-2656": 0}), ("5", {})])
-async def test_visual_review_only_attaches_requested_cited_section(monkeypatch, decision, expected):
-    settings = Settings(_env_file=None, auth_secret="test-secret-" + "x" * 36, llm_mode="openai")
-    draft = Draft.model_validate({"title": "ADC 数据", "summary": "临床研究进展",
-        "sections": [{"heading": "患者报告结局", "text": "这里是带引用的患者报告结局。",
-                      "nature": "fact", "citation_ids": ["card-1"]}]})
-    card = {"card_id": "card-1", "cover_media_url": "/api/v1/upstream/media/m-2656"}
-    monkeypatch.setattr(visual_review, "fetch_image", lambda *_: Response(b"fixture", media_type="image/png"))
-    monkeypatch.setattr(visual_review, "model_permit", lambda *_: AsyncMock())
-    client_type = httpx.AsyncClient
+    async def test_http_pull_and_ack_reuse_the_card_credential_and_consumer(self):
+        settings = Settings(_env_file=None, auth_secret="test-secret-" + "x" * 36,
+                            mcp_url="http://cards.test:9996/mcp", mcp_student_token="card-secret")
+        requests = []
+        client_type = httpx.AsyncClient
 
-    def upstream(request):
-        messages = json.loads(request.content)["messages"]
-        assert messages[1]["content"][1]["type"] == "image_url"
-        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({"section": decision})}}]})
+        def upstream(request):
+            requests.append(request)
+            assert request.url.host == "cards.test"
+            assert request.headers["authorization"] == "Bearer card-secret"
+            if request.method == "GET":
+                assert dict(request.url.params) == {"consumer_id": "existing-app", "since_seq": "5729", "limit": "20"}
+                return httpx.Response(200, json={"mode": "pull", "next_since_seq": 5730})
+            assert json.loads(request.content) == {"consumer_id": "existing-app", "ack_seq": 5730}
+            return httpx.Response(200, json={"mode": "ack", "acked_seq": 5730})
 
-    monkeypatch.setattr(visual_review.httpx, "AsyncClient", lambda **_: client_type(
-        transport=httpx.MockTransport(upstream)
-    ))
-    assert await visual_review.choose_media(SimpleNamespace(settings=settings, headers=dict), draft, [card]) == expected
+        self.enterContext(patch.object(httpx, "AsyncClient", lambda **options: client_type(
+            transport=httpx.MockTransport(upstream), **options
+        )))
+        assert (await http_updates(settings, consumer_id="existing-app", since_seq=5729, limit=20))["next_since_seq"] == 5730
+        assert (await http_updates(settings, consumer_id="existing-app", ack_seq=5730))["acked_seq"] == 5730
+        assert [request.url.path for request in requests] == ["/api/v1/upstream/updates", "/api/v1/upstream/updates/ack"]
+
+
+    async def test_visual_review_only_attaches_requested_cited_section(self):
+        settings = Settings(_env_file=None, auth_secret="test-secret-" + "x" * 36, llm_mode="openai")
+        draft = Draft.model_validate({"title": "ADC 数据", "summary": "临床研究进展",
+            "sections": [{"heading": "患者报告结局", "text": "这里是带引用的患者报告结局。",
+                          "nature": "fact", "citation_ids": ["card-1"]}]})
+        card = {"card_id": "card-1", "cover_media_url": "/api/v1/upstream/media/m-2656"}
+        client_type = httpx.AsyncClient
+        self.enterContext(patch.object(visual_review, "fetch_image", return_value=Response(b"fixture", media_type="image/png")))
+        self.enterContext(patch.object(visual_review, "model_permit", lambda *_: AsyncMock()))
+
+        for decision, expected in ((None, {}), ("0", {"m-2656": 0}), ("5", {})):
+            with self.subTest(decision=decision):
+                def upstream(request):
+                    messages = json.loads(request.content)["messages"]
+                    self.assertEqual(messages[1]["content"][1]["type"], "image_url")
+                    return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({"section": decision})}}]})
+
+                with patch.object(visual_review.httpx, "AsyncClient", lambda **_: client_type(
+                    transport=httpx.MockTransport(upstream)
+                )):
+                    self.assertEqual(
+                        await visual_review.choose_media(SimpleNamespace(settings=settings, headers=dict), draft, [card]),
+                        expected,
+                    )
