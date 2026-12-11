@@ -12,7 +12,8 @@
 .db-root button,.db-root input,.db-root select,.db-dialog button,.db-dialog input,.db-dialog select { font:inherit; }
 .db-root button,.db-dialog button { cursor:pointer; }
 .db-root button:disabled,.db-dialog button:disabled { opacity:.4; cursor:default; }
-.db-root :focus-visible,.db-dialog :focus-visible { outline:2px solid #ffcc75; outline-offset:-2px; }
+.db-root :focus-visible,.db-dialog :focus-visible,
+.db-root button:enabled:active,.db-dialog button:enabled:active { outline:1px solid #ffcc75; outline-offset:-1px; }
 .db-root [hidden],.db-dialog [hidden] { display:none!important; }
 .db-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-bottom:24px; }
 .db-tab { min-height:44px; padding:10px 6px; background:#0e273b; border:1px solid var(--db-line); color:var(--db-muted); border-radius:8px; }

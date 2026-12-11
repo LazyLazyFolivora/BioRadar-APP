@@ -18,7 +18,13 @@ window.BioDashboard = (() => {
   };
   const add = (parent, ...children) => { parent.append(...children.filter(Boolean)); return parent; };
   const btn = (text, action, cls = 'db-button') => {
-    const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', action); return b;
+    const b = el('button', cls, text);
+    b.type = 'button';
+    b.addEventListener('click', event => {
+      if (event.detail && document.activeElement === b) b.blur();
+      action(event);
+    });
+    return b;
   };
   const fmt = value => value == null ? '—' : typeof value === 'number'
     ? new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 1}).format(value) : String(value);

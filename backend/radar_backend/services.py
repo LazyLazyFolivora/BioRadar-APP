@@ -307,7 +307,10 @@ class ContentService:
         if column is not None:
             base = base.where(ContentRevision.document_json.contains({"columns": [column]}))
         if label is not None:
-            base = base.where(ContentRevision.document_json.contains({"upstream_labels": [label]}))
+            base = base.where(or_(
+                ContentRevision.document_json.contains({"upstream_labels": [label]}),
+                ContentRevision.document_json.contains({"editorial_labels": [label]}),
+            ))
         if entity_tag is not None:
             base = base.where(
                 ContentRevision.document_json.contains({"entity_tags": [{"tag_id": entity_tag}]})

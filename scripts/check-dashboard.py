@@ -109,10 +109,12 @@ def main():
                         region = page.locator('.db-svg path[aria-label^="上海"]')
                         bounds = region.evaluate('(e) => ({w:e.getBBox().width,h:e.getBBox().height})')
                         assert 0 < bounds['w'] < 35 and 0 < bounds['h'] < 35, bounds
-                    page.locator('.db-panel').first.get_by_role('button', name='查看数据', exact=True).click()
+                    open_table = page.locator('.db-panel').first.get_by_role('button', name='查看数据', exact=True)
+                    open_table.click()
                     assert page.locator('.db-dialog[open] table').count() == 1
                     page.keyboard.press('Escape')
                     assert not page.locator('.db-dialog[open]').count()
+                    assert open_table.evaluate("e => document.activeElement !== e && getComputedStyle(e).outlineStyle === 'none'")
                     page.screenshot(path=str(out / f'board-{index}-{width}.png'), full_page=True)
             # Network edges drill to the exact compounds from Excel, not inferred links.
             page.set_viewport_size(dict(width=412, height=860))

@@ -348,10 +348,16 @@ class LibraryTests(unittest.TestCase):
             citation = session.get(ContentCitation, (public.id, 1, 1))
             citation.snapshot_json = {**citation.snapshot_json, "topic_id": "adc_global_biweekly"}
             revision = session.get(ContentRevision, (public.id, 1))
-            revision.document_json = {"columns": ["pharmacy"], "upstream_labels": ["制剂递送"]}
+            revision.document_json = {
+                "columns": ["pharmacy"],
+                "upstream_labels": ["制剂递送"],
+                "editorial_labels": ["加快通道"],
+            }
         canonical = TOPIC_ALIASES["adc_global_biweekly"]
         rows = self.contents.page("B", upstream_topic=canonical, column="pharmacy", label="制剂递送").items
         self.assertEqual([row.id for row in rows], [curated["content_id"]])
+        editorial_rows = self.contents.page("B", column="pharmacy", label="加快通道").items
+        self.assertEqual([row.id for row in editorial_rows], [curated["content_id"]])
         self.assertFalse(self.contents.page("B", upstream_topic=canonical, label="化学药").items)
         with self.db.session() as session:
             self.assertEqual(local_official_topic(session, canonical).id, curated["topic_id"])
