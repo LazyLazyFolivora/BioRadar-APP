@@ -100,6 +100,11 @@ public final class MainActivity extends Activity {
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();
             String path = uri.getPath();
+            if (isLocal(uri) && !request.isForMainFrame() && "GET".equals(request.getMethod())
+                && path != null && path.startsWith("/api/v1/mobile/media/")) {
+                WebResourceResponse image = bridge.linkedImage(path, uri.getEncodedQuery());
+                if (image != null) return image;
+            }
             if (isLocal(uri) && path != null && ASSETS.containsKey(path)) {
                 try {
                     return new WebResourceResponse(ASSETS.get(path), "UTF-8", getAssets().open(path.substring(1)));

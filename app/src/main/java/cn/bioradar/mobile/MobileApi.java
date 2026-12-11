@@ -5,28 +5,38 @@ import android.content.ContentValues;
 import android.provider.MediaStore;
 import android.security.NetworkSecurityPolicy;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Pattern;
 
 final class MobileApi {
     private static final Set<String> IMAGE_TYPES = Set.of("image/png", "image/jpeg", "image/svg+xml", "image/webp", "image/gif");
     private static final int MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+    private static final Pattern MEDIA_ROUTE = Pattern.compile("/api/v1/mobile/media/[a-f0-9]{64}");
     private final WebView webView;
     private final AppUpdater updater;
     private final ExecutorService executor = Executors.newFixedThreadPool(3);
     private volatile boolean closed;
+    private volatile MediaSession mediaSession;
+
+    private record MediaSession(URI origin, String token, String key, Set<HttpURLConnection> connections) {}
 
     MobileApi(WebView webView, AppUpdater updater) {
         this.webView = webView;
@@ -53,6 +63,101 @@ final class MobileApi {
     @JavascriptInterface
     public synchronized void request(String id, String base, String route, String method, String body, String token) {
         if (!closed) executor.execute(() -> execute(id, base, route, method, body, token));
+    }
+
+    @JavascriptInterface
+    public synchronized String setMediaSession(String base, String token) {
+        MediaSession previous = mediaSession;
+        mediaSession = null;
+        if (previous != null) previous.connections().forEach(HttpURLConnection::disconnect);
+        if (closed || base == null || token == null || token.isEmpty()) return "";
+        try {
+            URI origin = URI.create(base);
+            validate(origin, URI.create("/api/v1/mobile/media/"), "GET");
+            String key = UUID.randomUUID().toString();
+            mediaSession = new MediaSession(origin, token, key, ConcurrentHashMap.newKeySet());
+            return key;
+        } catch (IllegalArgumentException ignored) {
+            // Invalid origins cannot serve linked images.
+            return "";
+        }
+    }
+
+    WebResourceResponse linkedImage(String route, String query) {
+        MediaSession session = mediaSession;
+        if (closed || session == null || !("session=" + session.key()).equals(query)
+            || !MEDIA_ROUTE.matcher(route).matches()) return null;
+        HttpURLConnection connection = null;
+        boolean streaming = false;
+        try {
+            connection = (HttpURLConnection) session.origin().resolve(route).toURL().openConnection();
+            synchronized (this) {
+                if (closed || session != mediaSession) return null;
+                session.connections().add(connection);
+            }
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(10_000);
+            connection.setReadTimeout(30_000);
+            connection.setRequestProperty("Authorization", "Bearer " + session.token());
+            connection.setRequestProperty("X-Client-Version", "bioradar-mobile/1.0");
+            if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
+            if (closed || session != mediaSession) return null;
+            String type = connection.getContentType();
+            String mime = type == null ? "" : type.split(";", 2)[0].toLowerCase(Locale.ROOT);
+            if (!IMAGE_TYPES.contains(mime) || mime.equals("image/svg+xml")
+                || connection.getContentLengthLong() > MAX_RESPONSE_BYTES) return null;
+            HttpURLConnection upstream = connection;
+            InputStream stream = new FilterInputStream(connection.getInputStream()) {
+                private int total;
+
+                private void count(int bytes) throws IOException {
+                    if (bytes > 0 && (total += bytes) > MAX_RESPONSE_BYTES) throw new IOException("Image too large");
+                }
+
+                private void ensureSession() throws IOException {
+                    if (closed || session != mediaSession) throw new IOException("Image session ended");
+                }
+
+                @Override
+                public int read() throws IOException {
+                    ensureSession();
+                    int value = super.read();
+                    ensureSession();
+                    if (value >= 0) count(1);
+                    return value;
+                }
+
+                @Override
+                public int read(byte[] buffer, int offset, int length) throws IOException {
+                    ensureSession();
+                    int size = super.read(buffer, offset, length);
+                    ensureSession();
+                    count(size);
+                    return size;
+                }
+
+                @Override
+                public void close() throws IOException {
+                    try {
+                        super.close();
+                    } finally {
+                        session.connections().remove(upstream);
+                        upstream.disconnect();
+                    }
+                }
+            };
+            WebResourceResponse response = new WebResourceResponse(mime, null, 200, "OK", Map.of(
+                "Cache-Control", "no-store", "X-Content-Type-Options", "nosniff"), stream);
+            streaming = true;
+            return response;
+        } catch (IOException ignored) {
+            return null;
+        } finally {
+            if (!streaming && connection != null) {
+                session.connections().remove(connection);
+                connection.disconnect();
+            }
+        }
     }
 
     private void execute(String id, String base, String route, String method, String body, String token) {
@@ -158,6 +263,7 @@ final class MobileApi {
 
     synchronized void close() {
         closed = true;
+        setMediaSession("", "");
         executor.shutdownNow();
     }
 }

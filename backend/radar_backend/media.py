@@ -11,17 +11,20 @@ from .storage import Content, ContentCitation
 
 HANDLE = re.compile(r"[0-9a-f]{64}")
 MAX_IMAGE_BYTES = 6 * 1024 * 1024
+MEDIA_FIELDS = ("sha256", "url", "caption", "kind", "license", "attribution")
 
 
 def card_media(card):
     raw = card.get("cover_media") or {}
-    if not isinstance(raw, dict): raw = {}
-    value = {key:raw.get(key) or card.get("cover_media_"+key) for key in
-             ("sha256", "url", "caption", "kind", "license", "attribution")}
+    if not isinstance(raw, dict):
+        raw = {}
+    value = {key: raw.get(key) or card.get("cover_media_" + key) for key in MEDIA_FIELDS}
     sha = value["sha256"]
-    if not isinstance(sha,str) or not HANDLE.fullmatch(sha): return None
+    if not isinstance(sha, str) or not HANDLE.fullmatch(sha):
+        return None
     # The upstream contract uses a controlled path, never an arbitrary URL to fetch.
-    if value["url"] != "/api/v1/upstream/media/"+sha: return None
+    if value["url"] != "/api/v1/upstream/media/" + sha:
+        return None
     return {**value,"card_id":card.get("card_id"),"media_sha256":sha,
             "url":"/api/v1/mobile/media/"+sha}
 
@@ -38,6 +41,27 @@ def revision_media(session, content):
     cards=session.scalars(select(ContentCitation.snapshot_json).where(
         ContentCitation.content_id==content.id, ContentCitation.revision==content.current_revision)).all()
     return cards_media(cards)
+
+
+def summary_covers(session, content_ids):
+    snapshot = ContentCitation.snapshot_json
+    fields = ("card_id", "cover_media", *["cover_media_" + key for key in MEDIA_FIELDS])
+    statement = (
+        select(ContentCitation.content_id, *(snapshot[key].label(key) for key in fields))
+        .join(Content, Content.id == ContentCitation.content_id)
+        .where(
+            ContentCitation.content_id.in_(content_ids),
+            ContentCitation.revision == Content.current_revision,
+            or_(snapshot["cover_media_sha256"].as_string().is_not(None),
+                snapshot["cover_media"]["sha256"].as_string().is_not(None)),
+        )
+        .order_by(ContentCitation.content_id, ContentCitation.citation_no)
+    )
+    covers = {}
+    for row in session.execute(statement).mappings():
+        if row["content_id"] not in covers and (cover := card_media(row)):
+            covers[row["content_id"]] = cover
+    return covers
 
 
 def fetch_image(settings, handle):

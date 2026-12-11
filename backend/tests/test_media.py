@@ -9,7 +9,7 @@ from fastapi import HTTPException
 import test_library
 from radar_backend.documents import document_v11, decorate_summaries
 from radar_backend.media import authorized_image, card_media, fetch_image
-from radar_backend.storage import Content, ContentCitation
+from radar_backend.storage import Content, ContentCitation, ContentRevision
 
 PNG=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j4MsAAAAASUVORK5CYII=")
 SHA=hashlib.sha256(PNG).hexdigest()
@@ -54,6 +54,27 @@ class MediaAccessTests(unittest.TestCase):
     setUp=test_library.LibraryTests.setUp
     tearDown=test_library.LibraryTests.tearDown
     source=test_library.LibraryTests.source
+
+    def test_summary_projects_legacy_cover_from_current_revision(self):
+        source = self.source()
+        with self.db.session.begin() as session:
+            content = session.get(Content, source.id)
+            first = session.get(ContentCitation, (source.id, 1, 1))
+            first.snapshot_json = {**first.snapshot_json, "cover_media": {**MEDIA, "caption": "旧封面"}}
+            session.add(ContentRevision(content_id=source.id, revision=2, title="当前标题", summary="摘要",
+                                        body="正文", sections_json=[]))
+            session.flush()
+            session.add(ContentCitation(content_id=source.id, revision=2, citation_no=1, upstream_card_id="current",
+                                        result_nature="fact", snapshot_json={"card_id": "current",
+                                            **{f"cover_media_{key}": value for key, value in MEDIA.items()}}))
+            content.current_revision = 2
+        article = self.contents.detail(source.id, "A")
+        with self.db.session() as session:
+            summary = decorate_summaries(session, [article], "A")[0]
+        self.assertEqual(summary["title"], "当前标题")
+        self.assertEqual(summary["cover_media"]["caption"], MEDIA["caption"])
+        self.assertEqual(summary["cover_media"]["card_id"], "current")
+        self.assertEqual(summary["cover_media"]["url"], "/api/v1/mobile/media/" + SHA)
 
     def test_image_permissions_old_article_projection_and_deduplication(self):
         source=self.source()

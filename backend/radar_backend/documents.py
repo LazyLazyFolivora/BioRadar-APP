@@ -7,7 +7,7 @@ from io import BytesIO
 from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from sqlalchemy import select, text
+from sqlalchemy import and_, select, text
 from sqlalchemy.dialects.postgresql import insert
 
 from .card_contract import key_facts
@@ -65,17 +65,23 @@ def summary_v11(item):
 
 def decorate_summaries(session, items, owner=None):
     result = [summary_v11(item) for item in items]
+    if not result:
+        return result
     ids = [item["doc_id"] for item in result]
-    contents = {c.id: c for c in session.scalars(select(Content).where(Content.id.in_(ids)))}
-    revisions = {
-        (r.content_id, r.revision): r
-        for r in session.scalars(select(ContentRevision).where(ContentRevision.content_id.in_(ids)))
+    documents = {
+        row.id: row
+        for row in session.execute(
+            select(Content.id, Content.status, ContentRevision.document_json)
+            .join(ContentRevision, and_(ContentRevision.content_id == Content.id,
+                                        ContentRevision.revision == Content.current_revision))
+            .where(Content.id.in_(ids))
+        )
     }
     receipts = (
         {
-            r.content_id: r.read_at
-            for r in session.scalars(
-                select(DocumentReceipt).where(
+            content_id: read_at
+            for content_id, read_at in session.execute(
+                select(DocumentReceipt.content_id, DocumentReceipt.read_at).where(
                     DocumentReceipt.content_id.in_(ids), DocumentReceipt.user_id == owner
                 )
             )
@@ -87,21 +93,19 @@ def decorate_summaries(session, items, owner=None):
         session.scalars(select(DocumentChange.content_id).where(
             DocumentChange.content_id.in_(ids), DocumentChange.kind == "correction"))
     )
-    from .media import cards_media
-    snapshots = {}
-    for citation in session.scalars(select(ContentCitation).join(Content, Content.id == ContentCitation.content_id).where(
-            ContentCitation.content_id.in_(ids), ContentCitation.revision == Content.current_revision)):
-        snapshots.setdefault(citation.content_id, []).append(citation.snapshot_json)
-    for item in result:
-        media = cards_media(snapshots.get(item["doc_id"], []))
-        item["cover_media_sha256"] = media[0]["sha256"] if media else None
-        item["cover_media"] = media[0] if media else None
-        from .reader_metadata import public_metadata
+    from .media import summary_covers
+    from .reader_metadata import public_metadata
 
-        revision = revisions[(item["doc_id"], contents[item["doc_id"]].current_revision)]
-        item.update(public_metadata(revision.document_json or {}, receipts.get(item["doc_id"])))
-        item["withdrawn"] = contents[item["doc_id"]].status == "withdrawn"
-        item["has_correction"] = item["doc_id"] in changed
+    covers = summary_covers(session, ids)
+    for item in result:
+        content_id = item["doc_id"]
+        cover = covers.get(content_id)
+        item["cover_media_sha256"] = cover["sha256"] if cover else None
+        item["cover_media"] = cover
+        document = documents[content_id]
+        item.update(public_metadata(document.document_json or {}, receipts.get(content_id)))
+        item["withdrawn"] = document.status == "withdrawn"
+        item["has_correction"] = content_id in changed
     return result
 
 

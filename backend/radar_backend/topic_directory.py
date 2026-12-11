@@ -36,7 +36,9 @@ def reader_directory(db, config, owner, *, view, scope=None, limit=8, offset=0, 
         reports = list(session.scalars(select(Content).where(Content.topic_id.in_(ids), *readable)
             .distinct(Content.topic_id).order_by(Content.topic_id, Content.requested_at.desc(), Content.id.desc())))
         report_ids = [r.id for r in reports]
-        revisions = {r.content_id: r for r in session.scalars(select(ContentRevision).join(Content,
+        revisions = {r.content_id: r for r in session.scalars(select(ContentRevision).options(load_only(
+            ContentRevision.content_id, ContentRevision.revision, ContentRevision.title, ContentRevision.summary,
+            ContentRevision.as_of_date, ContentRevision.subject_tags, raiseload=True)).join(Content,
             and_(Content.id == ContentRevision.content_id, Content.current_revision == ContentRevision.revision))
             .where(Content.id.in_(report_ids)))}
         # Opening a report records delivery. Polling the directory must stay read-only
@@ -49,16 +51,17 @@ def reader_directory(db, config, owner, *, view, scope=None, limit=8, offset=0, 
             GenerationJob.finished_at, GenerationJob.result_content_id)).where(
             GenerationJob.topic_id.in_(own_ids), GenerationJob.owner_user_id == owner,
             GenerationJob.kind == "topic_report").distinct(GenerationJob.topic_id)
-            .order_by(GenerationJob.topic_id, GenerationJob.created_at.desc(), GenerationJob.id.desc()))}
+            .order_by(GenerationJob.topic_id, GenerationJob.created_at.desc(), GenerationJob.id.desc()))} if own_ids else {}
+        own_report_ids = [report.id for report in reports if report.owner_user_id == owner]
         reviews = {r.content_id: r.status for r in session.scalars(select(UserContentReview).join(Content,
             and_(Content.id == UserContentReview.content_id, Content.current_revision == UserContentReview.content_revision))
-            .where(Content.id.in_(report_ids), Content.owner_user_id == owner))}
+            .where(Content.id.in_(own_report_ids), Content.owner_user_id == owner))} if own_report_ids else {}
         public_copy = Content.__table__.alias("directory_public_copy")
         public_states = dict(session.execute(select(ContentReuse.source_content_id, public_copy.c.status)
             .join(Content, and_(Content.id == ContentReuse.source_content_id,
                 Content.current_revision == ContentReuse.source_revision))
             .join(public_copy, public_copy.c.id == ContentReuse.content_id)
-            .where(Content.id.in_(report_ids), Content.owner_user_id == owner)).all())
+            .where(Content.id.in_(own_report_ids), Content.owner_user_id == owner)).all()) if own_report_ids else {}
         entries = []
         for topic in rows:
             report, job = summaries.get(topic.id), jobs.get(topic.id)

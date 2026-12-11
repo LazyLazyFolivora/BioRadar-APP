@@ -808,14 +808,15 @@ function renderObjectLayer(layer, coverage = null) {
 async function loadMedia(target, key, title) {
   function unavailable() { target.replaceChildren(node('div', 'inline-status', '原图暂不可用。')); }
   try {
-    const src = await mobileApi.request('/media/' + encodeURIComponent(key));
-    if (typeof src !== 'string' || !src.startsWith('data:image/')) return unavailable();
+    const link = mobileApi.linkedImageUrl(key);
+    const src = link || await mobileApi.request('/media/' + encodeURIComponent(key));
+    if (!link && (typeof src !== 'string' || !src.startsWith('data:image/'))) return unavailable();
     const image = node('img', 'source-image');
     image.loading = 'lazy';
     image.decoding = 'async';
-    image.src = src;
     image.alt = title;
     image.addEventListener('error', unavailable);
+    image.src = src;
     target.replaceChildren(image);
   } catch { unavailable(); }
 }

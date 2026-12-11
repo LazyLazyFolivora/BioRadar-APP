@@ -287,7 +287,8 @@ const mobileApi = (() => {
       if (!reply.data?.token) throw new Error('接口未返回登录凭据。');
       connection = {
         origin, token: reply.data.token, capabilities: { ...reply.data.capabilities, document_contract: reply.contract_version === 'v1.1' },
-        user: reply.data.user?.display_name || reply.data.user?.name || username
+        user: reply.data.user?.display_name || reply.data.user?.name || username,
+        mediaSession: window.AndroidMobile?.setMediaSession?.(origin, reply.data.token)
       };
       demoMode = false;
       writeLocal('lastOrigin', origin);
@@ -296,6 +297,13 @@ const mobileApi = (() => {
     enableDemo() {
       connection = null;
       demoMode = true;
+      window.AndroidMobile?.setMediaSession?.('', '');
+    },
+    linkedImageUrl(handle) {
+      if (connection?.mediaSession && /^[0-9a-f]{64}$/.test(handle)) {
+        return prefix + '/media/' + handle + '?session=' + encodeURIComponent(connection.mediaSession);
+      }
+      return '';
     },
     async request(path, { params, body } = {}) {
       if (connection) return remote(connection.origin, connection.token, path, params, body);
