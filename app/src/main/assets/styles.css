@@ -576,6 +576,21 @@ button:disabled { cursor:default; opacity:.55; }
 #objectOverlay { z-index:45; }
 #mcpBuilderOverlay { z-index:50; }
 #settingsOverlay { z-index:55; }
+.login-brand {
+  display:flex; align-items:center; gap:14px; min-height:106px; padding:14px;
+  margin-bottom:14px; border:1px solid #c8d8ee; border-radius:12px;
+  background:linear-gradient(90deg,#edf4ff 12%,#edf4ffcf 55%,#edf4ff00 100%),
+    var(--login-radar, none) right -28px center / 224px auto no-repeat,
+    linear-gradient(125deg,#edf4ff,#d1dff3);
+  color:var(--navy);
+}
+#settingsOverlay.open .login-brand { --login-radar:url("bioradar-radar.webp"); }
+.login-brand-icon {
+  display:grid; place-items:center; flex:none; width:56px; height:56px;
+  border-radius:13px; background:#10365e;
+}
+.login-brand-icon img { display:block; }
+.login-brand h1 { margin:0; font-size:22px; line-height:1.25; letter-spacing:0; }
 #provBackdrop { z-index:70; }
 #toast[hidden] { display:none; }
 .signal-title-link { text-align:left; padding:0; font:inherit; color:#0f172a; font-weight:700; }

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' http://127.0.0.1:* http://localhost:* https:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'" />
 <title>药研雷达 BioRadar</title>
+<link rel="icon" href="bioradar-logo.svg" type="image/svg+xml" />
 <link rel="stylesheet" href="styles.css" />
 <link rel="stylesheet" href="dashboard/dashboard.css" />
 <script defer src="dashboard/d3.min.js"></script>
@@ -289,6 +290,10 @@
       <div id="settingsOverlay" class="overlay-page">
         <div class="page-top-white"><button class="text-button" onclick="closeSettings()">← 返回</button><strong>配置</strong><span></span></div>
         <div class="detail-content">
+          <div class="login-brand">
+            <span class="login-brand-icon"><img src="bioradar-logo.svg" alt="" width="52" height="52" /></span>
+            <h1>药研雷达</h1>
+          </div>
           <div class="notice">使用移动端账号登录。也可以手动切换到离线演示。</div>
           <form onsubmit="connectApi(event)">
             <label class="form-label" for="apiAddress">服务器地址</label>

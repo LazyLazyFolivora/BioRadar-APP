@@ -232,6 +232,8 @@ def verify_profile_navigation(page, width, output):
     page.locator('#tab-profile .profile-menu-item').nth(0).click()
     assert page.locator('#settingsOverlay').is_visible()
     assert page.locator('#environmentBadge').is_visible()
+    page.locator(".login-brand img").evaluate("image => image.decode()")
+    assert "bioradar-radar.webp" in page.locator(".login-brand").evaluate("e => getComputedStyle(e).backgroundImage")
     page.locator('#password').fill('temporary-test-value')
     page.screenshot(path=str(output / f'configuration-{width}.png'))
     assert page.evaluate('bioBack()')

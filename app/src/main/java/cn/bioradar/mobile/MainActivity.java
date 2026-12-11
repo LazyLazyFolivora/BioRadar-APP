@@ -29,6 +29,8 @@ public final class MainActivity extends Activity {
     private static final String START_URL = "https://" + ASSET_HOST + "/index.html";
     private static final Map<String, String> ASSETS = Map.ofEntries(
         Map.entry("/index.html", "text/html"),
+        Map.entry("/bioradar-logo.svg", "image/svg+xml"),
+        Map.entry("/bioradar-radar.webp", "image/webp"),
         Map.entry("/styles.css", "text/css"),
         Map.entry("/app.js", "application/javascript"),
         Map.entry("/api.js", "application/javascript"),
