@@ -37,7 +37,7 @@ FIXTURES = """() => {
     let data;
     if (path==='/feed' || path==='/articles/mine') {
       if (path==='/feed') window.lastFeedParams = params;
-      data={items:[article]};
+      data={items:params?.label === '化学药' ? [] : [article]};
     }
     else if (path==='/topics') data={live_topics:[],next_offset:null};
     else if (path==='/notifications') data={items:[]};
@@ -73,12 +73,20 @@ def verify(page, width, output):
     pharmacy = columns.get_by_role('button', name='药学')
     pharmacy.click()
     assert pharmacy.get_attribute('aria-pressed') == 'true'
-    page.get_by_role('button', name='制剂递送', exact=True).click()
+    label = page.get_by_role('button', name='制剂递送', exact=True)
+    assert label.evaluate("e => getComputedStyle(e).borderTopLeftRadius") == '99px'
+    label.click()
+    assert label.get_attribute('aria-pressed') == 'true'
     assert page.evaluate('lastFeedParams.column') == 'pharmacy'
     assert page.evaluate('lastFeedParams.label') == '制剂递送'
     pharmacy.click()
     assert pharmacy.get_attribute('aria-pressed') == 'false'
     assert page.evaluate("!('column' in lastFeedParams) && !('label' in lastFeedParams)")
+    pharmacy.click()
+    page.get_by_role('button', name='化学药', exact=True).click()
+    page.get_by_text('化学药暂无已发布的快讯。', exact=True).wait_for()
+    page.get_by_role('button', name='返回精选', exact=True).click()
+    page.locator("#pulseSignalList .content-title").wait_for()
 
     page.get_by_role("button", name="任务记录", exact=True).click()
     page.get_by_text("事件范围：2026-12-01 至 2026-12-10（北京时间，含首尾日期）").wait_for()

@@ -347,12 +347,12 @@ async function renderGeneratedFeed(background = false, receivedJobs = null) {
     return control;
   }));
   columnNav.setAttribute('aria-label', '首页栏目');
-  const labels = node('div', 'entity-tags', ...list(selectedColumn?.labels).map(label => {
+  const labels = node('div', 'entity-tags reader-filter-list', ...list(selectedColumn?.labels).map(label => {
     const selected = generatedFeed.label === label;
     const control = button(label, () => {
       generatedFeed.label = selected ? '' : label;
       generatedFeed.page = 1; renderGeneratedFeed();
-    }, selected ? 'chip active' : 'chip');
+    }, selected ? 'chip-filter active' : 'chip-filter');
     control.setAttribute('aria-pressed', String(selected));
     return control;
   }));
@@ -380,10 +380,16 @@ async function renderGeneratedFeed(background = false, receivedJobs = null) {
     const articles = list(feed.data?.items);
     const cards = firstPage ? myBriefCards(articles, jobs) : articles.map(item => generatedArticleCard(item));
     const empty = mine ? '还没有快讯。点击「定制快讯」，填写想了解的内容。' : '暂时没有可阅读的快讯。';
+    const emptyState = !mine && selectedColumn && feed.status === 'normal'
+      ? node('div', 'notice', node('p', '', (generatedFeed.label || selectedColumn.label) + '暂无已发布的快讯。'),
+        button('返回精选', () => {
+          generatedFeed.column = ''; generatedFeed.label = ''; generatedFeed.page = 1; renderGeneratedFeed();
+        }))
+      : notice(feed.message && feed.message !== 'ok' ? feed.message : empty);
     target.replaceChildren(toolbar,
       ...[feed.mock && notice('演示数据', 'coverage'),
         firstPage && !jobResponse && !receivedJobs && notice('暂时无法更新生成进度。', '', renderGeneratedFeed), ...cards,
-        !cards.length && notice(feed.message && feed.message !== 'ok' ? feed.message : empty),
+        !cards.length && emptyState,
         feed.data?.deferred_notice && notice(feed.data.deferred_notice, 'coverage')].filter(Boolean));
     const controls = node('div', 'form-row content-actions');
     if (generatedFeed.cursors.length > 1 || generatedFeed.page > 1) controls.append(button('上一页', () => {

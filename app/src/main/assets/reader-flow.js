@@ -308,8 +308,8 @@ async function openOfficialTopic(topic, label = '', page = 1) {
       topic_id: topic.topic_id, page, page_size: 20, ...(label ? {label} : {})
     }});
     if (!current('content', serial)) return;
-    const filters = node('div', 'entity-tags', ...['', ...list(topic.labels)].map(value => {
-      const control = button(value || '全部', () => openOfficialTopic(topic, value), value === label ? 'chip active' : 'chip');
+    const filters = node('div', 'entity-tags reader-filter-list', ...['', ...list(topic.labels)].map(value => {
+      const control = button(value || '全部', () => openOfficialTopic(topic, value), value === label ? 'chip-filter active' : 'chip-filter');
       control.setAttribute('aria-pressed', String(value === label));
       return control;
     }));

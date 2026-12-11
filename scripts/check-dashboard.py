@@ -179,7 +179,10 @@ def main():
             cdp.send('Input.dispatchTouchEvent', {'type':'touchEnd','timestamp':stamp+.05,'touchPoints':[]})
             page.locator('.db-dialog[open]').wait_for()
             assert page.evaluate('chartTouch.at(-1)') == {'pointer':'touch','stroke':'rgb(255, 204, 117)','ripple':False}
+            assert not page.locator('#radarDashboard .db-svg .is-pressed').count()
             assert page.evaluate('bioBack()')
+            assert not page.locator('#radarDashboard .db-svg .is-keyboard-focused').count()
+            assert mark.evaluate("e => getComputedStyle(e).outlineStyle === 'none'")
             page.emulate_media(reduced_motion='reduce')
             page.get_by_role('button', name='药品明细 · 247', exact=True).click()
             assert page.evaluate('bioBack()')

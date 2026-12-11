@@ -183,20 +183,35 @@ window.BioDashboard = (() => {
   function interactive(selection, label, action) {
     const mark = selection.node();
     const highlight = mark.closest('.db-edge') || mark;
-    let pressTimeout;
+    const release = () => highlight.classList.remove('is-pressed');
     selection.attr('role', 'button').attr('tabindex', 0).attr('aria-label', label)
+      .on('mousedown.highlight', event => {
+        if (event.button === 0) event.preventDefault();
+      })
       .on('pointerdown.highlight', event => {
         if (!event.isPrimary || event.button !== 0) return;
-        clearTimeout(pressTimeout);
+        highlight.classList.remove('is-keyboard-focused');
         highlight.classList.add('is-pressed');
-        pressTimeout = setTimeout(() => highlight.classList.remove('is-pressed'), 350);
       })
-      .on('pointercancel.highlight', () => {
-        clearTimeout(pressTimeout);
-        highlight.classList.remove('is-pressed');
+      .on('pointerup.highlight pointercancel.highlight pointerleave.highlight lostpointercapture.highlight', release)
+      .on('focus.highlight', () => {
+        if (!highlight.classList.contains('is-pressed') && mark.matches(':focus-visible')) {
+          highlight.classList.add('is-keyboard-focused');
+        }
       })
-      .on('click', action).on('keydown', event => {
-        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); action(); }
+      .on('blur.highlight', () => highlight.classList.remove('is-keyboard-focused'))
+      .on('click', event => {
+        release();
+        if (event.detail && document.activeElement?.closest('.db-svg [role=button]')) {
+          document.activeElement.blur();
+        }
+        action();
+      }).on('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          highlight.classList.add('is-keyboard-focused');
+          action();
+        }
       });
     selection.append('title').text(label);
   }

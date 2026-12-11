@@ -47,11 +47,10 @@
 .db-svg { display:block; overflow:visible; max-width:100%; -webkit-tap-highlight-color:transparent; }
 .db-svg text { font-family:inherit; }
 .db-svg [role=button] { cursor:pointer; }
-.db-svg [role=button]:hover { filter:brightness(1.3); }
-.db-svg [role=button]:focus-visible { outline:none; }
-.db-svg :is(path,rect,circle)[role=button]:is(:focus-visible,.is-pressed),
-.db-svg g[role=button]:is(:focus-visible,.is-pressed) > circle,
-.db-svg .db-edge:is(:focus-within,.is-pressed) > .db-edge-line {
+.db-svg [role=button]:focus { outline:none; }
+.db-svg :is(path,rect,circle)[role=button]:is(.is-keyboard-focused,.is-pressed),
+.db-svg g[role=button]:is(.is-keyboard-focused,.is-pressed) > circle,
+.db-svg .db-edge:is(.is-keyboard-focused,.is-pressed) > .db-edge-line {
   stroke:#ffcc75; stroke-width:2px; stroke-opacity:1; vector-effect:non-scaling-stroke;
 }
 .db-grid-lines line { stroke:#24445a; stroke-dasharray:3 5; }
