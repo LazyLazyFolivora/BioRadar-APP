@@ -16,6 +16,7 @@ from radar_backend.generation import Evidence, Pipeline, query
 from radar_backend.jobs import run_one
 from radar_backend.llm import FixtureModel, Model
 from radar_backend.research_memory import READ_RESULT, ResearchMemory
+from radar_backend.research_store import research_store
 from radar_backend.schemas import Draft
 
 
@@ -153,6 +154,58 @@ class BudgetConfigurationTests(unittest.TestCase):
 
 
 class ResearchExecutionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_insight_uses_compact_writing_input_and_separate_citation_and_coverage_reviews(self):
+        base = Configuration(settings(llm_mode="openai"))
+        model = SequenceModel(0)
+        cards = [
+            {"card_id": f"card-{index}", "title": f"材料 {index}", "result_nature": "fact",
+             "summary": "模拟材料。" * 2200}
+            for index in range(28)
+        ]
+        draft = {"title": "进展观察", "summary": "本期记录已核实的进展。", "sections": [
+            {"heading": "进展", "text": "本期记录了一项进展。", "nature": "fact", "citation_ids": ["card-0", "card-2"]},
+        ]}
+        passed = {"supported": True, "issues": []}
+        model.json = AsyncMock(side_effect=[draft, passed, passed])
+        archive = SimpleNamespace(read=lambda _: {"cards": cards})
+        transport = unittest.mock.Mock()
+        token = research_store.set(archive)
+        try:
+            with patch.object(Configuration, "effective", return_value=base):
+                result = await Pipeline(base.settings, None, transport, lambda _: model).run({
+                    "kind": "topic_report", "source": "platform", "preset_key": "insight-report-daily-recheck",
+                    "prompt": "哪些进展有证据？", "recipe": {"questions": ["发生了什么？"], "config_revision": 1},
+                    "config": base.snapshot("topic_report", "哪些进展有证据？", "clinical"),
+                }, "platform")
+        finally:
+            research_store.reset(token)
+
+        transport.assert_not_called()
+        writing, checking, coverage = [entry.args[1] for entry in model.json.await_args_list]
+        self.assertEqual(len(writing["cards"]), 28)
+        self.assertLess(len(json.dumps(writing, ensure_ascii=False)), 30000)
+        self.assertEqual([card["card_id"] for card in checking["cards"]], ["card-0", "card-2"])
+        self.assertEqual(checking["cards"][0]["summary"], cards[0]["summary"])
+        self.assertEqual(len(coverage["material_catalog"]), 28)
+        self.assertNotIn("cards", coverage)
+        self.assertEqual(coverage["task"]["recipe"]["questions"], ["发生了什么？"])
+        self.assertEqual(result["citations"][0]["summary"], cards[0]["summary"])
+        self.assertTrue(result["review"]["supported"])
+
+    async def test_paged_answer_stops_when_model_keeps_asking_for_same_page(self):
+        model = SequenceModel(0)
+        memory = ResearchMemory(model)
+
+        async def read_again(messages, **_):
+            identity = json.loads(messages[1]["content"])["input_result_id"]
+            return call(READ_RESULT, {"result_id": identity, "offset": 0}, str(model.complete.await_count))
+
+        model.complete = AsyncMock(side_effect=read_again)
+        with self.assertRaises(PipelineError) as rejected:
+            await memory.answer("复核", {"cards": ["材料"]}, {"type": "object"}, read_limit=3)
+        self.assertEqual(rejected.exception.code, "material_read_limit")
+        self.assertEqual(model.complete.await_count, 3)
+
     async def test_fixture_model_writes_from_projected_brief_material(self):
         card = brief_writing_material({
             "card_id": "demo-regulatory",

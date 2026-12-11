@@ -141,7 +141,7 @@ class Model:
         except (KeyError, IndexError, ValueError, TypeError) as exc:
             raise PipelineError("model_schema_error", "模型回包不符合聊天接口契约") from exc
 
-    async def json(self, system: str, data: dict, schema: dict) -> dict:
+    async def json(self, system: str, data: dict, schema: dict, *, read_limit: int | None = None) -> dict:
         messages = [
             {
                 "role": "system",
@@ -163,7 +163,8 @@ class Model:
                     raise
                 memory = ResearchMemory(self)
                 message = await memory.answer(
-                    system, {"task": data.get("task", {}), "input": data, "json_repair": messages[2:]}, schema
+                    system, {"task": data.get("task", {}), "input": data, "json_repair": messages[2:]}, schema,
+                    read_limit=read_limit,
                 )
                 self.context_events.append(
                     {"event": "paged_model_input", "reads": memory.reads, "compactions": memory.compactions}
@@ -226,7 +227,7 @@ class FixtureModel(Model):
             "content": json.dumps({"stop_reason": "evidence_sufficient", "gaps": []}),
         }
 
-    async def json(self, system: str, data: dict, schema: dict) -> dict:
+    async def json(self, system: str, data: dict, schema: dict, *, read_limit: int | None = None) -> dict:
         if "objective" in schema.get("properties", {}):
             return {
                 "title": "测试专题",

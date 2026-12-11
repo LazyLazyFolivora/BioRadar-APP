@@ -10,7 +10,7 @@ import hashlib
 import json
 
 from .errors import PipelineError
-from .job_progress import progress_activity, report_progress
+from .job_progress import current_progress, progress_activity, report_progress
 
 READ_RESULT = "research_read_result"
 READ_TOOL = {
@@ -121,7 +121,7 @@ class ResearchMemory:
         count, _ = await self.model.token_count(messages, tools)
         return count <= int(self.model.input_limit * ratio)
 
-    async def compact(self, messages, tools=None, *, force=False):
+    async def compact(self, messages, tools=None, *, force=False, before_completion=None):
         if not force and await self.fits(messages, tools, ratio=0.85):
             return False
         if len(messages) <= 2:
@@ -135,6 +135,8 @@ class ResearchMemory:
         summaries = []
         await report_progress("工作窗口已满，正在分块整理上下文")
         for offset in range(0, len(history), chunk_chars):
+            if before_completion:
+                before_completion()
             with progress_activity("context_compaction"):
                 response = await self.model.complete(
                     [
@@ -170,10 +172,18 @@ class ResearchMemory:
                 raise PipelineError("context_capacity", "研究指令和工具定义未给工作记忆留下足够上下文")
             state["notes"] = self.read({"result_id": note_id, "length": visible // 2})
 
-    async def answer(self, system, data, schema):
+    async def answer(self, system, data, schema, *, read_limit=None):
         """Read arbitrarily large writing/review inputs through tools instead of dropping cards."""
         identity = self.add(data, "本次写作或复核的完整输入")
         input_read = False
+        rounds = 0
+
+        def before_completion():
+            nonlocal rounds
+            if read_limit is not None and rounds >= read_limit:
+                raise PipelineError("material_read_limit", "写作或复核的材料回读已达到上限，未生成可发布稿件")
+            rounds += 1
+
         task = data.get("task", {}) if isinstance(data, dict) else {}
         messages = [
             {
@@ -198,14 +208,15 @@ class ResearchMemory:
             },
         ]
         while True:
-            await self.compact(messages, [READ_TOOL])
+            await self.compact(messages, [READ_TOOL], before_completion=before_completion)
             try:
+                before_completion()
                 with progress_activity("reading_material"):
                     reply = await self.model.complete(messages, tools=[READ_TOOL], json_output=True, schema=schema)
             except PipelineError as exc:
                 if exc.code != "context_budget":
                     raise
-                await self.compact(messages, [READ_TOOL], force=True)
+                await self.compact(messages, [READ_TOOL], force=True, before_completion=before_completion)
                 continue
             calls = reply.get("tool_calls") or []
             if not calls:
@@ -227,6 +238,10 @@ class ResearchMemory:
                     if call.get("function", {}).get("name") != READ_RESULT:
                         raise PipelineError("tool_not_allowed", "本阶段仅能读取本任务资料")
                     payload = self.read(json.loads(call["function"]["arguments"]))
+                    if progress := current_progress.get():
+                        progress.log("material_read", material=payload["result_id"], offset=payload.get("offset"),
+                                     next_offset=payload.get("next_offset"), total_chars=payload["total_chars"],
+                                     match_found=payload.get("match_found", True))
                     if payload.get("result_id") == identity and payload.get("content"):
                         input_read = True
                 except (ValueError, TypeError, PipelineError) as exc:
