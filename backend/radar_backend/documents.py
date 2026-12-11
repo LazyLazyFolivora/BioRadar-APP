@@ -326,19 +326,26 @@ def document_v11(session, article, owner):
                         }
                     )
     from .media import cards_media
-    media = cards_media([citation.snapshot for citation in article.citations])
+    media_sections = additions.get("media_sections")
+    media = cards_media([citation.snapshot for citation in article.citations], media_sections)
     doc["media"] = media
     doc["cover_media_sha256"] = media[0]["sha256"] if media else None
     doc["cover_media"] = media[0] if media else None
     # Place each source image after the last paragraph that cites its card; never ask the model for URLs.
     for image in media:
         cid = reference_ids.get(image["card_id"])
-        if any(b.get("type")=="figure" and b.get("media_sha256")==image["sha256"] for b in blocks):
+        handle = image["handle"]
+        if any(b.get("type") == "figure" and (b.get("media_handle") or b.get("media_sha256")) == handle for b in blocks):
             continue
-        figure = {"block_id":"image-"+image["sha256"],"type":"figure","media_sha256":image["sha256"],
+        figure = {"block_id":"image-"+handle,"type":"figure","media_sha256":image["sha256"],"media_handle":handle,
                   "caption":image["caption"] or "来源资料配图","attribution":image["attribution"],
                   "license":image["license"],"citation_id":cid}
         positions = [i for i,b in enumerate(blocks) if cid and cid in (b.get("citation_ids") or [])]
+        if isinstance(media_sections, dict):
+            section = media_sections[handle]
+            positions = [i for i in positions if blocks[i]["block_id"].startswith(f"p{section}-")]
+            if not positions:
+                continue
         blocks.insert(positions[-1]+1 if positions else len(blocks), figure)
     blocks.extend(social_blocks(additions))
     changes = session.scalars(

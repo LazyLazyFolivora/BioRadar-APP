@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from urllib.parse import urlsplit, urlunsplit
 
+import httpx
 from sqlalchemy import select, text
 
 from .card_contract import CARD_TYPES, CARD_V13, CARD_VERSIONS, card_validator, event_timestamp
@@ -43,6 +45,7 @@ def metadata_only(old, new):
         "column_code",
         "cover_media", "cover_media_sha256", "cover_media_url", "cover_media_caption",
         "cover_media_kind", "cover_media_license", "cover_media_attribution",
+        "cover_media_id", "preprint_notice", "is_preprint",
     }
     return {k: v for k, v in old.items() if k not in ignored} == {
         k: v for k, v in new.items() if k not in ignored
@@ -281,6 +284,35 @@ def ingest_page(db, namespace, consumer_id, since_seq, payload):
     }
 
 
+async def http_updates(settings, *, ack_seq=None, **params):
+    origin = urlsplit(settings.mcp_url)
+    if origin.scheme not in {"http", "https"} or not origin.hostname or origin.username or origin.password:
+        raise PipelineError("sync_connection_invalid", "拉卡 HTTP 地址未配置")
+    path = "/api/v1/upstream/updates" + ("/ack" if ack_seq is not None else "")
+    url = urlunsplit((origin.scheme, origin.netloc, path, "", ""))
+    try:
+        async with httpx.AsyncClient(timeout=20, trust_env=False, follow_redirects=False,
+                                     headers=settings.effective_mcp_headers()) as transport:
+            response = await (transport.get(url, params=params) if ack_seq is None else
+                              transport.post(url, json={**params, "ack_seq": ack_seq}))
+            response.raise_for_status()
+            payload = response.json()
+            if not isinstance(payload, dict):
+                raise ValueError("Invalid updates response")
+            return payload
+    except (ValueError, httpx.HTTPError) as exc:
+        raise PipelineError("sync_http_unavailable", "上游拉卡或水位确认暂不可用", retryable=True) from exc
+
+
+async def sync_configured_feed(db, settings, consumer_id, limit=20):
+    if settings.upstream_updates_http:
+        return await sync_once(db, settings, None, consumer_id, limit)
+    from .upstream import connect_mcp
+
+    async with connect_mcp(settings) as client:
+        return await sync_once(db, settings, client, consumer_id, limit)
+
+
 async def sync_once(db, settings, client, consumer_id, limit=20):
     if not 1 <= len(consumer_id) <= 128 or not 1 <= limit <= 100:
         raise PipelineError("sync_arguments_invalid", "消费者编号或条数不合法")
@@ -292,7 +324,9 @@ async def sync_once(db, settings, client, consumer_id, limit=20):
             row.acked_seq = max(row.acked_seq, committed)
 
     async def ack(committed):
-        receipt = await client.call(
+        receipt = await http_updates(settings, consumer_id=consumer_id, ack_seq=committed) if (
+            settings.upstream_updates_http
+        ) else await client.call(
             "updates_pull", {"consumer_id": consumer_id, "mode": "ack", "ack_seq": committed}
         )
         if (
@@ -308,7 +342,9 @@ async def sync_once(db, settings, client, consumer_id, limit=20):
     committed, acknowledged = await asyncio.to_thread(cursor_state, db, namespace, consumer_id)
     if committed > acknowledged:
         await ack(committed)
-    payload = await client.call(
+    payload = await http_updates(settings, consumer_id=consumer_id, since_seq=committed, limit=limit) if (
+        settings.upstream_updates_http
+    ) else await client.call(
         "updates_pull",
         {
             "consumer_id": consumer_id,

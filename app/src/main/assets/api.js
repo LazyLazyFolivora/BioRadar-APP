@@ -9,6 +9,7 @@ const mobileApi = (() => {
   let connection = null;
   let demoMode = !window.AndroidMobile;
   let serial = 0;
+  let politicalLexicon;
 
   window.bioNativeReply = (id, response) => callbacks.get(id)?.(response);
 
@@ -44,24 +45,36 @@ const mobileApi = (() => {
     return url.origin;
   }
 
-  async function transport(base, route, method, body, token) {
+  async function transport(base, route, method, body, token, signal) {
+    const timeout = route === prefix + '/ask' ? 170000 : 65000;
+    if (signal?.aborted) throw new DOMException('请求已取消', 'AbortError');
     if (window.AndroidMobile) {
       const id = String(++serial);
       return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          callbacks.delete(id);
-          reject(new Error('请求超时，请重试。'));
-        }, 80000);
-        callbacks.set(id, response => {
+        const cleanup = () => {
           clearTimeout(timer);
           callbacks.delete(id);
+          signal?.removeEventListener('abort', abort);
+        };
+        const abort = () => {
+          cleanup();
+          window.AndroidMobile.cancelRequest?.(id);
+          reject(new DOMException('请求已取消', 'AbortError'));
+        };
+        const timer = setTimeout(() => {
+          cleanup();
+          window.AndroidMobile.cancelRequest?.(id);
+          reject(new Error('请求超时，请重试。'));
+        }, timeout + 5000);
+        callbacks.set(id, response => {
+          cleanup();
           resolve(response);
         });
+        signal?.addEventListener('abort', abort, { once: true });
         try {
           window.AndroidMobile.request(id, base, route, method, body ? JSON.stringify(body) : '', token || '');
         } catch (error) {
-          clearTimeout(timer);
-          callbacks.delete(id);
+          cleanup();
           reject(error);
         }
       });
@@ -71,7 +84,7 @@ const mobileApi = (() => {
     if (body) headers['Content-Type'] = 'application/json';
     const res = await fetch(base + route, {
       method, headers, redirect: 'error', body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(65000)
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout)
     });
     if (res.ok && /\/reports\/[^/]+\/export\?/.test(route)) {
       const blob = await res.blob();
@@ -102,10 +115,10 @@ const mobileApi = (() => {
       retryable: status === 408 || status === 429 || status >= 500 });
   }
 
-  async function remote(base, token, path, params, body) {
+  async function remote(base, token, path, params, body, signal) {
     const query = new URLSearchParams(params || {}).toString();
     const route = prefix + path + (query ? '?' + query : '');
-    const reply = await transport(base, route, body ? 'POST' : 'GET', body, token);
+    const reply = await transport(base, route, body ? 'POST' : 'GET', body, token, signal);
     if (reply.error) throw new Error(reply.error);
     if (reply.exported) return { status: 'normal', data: { exported: true } };
     if (reply.status === 401 || reply.status === 403) {
@@ -146,6 +159,45 @@ const mobileApi = (() => {
       });
     }
     return demoData;
+  }
+
+  function normalizeContent(text) {
+    return text.normalize('NFKC').toLowerCase();
+  }
+
+  async function checkSubmittedContent(path, body) {
+    if (!body) return;
+    let fields;
+    if (path === '/research/start') fields = ['prompt', 'title', 'additional_requirements'];
+    else if (path === '/articles/generate' || path === '/topics/mcp-compile') fields = ['prompt'];
+    else if (path === '/topics/mcp-create') fields = ['topic_name'];
+    else if (path === '/custom-topics') fields = ['query'];
+    else if (/^\/brief-channels(?:\/[^/]+)?$/.test(path)) fields = ['title', 'prompt'];
+    else return;
+
+    const texts = fields.map(field => body[field]).filter(value => typeof value === 'string' && value.trim());
+    if (!texts.length) return;
+    if (!politicalLexicon) {
+      // Source: konsheng/Sensitive-lexicon, Vocabulary/政治类型.txt (MIT).
+      politicalLexicon = fetch('political-lexicon.txt').then(async response => {
+        if (!response.ok) throw new Error();
+        const words = new Set((await response.text()).split(/\r?\n/).map(line => normalizeContent(line.trim())).filter(Boolean));
+        if (!words.size) throw new Error();
+        return words;
+      }).catch(() => {
+        politicalLexicon = null;
+        throw new Error('无法加载本地内容检查，请重试。');
+      });
+    }
+    const words = await politicalLexicon;
+    for (const value of texts) {
+      const text = normalizeContent(value);
+      const tokens = new Set(text.match(/[a-z0-9_]+/g));
+      for (const word of words) {
+        const matched = /^[a-z0-9]+$/.test(word) ? tokens.has(word) : text.includes(word);
+        if (matched) throw new Error('输入含有受限内容，请修改后再提交。');
+      }
+    }
   }
 
   function demoTopics(sample) {
@@ -267,8 +319,11 @@ const mobileApi = (() => {
     get connected() { return Boolean(connection); },
     get demo() { return demoMode; },
     get account() { return connection?.user || ''; },
+    get accountId() { return connection?.accountId || ''; },
     get contentBackend() { return Boolean(connection?.capabilities?.generated_content || connection?.capabilities?.document_contract); },
     get canGenerate() { return Boolean(connection?.capabilities?.generated_content); },
+    get homeColumns() { return connection?.capabilities?.home_columns; },
+    get hostedTopics() { return Boolean(connection?.capabilities?.hosted_topics); },
     get backendDemo() { return Boolean(connection?.capabilities?.is_demo); },
     get serverOrigin() { return connection?.origin || validateBase(readLocal('lastOrigin', defaultOrigin)); },
     dashboardSource() {
@@ -288,6 +343,7 @@ const mobileApi = (() => {
       connection = {
         origin, token: reply.data.token, capabilities: { ...reply.data.capabilities, document_contract: reply.contract_version === 'v1.1' },
         user: reply.data.user?.display_name || reply.data.user?.name || username,
+        accountId: reply.data.user?.user_id || reply.data.user?.id || username,
         mediaSession: window.AndroidMobile?.setMediaSession?.(origin, reply.data.token)
       };
       demoMode = false;
@@ -300,13 +356,17 @@ const mobileApi = (() => {
       window.AndroidMobile?.setMediaSession?.('', '');
     },
     linkedImageUrl(handle) {
-      if (connection?.mediaSession && /^[0-9a-f]{64}$/.test(handle)) {
+      if (connection?.mediaSession && /^(?:[0-9a-f]{64}|m-[0-9]{1,18})$/.test(handle)) {
         return prefix + '/media/' + handle + '?session=' + encodeURIComponent(connection.mediaSession);
       }
       return '';
     },
-    async request(path, { params, body } = {}) {
-      if (connection) return remote(connection.origin, connection.token, path, params, body);
+    async request(path, { params, body, signal } = {}) {
+      const session = connection;
+      const demo = demoMode;
+      if (body && (session || demo)) await checkSubmittedContent(path, body);
+      if (session !== connection || demo !== demoMode) throw new Error('连接已切换，请重试。');
+      if (connection) return remote(connection.origin, connection.token, path, params, body, signal);
       if (demoMode) return offline(path, params, body);
       throw new Error('请在我的 → 配置中登录，或开启离线演示。');
     },

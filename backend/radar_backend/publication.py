@@ -1,11 +1,14 @@
 """Shared publication gate for administrator approval and user allowlist automation."""
+
 from fastapi import HTTPException
 from sqlalchemy import select
-from .storage import ContentRevision, ContentCitation, ContentReuse, GenerationJob
+
+from .content_moderation import check_content_moderation
+from .storage import ContentCitation, ContentReuse, ContentRevision, GenerationJob
 from .sync import assert_current_materials
 
 
-def check_publication(session, content, settings):
+def check_publication(session, content, settings, *, automatic=False):
     revision = session.get(ContentRevision, (content.id, content.current_revision))
     job = session.scalar(
         select(GenerationJob).where(
@@ -28,6 +31,7 @@ def check_publication(session, content, settings):
         raise HTTPException(409, "生成或证据核验未完成，不能发布")
     if settings.environment == "production" and content.is_demo:
         raise HTTPException(409, "演示内容不能在生产环境发布")
+    check_content_moderation(revision.title, revision.summary, revision.body, automatic=automatic)
     from pydantic import ValidationError
 
     from .config import Skill

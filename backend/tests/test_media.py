@@ -55,6 +55,30 @@ class MediaAccessTests(unittest.TestCase):
     tearDown=test_library.LibraryTests.tearDown
     source=test_library.LibraryTests.source
 
+    def test_registered_media_requires_editorial_selection_and_the_current_owner(self):
+        source = self.source()
+        with self.db.session.begin() as session:
+            citation = session.get(ContentCitation, (source.id, 1, 1))
+            citation.snapshot_json = {**citation.snapshot_json, "cover_media_id": "m-2656",
+                                      "cover_media_url": "/api/v1/upstream/media/m-2656"}
+            revision = session.get(ContentRevision, (source.id, 1))
+            revision.document_json = {"media_sections": {}}
+        with patch("radar_backend.media.fetch_image", return_value="image") as fetch:
+            with self.assertRaises(HTTPException):
+                authorized_image(self.db, self.settings, "m-2656", owner="A")
+            fetch.assert_not_called()
+            with self.db.session.begin() as session:
+                session.get(ContentRevision, (source.id, 1)).document_json = {"media_sections": {"m-2656": 0}}
+            with self.assertRaises(HTTPException):
+                authorized_image(self.db, self.settings, "m-2656", owner="B")
+            self.assertEqual(authorized_image(self.db, self.settings, "m-2656", owner="A"), "image")
+            fetch.assert_called_once_with(self.settings, "m-2656", None)
+        article = self.contents.detail(source.id, "A")
+        with self.db.session() as session:
+            summary = decorate_summaries(session, [article], "A")[0]
+        self.assertEqual(summary["cover_media"]["handle"], "m-2656")
+        self.assertIsNone(summary["cover_media_sha256"])
+
     def test_summary_projects_legacy_cover_from_current_revision(self):
         source = self.source()
         with self.db.session.begin() as session:

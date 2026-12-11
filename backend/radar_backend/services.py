@@ -10,6 +10,7 @@ from sqlalchemy.orm import load_only
 
 from .config import Configuration
 from .jobs import Jobs
+from .navigation import topic_aliases
 from .reader_sources import reader_source_groups
 from .schemas import ArticleDetail, ArticlePage, ArticleSummary, Citation, JobView
 from .storage import Content, ContentCitation, ContentRevision, Database, GenerationJob, Topic, now
@@ -244,6 +245,7 @@ class ContentService:
         column: str | None = None,
         label: str | None = None,
         entity_tag: str | None = None,
+        upstream_topic: str | None = None,
     ) -> ArticlePage:
         scope, interests = scope or {}, sorted(set(interests or []))[:20]
         policy = self.config.effective(self.db).policy
@@ -261,6 +263,7 @@ class ContentService:
                 column,
                 label,
                 entity_tag,
+                *([upstream_topic] if upstream_topic else []),
                 policy.feed_days,
                 policy.freshness_weight,
                 policy.interest_weight,
@@ -303,15 +306,23 @@ class ContentService:
             base = base.where(Content.is_demo.is_(False))
         if column is not None:
             base = base.where(ContentRevision.document_json.contains({"columns": [column]}))
-            if column not in {"regulatory", "industry", "clinical", "research", "frontline"}:
-                base = base.where(False)
         if label is not None:
             base = base.where(ContentRevision.document_json.contains({"upstream_labels": [label]}))
         if entity_tag is not None:
             base = base.where(
                 ContentRevision.document_json.contains({"entity_tags": [{"tag_id": entity_tag}]})
             )
-        if entity_tag is not None:
+        if upstream_topic:
+            aliases = topic_aliases(upstream_topic)
+            base = base.where(Content.source == "platform", or_(
+                ContentRevision.document_json.contains({"upstream_topics": [upstream_topic]}),
+                select(ContentCitation.content_id).where(
+                    ContentCitation.content_id == Content.id,
+                    ContentCitation.revision == Content.current_revision,
+                    ContentCitation.snapshot_json["topic_id"].as_string().in_(aliases),
+                ).exists(),
+            ))
+        elif entity_tag is not None:
             base = base.where(visible(Content, owner))
         elif topic_id:
             base = base.where(Content.topic_id == topic_id, visible(Content, owner))
@@ -323,7 +334,7 @@ class ContentService:
         if scope:
             base = base.where(Content.input_scope.contains(scope))
         days = policy.feed_days
-        if not mine and not topic_id and entity_tag is None:
+        if not mine and not topic_id and not upstream_topic and entity_tag is None:
             base = base.where(Content.published_at >= anchor - timedelta(days=days))
         moment = Content.requested_at if topic_id else Content.published_at
         # Fixed anchor makes scores stable while a client paginates. Sort and dedupe happen in PostgreSQL.

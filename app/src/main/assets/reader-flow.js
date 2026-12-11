@@ -12,8 +12,8 @@ function backContentPanel() {
     const previous = readerTrail.pop(); previous.render();
   } else closeContentPanel();
 }
-function readerTabs(selected, change, topics = false) {
-  return node('nav', 'reader-tabs', ...[['recommended', topics ? '推荐专题' : '推荐快讯'], ['mine', topics ? '我的专题' : '我的快讯']].map(([key, label]) => {
+function readerTabs(selected, change, topics = false, personalLabel = '我的定制专题') {
+  return node('nav', 'reader-tabs', ...[['recommended', topics ? '官方精选' : '推荐快讯'], ['mine', topics ? personalLabel : '我的快讯']].map(([key, label]) => {
     const control = button(label, () => change(key), key === selected ? 'active' : '');
     control.setAttribute('aria-pressed', String(key === selected)); return control;
   }));
@@ -34,7 +34,8 @@ function goToMyContent(kind) {
   }
 }
 function openResearchComposer(kind = 'brief', template = null, retry = null) {
-  if (kind === 'topic_report') return openTopicComposer(template);
+  if (kind === 'topic_report') return mobileApi.hostedTopics
+    ? openHostedTopicComposer(template?.prompt || '') : openTopicComposer(template);
   readerRoute('compose:' + (retry?.job_id || kind), () => openResearchComposer(kind, template, retry));
   const serial = openContentPanel(retry ? '重试快讯' : '定制快讯');
   const prompt = node('textarea', 'form-field'); prompt.id = 'briefPrompt'; prompt.rows = 5; prompt.maxLength = 4000;
@@ -222,6 +223,138 @@ function watchRootJobs(active, jobs, changed, params, retryOnLoad = false){
   },5000);
 }
 
+function hostedJobKey() {
+  return 'hostedTopicJobs:' + mobileApi.serverOrigin + ':' + mobileApi.accountId;
+}
+
+function openHostedTopicComposer(initial = '') {
+  const serial = openContentPanel('定制专题');
+  const query = node('textarea', 'form-field');
+  query.rows = 5; query.maxLength = 4000; query.value = initial;
+  query.placeholder = '例如：持续跟踪 ADC 新药的临床进展，每月汇总一次';
+  const status = node('p', 'notice content-form-status');
+  status.setAttribute('role', 'status');
+  const submit = button('提交定制', async () => {
+    if (!query.value.trim()) { status.textContent = '请填写需要追踪的主题。'; query.focus(); return; }
+    submit.disabled = true;
+    const key = hostedJobKey();
+    try {
+      const result = await mobileApi.request('/custom-topics', {body:{query:query.value.trim()}});
+      if (key !== hostedJobKey()) return;
+      const pending = list(mobileApi.readLocal(key, []));
+      try { mobileApi.writeLocal(key, [result.data.job_id, ...pending].slice(0, 30)); }
+      catch (_) { toast('任务已提交，本机暂无法保存进度编号。'); }
+      if (current('content', serial)) goToMyContent('topic_report');
+    } catch (error) {
+      if (current('content', serial)) { status.textContent = message(error); submit.disabled = false; }
+    }
+  }, 'primary-btn');
+  $('contentBody').replaceChildren(libraryField('追踪需求', query, 'hostedTopicQuery'), submit, status);
+}
+
+function hostedResultBlocks(result, showCoverage = true) {
+  const citations = list(result?.citations);
+  const byCard = new Map(), byNumber = new Map();
+  citations.forEach((citation, index) => {
+    if (citation.id || citation.citation_id) byCard.set(citation.id || citation.citation_id, [index + 1]);
+    byNumber.set(index + 1, [index + 1]);
+  });
+  const source = number => {
+    const item = citations[number - 1];
+    const label = '[' + number + ']';
+    if (item?.version_id && item.provenance_proof) {
+      return button(label, () => openProvenance(item.version_id, item.provenance_proof), 'cite-btn');
+    }
+    const url = item?.source_url || item?.url;
+    const link = socialSource(url);
+    if (link) { link.textContent = label; link.className = 'cite-btn'; return link; }
+    return item?.version_id ? button(label, () => openProvenance(item.version_id), 'cite-btn')
+      : node('span', 'article-footnote', label);
+  };
+  return [
+    showCoverage && result?.coverage_statement && notice(result.coverage_statement, 'coverage'),
+    ...renderDocumentBlocks({blocks: result?.answer_blocks || result?.blocks, citations}, byCard, byNumber, source),
+    citations.length && node('div', 'source-carousel', ...citations.map((citation, index) =>
+      node('span', '', source(index + 1), citation.label || citation.title)))
+  ].filter(Boolean);
+}
+
+async function openHostedTopic(id, title) {
+  readerRoute('hosted:' + id, () => openHostedTopic(id, title));
+  const serial = openContentPanel(title);
+  const body = $('contentBody');
+  body.replaceChildren(notice('正在加载专题…'));
+  try {
+    const {data} = await mobileApi.request('/custom-topics/' + encodeURIComponent(id));
+    if (!current('content', serial)) return;
+    const blocks = hostedResultBlocks(data.result);
+    libraryBody(body,
+      data.trigger?.on_new_card && node('p', 'inline-status', '有匹配的新卡片时更新'),
+      data.trigger?.period && node('p', 'inline-status', data.trigger.period === 'weekly' ? '每周更新' : '每月更新'),
+      data.next_run_at && node('p', 'inline-status', '下次更新 ' + readerTime(data.next_run_at)),
+      data.last_update_error && notice(data.last_update_error),
+      ...blocks, !blocks.length && notice('暂时没有可阅读的结果。'));
+  } catch (error) {
+    if (current('content', serial)) body.replaceChildren(notice(message(error), '', () => openHostedTopic(id, title)));
+  }
+}
+
+async function openOfficialTopic(topic, label = '', page = 1) {
+  const serial = openContentPanel(topic.label);
+  const body = $('contentBody');
+  body.replaceChildren(notice('正在加载专题内容…'));
+  try {
+    const response = await mobileApi.request('/feed', {params:{
+      topic_id: topic.topic_id, page, page_size: 20, ...(label ? {label} : {})
+    }});
+    if (!current('content', serial)) return;
+    const filters = node('div', 'entity-tags', ...['', ...list(topic.labels)].map(value => {
+      const control = button(value || '全部', () => openOfficialTopic(topic, value), value === label ? 'chip active' : 'chip');
+      control.setAttribute('aria-pressed', String(value === label));
+      return control;
+    }));
+    const items = list(response.data?.items);
+    libraryBody(body, filters, ...items.map(item => generatedArticleCard(item)),
+      !items.length && notice('暂时没有可阅读的内容。'),
+      node('div','form-row content-actions', page > 1 && button('上一页', () => openOfficialTopic(topic,label,page-1)),
+        response.data?.next_page && button('下一页',()=>openOfficialTopic(topic,label,response.data.next_page))));
+  } catch (error) {
+    if (current('content', serial)) body.replaceChildren(notice(message(error), '', () => openOfficialTopic(topic, label, page)));
+  }
+}
+
+function mountHostedTopics(target, serial) {
+  const key = hostedJobKey();
+  const active = () => key === hostedJobKey() && current('topics', serial) && target.isConnected;
+  const refresh = async () => {
+    try {
+      const pending = list(mobileApi.readLocal(key, []));
+      const [topics, ...jobs] = await Promise.all([
+        mobileApi.request('/custom-topics'),
+        ...pending.map(id => mobileApi.request('/custom-topics/jobs/' + encodeURIComponent(id)).catch(() => null))
+      ]);
+      if (!active()) return;
+      const own = list(topics.data?.items).filter(topic => topic.visibility === 'private');
+      const finished = new Set(own.map(topic => topic.topic_id));
+      const working = jobs.filter(job => job && !finished.has(job.data.topic_id));
+      if (pending.length && jobs.some(job => job && finished.has(job.data.topic_id))) {
+        const resolved = new Set(jobs.filter(job => job && finished.has(job.data.topic_id)).map(job => job.data.job_id));
+        try { mobileApi.writeLocal(key, list(mobileApi.readLocal(key, [])).filter(id => !resolved.has(id))); }
+        catch (_) { /* Keep the list readable even if browser storage is unavailable. */ }
+      }
+      libraryBody(target, ...working.map(({data}) => node('p', 'notice', data.status === 'failed'
+        ? (data.error || '专题创建失败') : '正在创建定制专题…')),
+      jobs.some(job => !job) && notice('部分专题进度暂不可用。'),
+      ...own.map(topic => node('article', 'card content-article',
+        button(topic.title, () => openHostedTopic(topic.topic_id, topic.title), 'text-button content-title'))));
+    } catch (error) {
+      if (active()) target.replaceChildren(notice(message(error), '', refresh));
+    }
+  };
+  void refresh();
+  return refreshWhileVisible(active, refresh, 5000);
+}
+
 async function renderReaderTopics(background = false, loaded = null){
   const serial=nextSerial('topics'),body=$('reportList'),id=state.topic;
   const view=state.topicView||'recommended',offset=state.topicOffset,cursor=state.reportCursors.at(-1);
@@ -233,22 +366,32 @@ async function renderReaderTopics(background = false, loaded = null){
       const response = loaded || await mobileApi.request('/topics',{params});
       if(!current('topics',serial))return;
       const items = list(response.data.live_topics);
-      libraryBody(body,readerTabs(view,key=>{state.topicView=key;state.topicOffset=0;renderReports();}, true),
-        node('p','reader-intro',view==='mine'?'你定制的专题都在这里，完成后可直接阅读。':'选择感兴趣的专题，直接阅读已有报告。'),
+      const official = list(response.data.official_topics);
+      const banner = response.data.judgment_banner;
+      const hosted = view === 'mine' && mobileApi.hostedTopics ? node('section', '', notice('正在加载定制专题…')) : null;
+      libraryBody(body,readerTabs(view,key=>{state.topicView=key;state.topicOffset=0;renderReports();}, true,
+        response.data.personal_topics_label),
+        view === 'recommended' && banner && button(banner.label, () => openOfficialTopic(banner), 'topic-directory-item'),
+        ...(view === 'recommended' ? official.map(topic => node('article','card content-article',
+          button(topic.label, () => openOfficialTopic(topic), 'text-button content-title'))) : []),
+        hosted,
         ...items.map(item=>readerTopicCard(item,view==='mine')),
-        !items.length&&notice(view==='mine'?'还没有定制专题。点击右上角“定制专题”，告诉我们你想研究什么。':'暂无可阅读的推荐专题。你也可以按自己的需求定制。'),
+        !hosted&&!items.length&&(view==='mine'||!official.length)&&notice(view==='mine'?'还没有定制专题。点击右上角“定制专题”，告诉我们你想研究什么。':'暂无可阅读的推荐专题。'),
         node('div','form-row content-actions',offset>0&&button('上一页',()=>{state.topicOffset=Math.max(0,offset-8);renderReports();}),
           response.data.next_offset!=null&&button('下一页',()=>{state.topicOffset=response.data.next_offset;renderReports();})));
+      const stopHosted = hosted ? mountHostedTopics(hosted, serial) : null;
+      let stopLocal = null;
       if(items.some(item=>['queued','running'].includes(item.latest_job?.status))) {
         const active=()=>current('topics',serial)&&state.tab==='topics'&&!state.topic;
         const signature=JSON.stringify(response.data);
-        rootProgressCleanup=refreshWhileVisible(active,async()=>{
+        stopLocal=refreshWhileVisible(active,async()=>{
           try {
             const fresh=await mobileApi.request('/topics',{params});
             if(active()&&JSON.stringify(fresh.data)!==signature) renderReaderTopics(true,fresh);
           } catch (_) { /* Preserve the last known cards and retry on the next tick. */ }
         },5000);
       }
+      rootProgressCleanup=()=>{stopHosted?.();stopLocal?.();};
       return;
     }
     const response=await mobileApi.request('/topics/'+encodeURIComponent(id),{params:{limit:8,...(cursor?{cursor}:{})}});
@@ -262,7 +405,7 @@ async function renderReaderTopics(background = false, loaded = null){
     },'primary-btn');
     libraryBody(body,button('← 专题列表',()=>selectTopic('')),node('h2','topic-directory-heading',item.title||item.label),
       node('details','reader-options',node('summary','','研究范围'),node('p','content-paragraph',item.prompt)),
-      node('div','form-row content-actions',publicTopic?follow:button('生成新报告',()=>generateTopicReport(id),'primary-btn'),
+      node('div','form-row content-actions',publicTopic?(item.follow_supported!==false&&follow):button('生成新报告',()=>generateTopicReport(id),'primary-btn'),
         publicTopic?button('按我的需求生成',()=>openResearchComposer('topic_report',item)):button('自动更新设置',()=>openTopicSchedule(id))),
       node('p','inline-status',publicTopic?'关注后接收平台的新报告，不会重复生成。':topicScheduleLabel(item.schedule)),
       ...list(item.reports?.items).map(reportCard),!list(item.reports?.items).length&&notice(publicTopic?'暂未发布报告。可关注等待更新，或按自己的需求生成。':'报告生成后会出现在这里，进度可在“我的”或右上角任务记录查看。'),

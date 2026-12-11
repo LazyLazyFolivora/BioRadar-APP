@@ -33,7 +33,7 @@ window.AppReleases = (() => {
     const file=el('input',{type:'file',accept:'.apk,application/vnd.android.package-archive','aria-label':'选择 APK'});
     const code=el('input',{type:'number',min:1,max:2100000000,required:true,value:apk?.version_code||'','aria-label':'versionCode'});
     const name=el('input',{maxlength:80,required:true,value:apk?.version_name||'','aria-label':'版本名称'});
-    const notes=el('textarea',{maxlength:4000,rows:5,value:apk?.notes||'','aria-label':'更新说明'});
+    const notes=el('textarea',{maxlength:4000,rows:5,value:apk?.notes||'',placeholder:'填写本版新增功能、改进或修复','aria-label':'更新说明','aria-describedby':'app-release-notes-hint'});
     const enabled=el('input',{type:'checkbox',checked:data.enabled||!data.release,'aria-label':'启用更新提示'});
     const detail=el('p',{class:'muted'});
     const describe=()=>detail.textContent=apk?`已选择 ${apk.version_name} · ${(apk.size_bytes/1024/1024).toFixed(1)} MB · SHA-256 ${apk.sha256}`:'先选择 APK 并上传，系统会自动识别安装包中的版本号。';
@@ -47,8 +47,9 @@ window.AppReleases = (() => {
       try{
         const result=await upload(file.files[0],n=>{if(valid())status.textContent=`正在上传 ${n}%${n===100?'，正在校验安装包…':''}`;});
         if(!valid())return;
+        if(apk && apk.sha256!==result.sha256)notes.value=result.sha256===data.release?.sha256?data.release.notes:'';
         apk=result;code.value=apk.version_code;name.value=apk.version_name;describe();
-        status.textContent='上传完成，尚未发布。核对更新说明后点击保存发布。';
+        status.textContent='上传完成，尚未发布。填写本版更新说明后点击保存发布。';
       }finally{if(valid())lock(false);}
     });
     const save=el('button',{type:'submit',class:'primary'},'保存发布');
@@ -68,7 +69,9 @@ window.AppReleases = (() => {
     };
     form.append(status,el('label',{},'安装包',file),send,detail,
       el('label',{},'versionCode（整数，升级时递增）',code),el('label',{},'版本名称，例如 1.8.0',name),
-      el('label',{},'更新说明',notes),el('label',{},enabled,'启用更新提示'),
+      el('label',{},'更新说明',notes),
+      el('p',{class:'muted',id:'app-release-notes-hint'},'请在上传 APK 后填写。说明可留空，发布后会显示在安卓更新弹窗中。'),
+      el('label',{},enabled,'启用更新提示'),
       el('p',{class:'muted'},'上传包需与已安装版本使用相同签名。版本号必须与 APK 内部一致，旧版本不会覆盖用户的新版本。安装需用户在安卓系统中确认。'),save);
     return panel('安卓版本发布','先上传完整 APK，再发布版本信息；仅上传不会触发用户更新。',form);
   }};

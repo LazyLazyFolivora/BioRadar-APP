@@ -43,6 +43,7 @@ def package(destination=None):
             for name in names:
                 archive.write(ROOT / directory / name, "backend/" + directory + "/" + name)
         for name in (
+            "radar_backend/data/sensitive-lexicon.zip",
             "pyproject.toml",
             "requirements.runtime.lock",
             "alembic.ini",

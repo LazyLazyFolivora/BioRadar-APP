@@ -604,7 +604,7 @@ function adminImages(items=[]) {
     const figure=el('figure',{},holder,el('figcaption',{},item.caption||'来源资料配图'),el('p',{class:'muted'},item.attribution||''));
     (async()=>{
       try{
-        const response=await fetch(apiRoot+'/media/'+encodeURIComponent(item.sha256),{headers:{Authorization:'Bearer '+session}});
+        const response=await fetch(apiRoot+'/media/'+encodeURIComponent(item.handle||item.sha256),{headers:{Authorization:'Bearer '+session}});
         if(!response.ok)throw Error('原图暂不可用');
         const blob=await response.blob();
         const src=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);});

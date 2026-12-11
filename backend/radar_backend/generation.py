@@ -683,11 +683,14 @@ class Pipeline:
                         REVIEW_SCHEMA,
                     )
                 if review["supported"]:
+                    from .visual_review import choose_media
+
                     return {
                         **details,
                         "draft": draft.model_dump(),
                         "citations": citations,
                         "review": review,
+                        "media_sections": await choose_media(model, draft, citations),
                         "draft_revisions": revisions,
                     }
                 await report_progress(f"第 {attempt} 版需要修改，已收到 {len(review['issues'])} 条复核意见")

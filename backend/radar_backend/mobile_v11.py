@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 from .auth import Auth
 from .card_contract import key_facts, source_excerpt
 from .documents import document_lines, document_v11, export_docx, local_time, receive
+from .navigation import COLUMN_CODES, HOME_COLUMNS, TOPIC_ALIASES, local_official_topic
 from .schemas import Envelope
 from .services import visible
 from .storage import (
@@ -141,7 +142,7 @@ def mobile_router(db, config, contents, topics):
                         query.where(ContentRevision.document_json.contains({"columns": [column]})).subquery()
                     )
                 )
-                for column in ("regulatory", "industry", "clinical", "research", "frontline")
+                for column in COLUMN_CODES
             }
             demo = (
                 session.scalar(
@@ -264,13 +265,22 @@ def mobile_router(db, config, contents, topics):
         return Envelope(data={"updated": result.rowcount})
 
     @router.post("/topics/{topic_id}/subscribe", response_model=Envelope[dict])
-    def subscribe(topic_id: UUID, payload: SubscriptionRequest, owner: User):
+    def subscribe(topic_id: str, payload: SubscriptionRequest, owner: User):
         from .services import topic_view
 
-        topic = topics.get(str(topic_id), owner)
-        if topic.status != "active":
-            raise HTTPException(409, "专题已停用")
+        canonical = TOPIC_ALIASES.get(topic_id)
         with db.session.begin() as session:
+            if canonical:
+                topic = local_official_topic(session, canonical)
+                if topic is None:
+                    raise HTTPException(404, "官方专题尚无可关注的本地内容")
+            else:
+                try:
+                    topic = topics.get(str(UUID(topic_id)), owner)
+                except ValueError as exc:
+                    raise HTTPException(404, "专题不存在") from exc
+            if topic.status != "active":
+                raise HTTPException(409, "专题已停用")
             session.execute(
                 insert(TopicSubscription)
                 .values(user_id=owner, topic_id=topic.id, push=payload.push)
@@ -279,6 +289,7 @@ def mobile_router(db, config, contents, topics):
         return Envelope(
             data={
                 **topic_view(topic),
+                **({"topic_id": canonical} if canonical else {}),
                 "subscribed": payload.push,
                 "effective_status_after_action": "已关注，将在站内通知中显示新内容；系统推送未启用。"
                 if payload.push
@@ -391,6 +402,7 @@ def mobile_router(db, config, contents, topics):
             data={
                 "contract_version": "v1.1",
                 "addenda": ["v1.2"],
+                "home_columns": HOME_COLUMNS,
                 "sources": sources,
                 "not_connected": missing,
                 "capabilities": {
@@ -402,7 +414,7 @@ def mobile_router(db, config, contents, topics):
                 },
                 "enums": {
                     "tag_kind": ["org", "drug", "target", "indication", "modality", "event_type"],
-                    "column_code": ["regulatory", "industry", "clinical", "research", "frontline"],
+                    "column_code": COLUMN_CODES,
                     "card_kind": ["fact", "judgment", "lead"],
                     "status": [
                         "normal",

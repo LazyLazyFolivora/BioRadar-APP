@@ -45,6 +45,7 @@ def main():
         settings=Settings(_env_file=None,auth_secret='browser-updates-test-'+'x'*32,app_updates_dir=Path(directory),redis_cache_url='')
         store=AppReleaseStore(settings)
         apk=Path(directory)/'test.apk';apk.write_bytes(apk_bytes())
+        next_apk=Path(directory)/'next.apk';next_apk.write_bytes(apk_bytes(code=24,name='1.8.1'))
         def authenticate(_self, value):
             if value!='Bearer release-test':raise HTTPException(401)
             return SimpleNamespace(id='test-operator',username='editor')
@@ -92,9 +93,21 @@ def main():
                     assert store.current()['release']['notes']=='优化态势看板，支持应用内更新。'
                     page.reload()
                     page.get_by_text('当前已启用：1.8.0（23）',exact=True).wait_for()
+                    notes=page.get_by_label('更新说明',exact=True)
+                    assert notes.input_value()=='优化态势看板，支持应用内更新。'
+                    page.get_by_label('选择 APK').set_input_files(str(next_apk))
+                    page.get_by_role('button',name='上传 APK',exact=True).click()
+                    page.get_by_text('上传完成，尚未发布。',exact=False).wait_for()
+                    assert notes.input_value()==''
+                    assert store.current()['release']['version_code']==23
+                    notes.fill('优化内容提交流程。\n修复已知问题。')
+                    page.get_by_role('button',name='保存发布',exact=True).click()
+                    page.get_by_text('已发布：1.8.1（24）',exact=True).wait_for()
+                    update=server.client.get('/api/v1/mobile/app/update?version_code=23').json()['data']
+                    assert update['update_available'] and update['latest']['notes']=='优化内容提交流程。\n修复已知问题。'
                     page.get_by_label('启用更新提示',exact=True).uncheck()
                     page.get_by_role('button',name='保存发布',exact=True).click()
-                    page.get_by_text('已停用更新提示：1.8.0（23）',exact=True).wait_for()
+                    page.get_by_text('已停用更新提示：1.8.1（24）',exact=True).wait_for()
                     assert not store.current()['enabled']
                     screenshot=ROOT/'backend/artifacts/update-e2e/admin.png';screenshot.parent.mkdir(parents=True,exist_ok=True)
                     page.screenshot(path=str(screenshot),full_page=True)

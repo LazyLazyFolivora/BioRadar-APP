@@ -1,10 +1,16 @@
 # 上游联调契约
 
-2026-12-07 已验证 MCP Streamable HTTP、Bearer 鉴权和实时查询。增量消费现按随包 v1.3.2 Schema 校验 `bioradar.upstream_card.v1.3` 卡，旧 v1 卡仍可读取。上游口令不进入任务快照或日志。
+增量消费按生产联调包 v1.3.4 的 Schema 校验 `bioradar.upstream_card.v1.3` 卡，兼容旧 v1 卡。上游口令不进入任务快照或日志。
+
+## v1.3.4 生产联调
+
+- 在 APP 后端配置专用 `BIORADAR_APP_SERVICE_TOKEN`，`RADAR_HOSTED_UPSTREAM_URL` 默认指向 9996。问雷达和托管定制专题按已验权的账号 ID 调用。旧本地专题保留。已有专题的异步结果、触发策略及下次更新时间以托管端为准。
+- 拉卡和取图继续使用已有学生口连接与凭据。设置 `RADAR_UPSTREAM_UPDATES_HTTP=true` 可启用 HTTP 拉取与确认，原消费方编号、连接命名空间和水位继续沿用。同步按全流入库，首页栏目、标签和官方专题筛选在 APP 后端已发布内容上执行。
+- 媒资兼容 `m-*` 登记路径和历史哈希路径。新稿件在成稿时用现有模型检查原图与引用段落的相关性；模型不支持视觉、拒图、下载失败或超时时只保留正文。可部署后使用联调包的三组图片样本验收。
 
 ## 查询与证据
 
-直接上游仅为 MCP；不调用 BioCheck 或其他外部核验服务。查询 Agent 使用 8 个允许的资料查询工具。参数每次按 tools/list 返回的 JSON Schema 校验；verify_run、action_execute、recipe_run、updates_pull 不开放给模型直接调用；传输层也明确拒绝 verify_run。增量消费由独立同步器负责，避免模型任意推进 ACK。
+APP 后端的本地写作链路通过 MCP 查询；不调用 BioCheck 或其他外部核验服务。查询 Agent 使用 8 个允许的资料查询工具。参数每次按 tools/list 返回的 JSON Schema 校验；verify_run、action_execute、recipe_run、updates_pull 不开放给模型直接调用；传输层也明确拒绝 verify_run。增量消费由独立同步器负责，避免模型任意推进 ACK。
 
 真实信封位于 ontology_envelope：status、as_of、coverage_ledger、source_three_parts、guardrail_notice 等随材料传递给写作、审核及最终覆盖说明。兼容旧的顶层信封。缺源、断采、历史不可回放不能解释成“没有事件”。原始工具回包在权限隔离缓存中保存。
 

@@ -75,10 +75,15 @@ class Settings(BaseSettings):
     mcp_mode: Literal["fixture", "http"] = "fixture"
     mcp_url: str = ""
     upstream_consumer_id: str = Field(default="", max_length=128)
+    upstream_updates_http: bool = False
     upstream_sync_interval_seconds: int = Field(default=60, ge=5, le=3600)
     mcp_headers: dict[str, str] = Field(default_factory=dict)
     mcp_student_token: SecretStr = Field(
         default=SecretStr(""), validation_alias="BIORADAR_MCP_STUDENT_TOKEN", exclude=True, repr=False
+    )
+    hosted_upstream_url: str = "http://100.91.10.47:9996"
+    app_service_token: SecretStr = Field(
+        default=SecretStr(""), validation_alias="BIORADAR_APP_SERVICE_TOKEN", exclude=True, repr=False
     )
     llm_mode: Literal["fixture", "openai"] = "openai"
     llm_base_url: str = "http://100.121.201.73:60000/v1"

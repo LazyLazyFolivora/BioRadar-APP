@@ -38,8 +38,7 @@ def init_local():
 async def worker(jobs, pipeline, topics, *, once: bool, schedule: bool):
     from .errors import PipelineError
     from .jobs import run_one
-    from .sync import sync_once
-    from .upstream import connect_mcp
+    from .sync import sync_configured_feed
     from .workers import HEARTBEAT_INTERVAL_SECONDS, TRANSIENT_DATABASE_ERRORS, WorkerHealth
 
     logger = logging.getLogger(__name__)
@@ -101,10 +100,7 @@ async def worker(jobs, pipeline, topics, *, once: bool, schedule: bool):
                 effective = await asyncio.to_thread(jobs.config.effective, jobs.db)
                 if effective.settings.mcp_mode == "http":
                     async with asyncio.timeout(45):
-                        async with connect_mcp(effective.settings) as client:
-                            result = await sync_once(
-                                jobs.db, effective.settings, client, settings.upstream_consumer_id,
-                            )
+                        result = await sync_configured_feed(jobs.db, effective.settings, settings.upstream_consumer_id)
                     if result["inserted"]:
                         logger.info(
                             "upstream_sync inserted=%s invalidated=%s acknowledged=%s",
@@ -312,15 +308,13 @@ def main():
             )
             print("Administrator created. Credentials saved to .local-admin-access.txt.")
         elif args.command == "sync-upstream":
-            from .sync import sync_once
-            from .upstream import connect_mcp
+            from .sync import sync_configured_feed
 
             async def pull():
                 effective = config.effective(db).settings
                 if effective.mcp_mode != "http":
                     raise SystemExit("sync-upstream requires real MCP configuration")
-                async with connect_mcp(effective) as client:
-                    return await sync_once(db, effective, client, args.consumer_id, args.limit)
+                return await sync_configured_feed(db, effective, args.consumer_id, args.limit)
 
             print(json.dumps(asyncio.run(pull()), ensure_ascii=False, indent=2))
         elif args.command == "import-presets":

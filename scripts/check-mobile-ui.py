@@ -29,11 +29,16 @@ FIXTURES = """() => {
     sections:[{heading:'测试正文',text:'合成资料段落。'.repeat(100),citation_ids:['source-test']}],
     citations:[{card_id:'source-test',reader_sources:[{name:'测试来源',version_id:'test-source'}]}]};
   Object.defineProperties(mobileApi, {
-    connected:{get:()=>true}, contentBackend:{get:()=>true}, canGenerate:{get:()=>true}
+    connected:{get:()=>true}, contentBackend:{get:()=>true}, canGenerate:{get:()=>true},
+    homeColumns:{get:()=>Object.entries(readerColumns).map(([column_code, label]) =>
+      ({column_code, label, labels: column_code === 'pharmacy' ? ['化学药','生物药','中药','制剂递送','药理机制'] : []}))}
   });
-  mobileApi.request = async path => {
+  mobileApi.request = async (path, {params} = {}) => {
     let data;
-    if (path==='/feed' || path==='/articles/mine') data={items:[article]};
+    if (path==='/feed' || path==='/articles/mine') {
+      if (path==='/feed') window.lastFeedParams = params;
+      data={items:[article]};
+    }
     else if (path==='/topics') data={live_topics:[],next_offset:null};
     else if (path==='/notifications') data={items:[]};
     else if (path==='/meta') data={sources:[{name:'测试资料来源'}],not_connected:[]};
@@ -63,7 +68,17 @@ def verify(page, width, output):
     page.locator('.reader-tabs').get_by_role("button", name="我的快讯", exact=True).click()
     assert not page.locator("#pulseSubTabs").is_visible()
     page.locator('.reader-tabs').get_by_role("button", name="推荐快讯", exact=True).click()
-    assert page.get_by_label('快讯分类').is_visible()
+    columns = page.get_by_role('navigation', name='首页栏目')
+    assert columns.get_by_role('button').all_text_contents() == ['一线','监管','临床','科研','药学','产业']
+    pharmacy = columns.get_by_role('button', name='药学')
+    pharmacy.click()
+    assert pharmacy.get_attribute('aria-pressed') == 'true'
+    page.get_by_role('button', name='制剂递送', exact=True).click()
+    assert page.evaluate('lastFeedParams.column') == 'pharmacy'
+    assert page.evaluate('lastFeedParams.label') == '制剂递送'
+    pharmacy.click()
+    assert pharmacy.get_attribute('aria-pressed') == 'false'
+    assert page.evaluate("!('column' in lastFeedParams) && !('label' in lastFeedParams)")
 
     page.get_by_role("button", name="任务记录", exact=True).click()
     page.get_by_text("事件范围：2026-12-01 至 2026-12-10（北京时间，含首尾日期）").wait_for()
@@ -438,7 +453,7 @@ def verify_reader_topics(page, width, output):
     page.get_by_role('button', name='导出 DOCX', exact=True).click()
     assert page.evaluate('exportRequested') == 'docx'
     page.evaluate('closeContentPanel()')
-    page.locator('#reportList .reader-tabs').get_by_role('button', name='我的专题', exact=True).click()
+    page.locator('#reportList .reader-tabs').get_by_role('button', name='我的定制专题', exact=True).click()
     page.get_by_text('还没有定制专题。', exact=False).wait_for()
     page.get_by_role('button', name='＋ 定制专题', exact=True).click()
     page.locator('#topicPrompt').fill('比较 ADC 项目进展及临床证据')

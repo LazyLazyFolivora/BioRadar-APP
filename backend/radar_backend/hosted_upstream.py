@@ -1,0 +1,275 @@
+"""Authenticated proxy for the v1.3.4 hosted ask and topic endpoints."""
+
+import asyncio
+import json
+import logging
+import re
+import time
+from contextlib import suppress
+from typing import Annotated
+from urllib.parse import urlsplit
+
+import httpx
+import jwt
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from .auth import Auth
+from .schemas import Envelope
+
+logger = logging.getLogger(__name__)
+IDENTITY = re.compile(r"[A-Za-z0-9_:@-][A-Za-z0-9_.:@-]{0,79}")
+RESOURCE_ID = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.:-]{0,199}")
+VERSION_ID = re.compile(r"[0-9a-f]{64}")
+ASK_TIMEOUT = 150
+MAX_SSE_BYTES = 4 * 1024 * 1024
+
+
+class HostedQuery(BaseModel):
+    query: str = Field(min_length=1, max_length=6000)
+
+
+class HostedCitation(BaseModel):
+    version_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    proof: str = Field(max_length=1024)
+
+
+def sign_citations(settings, owner, data):
+    citations = data.get("citations")
+    if not isinstance(citations, list):
+        return data
+    signed = []
+    for citation in citations:
+        if not isinstance(citation, dict):
+            continue
+        version = citation.get("version_id") or citation.get("evidence_version_id")
+        if isinstance(version, str) and VERSION_ID.fullmatch(version):
+            proof = jwt.encode({
+                "sub": owner, "version_id": version, "aud": "bioradar-hosted-citation",
+                "exp": int(time.time()) + 3600,
+            }, settings.auth_secret, algorithm="HS256")
+            citation = {**citation, "version_id": version, "provenance_proof": proof}
+        signed.append(citation)
+    return {**data, "citations": signed}
+
+
+def upstream_client(settings, owner):
+    token = settings.app_service_token.get_secret_value().strip()
+    if not token:
+        raise HTTPException(503, "托管问答和专题服务尚未配置")
+    if not IDENTITY.fullmatch(owner):
+        raise HTTPException(400, "当前账号标识不支持托管服务")
+    origin = urlsplit(settings.hosted_upstream_url)
+    if (origin.scheme not in {"http", "https"} or not origin.hostname or origin.username
+            or origin.password or origin.path not in {"", "/"} or origin.query or origin.fragment):
+        raise HTTPException(503, "托管服务地址配置无效")
+    return httpx.AsyncClient(base_url=origin.geturl(), headers={"Authorization": "Bearer " + token},
+                             timeout=15, follow_redirects=False, trust_env=False)
+
+
+def upstream_error(status):
+    return {
+        400: HTTPException(400, "托管服务未接受请求参数"),
+        404: HTTPException(404, "专题或任务不存在"),
+        429: HTTPException(429, "托管服务繁忙，请稍后重试"),
+    }.get(status, HTTPException(502, "托管服务暂不可用"))
+
+
+async def json_call(settings, owner, method, path, *, query=None, expected=200):
+    try:
+        async with upstream_client(settings, owner) as client:
+            options = {"params": {"user_id": owner}} if method == "GET" else {
+                "json": {"user_id": owner, "query": query}
+            }
+            response = await client.request(method, path, **options)
+            if response.status_code != expected:
+                raise upstream_error(response.status_code)
+            result = response.json()
+            if not isinstance(result, dict):
+                raise ValueError("Expected an object")
+            return result
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(502, "托管服务响应暂不可用") from exc
+
+
+async def sse_frames(response):
+    event, lines, size = "", [], 0
+    async for line in response.aiter_lines():
+        size += len(line.encode("utf-8")) + 1
+        if size > MAX_SSE_BYTES:
+            raise ValueError("Hosted SSE response is too large")
+        if not line:
+            if lines:
+                yield event, json.loads("\n".join(lines))
+            event, lines = "", []
+        elif line.startswith("event:"):
+            event = line[6:].lstrip()
+        elif line.startswith("data:"):
+            lines.append(line[5:].lstrip(" "))
+    if lines:
+        yield event, json.loads("\n".join(lines))
+
+
+async def stop_session(client, owner, session_id):
+    for delay in (0, 0.4, 1.0):
+        await asyncio.sleep(delay)
+        try:
+            response = await client.post(f"/api/v1/upstream/ask/sessions/{session_id}/stop",
+                                         json={"user_id": owner}, timeout=3)
+            if response.status_code in (200, 404):
+                return
+            if response.status_code != 503:
+                break
+        except httpx.TransportError:
+            continue
+    logger.warning("hosted_ask_stop_unconfirmed session_id=%s", session_id)
+
+
+async def ask(client, owner, query):
+    session_id, result, completed = None, None, False
+    try:
+        async with client.stream("POST", "/api/v1/upstream/ask", json={"user_id": owner, "query": query},
+                                 headers={"Accept": "text/event-stream"},
+                                 timeout=httpx.Timeout(ASK_TIMEOUT, connect=10)) as response:
+            if response.status_code != 200:
+                raise upstream_error(response.status_code)
+            if not response.headers.get("content-type", "").lower().startswith("text/event-stream"):
+                raise ValueError("Expected an SSE response")
+            async for event, data in sse_frames(response):
+                if not isinstance(data, dict):
+                    continue
+                if event == "session" and session_id is None:
+                    candidate = data.get("session_id")
+                    if not isinstance(candidate, str) or not RESOURCE_ID.fullmatch(candidate):
+                        raise ValueError("Invalid upstream session ID")
+                    session_id = candidate
+                elif event == "result":
+                    result = data
+                elif event == "done":
+                    completed = data.get("status") == "completed"
+                    if completed and result is not None:
+                        return result
+                    break
+                elif event == "error":
+                    break
+            raise HTTPException(502, "问雷达未返回完整结果，请稍后重试")
+    finally:
+        if session_id and not completed:
+            await stop_session(client, owner, session_id)
+
+
+async def wait_for_disconnect(request):
+    while not await request.is_disconnected():
+        await asyncio.sleep(0.25)
+
+
+def visible_topic(topic, owner):
+    return isinstance(topic, dict) and (
+        (topic.get("visibility") == "public" and topic.get("owner_user_id") is None)
+        or (topic.get("visibility") == "private" and topic.get("owner_user_id") == owner)
+    )
+
+
+def hosted_router(settings, db, config):
+    router = APIRouter(prefix="/api/v1/mobile")
+    auth = Auth(settings)
+
+    def authenticate(authorization: Annotated[str | None, Header()] = None):
+        return auth.user(authorization)
+
+    User = Annotated[str, Depends(authenticate)]
+    topics_path = "/api/v1/upstream/custom-topics"
+
+    @router.post("/ask", response_model=Envelope[dict])
+    async def hosted_ask(payload: HostedQuery, owner: User, request: Request):
+        try:
+            async with upstream_client(settings, owner) as client:
+                answer = asyncio.create_task(ask(client, owner, payload.query))
+                disconnect = asyncio.create_task(wait_for_disconnect(request))
+                try:
+                    done, _ = await asyncio.wait({answer, disconnect}, timeout=ASK_TIMEOUT,
+                                                 return_when=asyncio.FIRST_COMPLETED)
+                    if answer in done:
+                        data = sign_citations(settings, owner, await answer)
+                        return Envelope(data=data, coverage_statement=data.get("coverage_statement") or "",
+                                        mock=bool(data.get("mock")))
+                    if disconnect in done:
+                        raise HTTPException(499, "问答已取消")
+                    raise HTTPException(504, "问雷达超时，已请求停止")
+                finally:
+                    for task in (disconnect, answer):
+                        if not task.done():
+                            task.cancel()
+                        with suppress(asyncio.CancelledError):
+                            await task
+        except httpx.TimeoutException as exc:
+            raise HTTPException(504, "问雷达超时，已请求停止") from exc
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(502, "问雷达服务暂不可用") from exc
+
+    @router.get("/custom-topics", response_model=Envelope[dict])
+    async def list_topics(owner: User):
+        data = await json_call(settings, owner, "GET", topics_path)
+        items = data.get("items")
+        if not isinstance(items, list):
+            raise HTTPException(502, "托管专题列表格式有误")
+        return Envelope(data={"items": [topic for topic in items if visible_topic(topic, owner)]},
+                        mock=bool(data.get("mock")))
+
+    @router.post("/custom-topics", status_code=202, response_model=Envelope[dict])
+    async def create_topic(payload: HostedQuery, owner: User):
+        data = await json_call(settings, owner, "POST", topics_path, query=payload.query, expected=202)
+        if not isinstance(data.get("job_id"), str) or not RESOURCE_ID.fullmatch(data["job_id"]):
+            raise HTTPException(502, "托管专题未返回任务编号")
+        return Envelope(data=data, mock=bool(data.get("mock")))
+
+    @router.get("/custom-topics/jobs/{job_id}", response_model=Envelope[dict])
+    async def topic_job(job_id: str, owner: User):
+        if not RESOURCE_ID.fullmatch(job_id):
+            raise HTTPException(404, "专题或任务不存在")
+        data = await json_call(settings, owner, "GET", f"{topics_path}/jobs/{job_id}")
+        return Envelope(data=data, mock=bool(data.get("mock")))
+
+    @router.get("/custom-topics/{topic_id}", response_model=Envelope[dict])
+    async def topic_detail(topic_id: str, owner: User):
+        if not RESOURCE_ID.fullmatch(topic_id):
+            raise HTTPException(404, "专题或任务不存在")
+        data = await json_call(settings, owner, "GET", f"{topics_path}/{topic_id}")
+        if not visible_topic(data, owner):
+            raise HTTPException(404, "专题或任务不存在")
+        if isinstance(data.get("result"), dict):
+            data["result"] = sign_citations(settings, owner, data["result"])
+        return Envelope(data=data, mock=bool(data.get("mock")))
+
+    @router.post("/provenance/hosted", response_model=Envelope[dict])
+    async def hosted_provenance(payload: HostedCitation, owner: User):
+        from .evidence_adapter import inspected_evidence
+        from .reader_sources import safe_url
+        from .upstream import connect_mcp
+
+        try:
+            claims = jwt.decode(payload.proof, settings.auth_secret, algorithms=["HS256"],
+                                audience="bioradar-hosted-citation", options={"require": ["exp", "sub"]})
+            if claims["sub"] != owner or claims.get("version_id") != payload.version_id:
+                raise jwt.InvalidTokenError()
+        except jwt.InvalidTokenError:
+            raise HTTPException(404, "引用不存在或访问已过期") from None
+        try:
+            effective = config.effective(db).settings
+            async with asyncio.timeout(15), connect_mcp(effective) as transport:
+                raw = await transport.call("evidence_inspect", {"version_id": payload.version_id})
+            evidence = next((item for item in inspected_evidence(raw)
+                             if item["evidence_version_id"] == payload.version_id), None)
+        except Exception:
+            logger.warning("hosted_evidence_unavailable")
+            raise HTTPException(502, "原件服务暂不可用") from None
+        if not evidence or (settings.environment == "production" and evidence["is_preview"]):
+            raise HTTPException(404, "暂未取得对应版本的原件")
+        original = evidence["original"]
+        return Envelope(data={
+            "version_id": payload.version_id, "source_name": evidence["source_name"],
+            "original_url": safe_url(original.get("source_url") or original.get("url")),
+            "quoted_excerpt": evidence["summary"], "support_note": evidence["support_note"],
+        })
+
+    return router

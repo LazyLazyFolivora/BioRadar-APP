@@ -120,7 +120,7 @@ def publish_copy(db, session, source, payload, actor, settings):
     session.flush()
     public=session.get(Content,result["content_id"],with_for_update=True)
     if public.status == "published": return public
-    check_publication(session,public,settings)
+    check_publication(session,public,settings,automatic=actor=="system:allowlist")
     previous = public.status
     public.status,public.published_at="published",now()
     public.moderation_revision+=1

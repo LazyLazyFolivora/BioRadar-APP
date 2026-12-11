@@ -29,14 +29,16 @@ import java.util.regex.Pattern;
 final class MobileApi {
     private static final Set<String> IMAGE_TYPES = Set.of("image/png", "image/jpeg", "image/svg+xml", "image/webp", "image/gif");
     private static final int MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
-    private static final Pattern MEDIA_ROUTE = Pattern.compile("/api/v1/mobile/media/[a-f0-9]{64}");
+    private static final Pattern MEDIA_ROUTE = Pattern.compile("/api/v1/mobile/media/(?:[a-f0-9]{64}|m-[0-9]{1,18})");
     private final WebView webView;
     private final AppUpdater updater;
     private final ExecutorService executor = Executors.newFixedThreadPool(3);
+    private final Map<String, PendingRequest> requests = new ConcurrentHashMap<>();
     private volatile boolean closed;
     private volatile MediaSession mediaSession;
 
     private record MediaSession(URI origin, String token, String key, Set<HttpURLConnection> connections) {}
+    private static final class PendingRequest { volatile HttpURLConnection connection; }
 
     MobileApi(WebView webView, AppUpdater updater) {
         this.webView = webView;
@@ -62,7 +64,17 @@ final class MobileApi {
 
     @JavascriptInterface
     public synchronized void request(String id, String base, String route, String method, String body, String token) {
-        if (!closed) executor.execute(() -> execute(id, base, route, method, body, token));
+        if (closed) return;
+        PendingRequest pending = new PendingRequest();
+        if (requests.putIfAbsent(id, pending) == null) {
+            executor.execute(() -> execute(id, base, route, method, body, token, pending));
+        }
+    }
+
+    @JavascriptInterface
+    public void cancelRequest(String id) {
+        PendingRequest pending = requests.remove(id);
+        if (pending != null && pending.connection != null) pending.connection.disconnect();
     }
 
     @JavascriptInterface
@@ -160,17 +172,20 @@ final class MobileApi {
         }
     }
 
-    private void execute(String id, String base, String route, String method, String body, String token) {
+    private void execute(String id, String base, String route, String method, String body, String token,
+                         PendingRequest pending) {
         HttpURLConnection connection = null;
         try {
             URI origin = URI.create(base);
             URI path = URI.create(route);
             validate(origin, path, method);
             connection = (HttpURLConnection) origin.resolve(path).toURL().openConnection();
+            pending.connection = connection;
+            if (closed || requests.get(id) != pending) return;
             connection.setInstanceFollowRedirects(false);
             connection.setRequestMethod(method);
             connection.setConnectTimeout(10_000);
-            connection.setReadTimeout(60_000);
+            connection.setReadTimeout(path.getPath().equals("/api/v1/mobile/ask") ? 165_000 : 60_000);
             connection.setRequestProperty("X-Client-Version", "bioradar-mobile/1.0");
             if (!token.isEmpty()) connection.setRequestProperty("Authorization", "Bearer " + token);
             if (method.equals("POST")) {
@@ -225,6 +240,7 @@ final class MobileApi {
                 throw new IllegalStateException(impossible);
             }
         } finally {
+            requests.remove(id, pending);
             if (connection != null) connection.disconnect();
         }
     }
@@ -264,6 +280,7 @@ final class MobileApi {
     synchronized void close() {
         closed = true;
         setMediaSession("", "");
+        for (String id : requests.keySet()) cancelRequest(id);
         executor.shutdownNow();
     }
 }

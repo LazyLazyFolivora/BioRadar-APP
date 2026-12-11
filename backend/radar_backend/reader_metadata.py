@@ -29,7 +29,10 @@ LEAD_FIELDS = (
 
 def project_cards(cards):
     from .media import cards_media
+    from .navigation import TOPIC_ALIASES
     tags, comments, mentions, labels, columns, leads = {}, {}, [], [], [], []
+    topics = set()
+    preprint = False
     for card in cards:
         for tag in card.get("entity_tags") or []:
             if isinstance(tag, dict) and all(
@@ -43,6 +46,10 @@ def project_cards(cards):
         column = card.get("column_code")
         if isinstance(column, str) and column and column not in columns:
             columns.append(column)
+        for topic in [card.get("topic_id"), *(card.get("watchlist_ids") or [])]:
+            if isinstance(topic, str) and topic in TOPIC_ALIASES:
+                topics.add(TOPIC_ALIASES[topic])
+        preprint |= bool(card.get("preprint_notice") or card.get("is_preprint") is True)
         for comment in card.get("commentary") or []:
             if isinstance(comment, dict) and isinstance(comment.get("commentary_id"), str):
                 comments[comment["commentary_id"]] = {
@@ -58,9 +65,11 @@ def project_cards(cards):
         "unlinked_mentions": mentions,
         "upstream_labels": labels,
         "columns": columns,
+        "upstream_topics": sorted(topics),
+        "preprint_notice": "预印本，未经同行评议" if preprint else None,
         "column_code": columns[0] if len(columns) == 1 else None,
         "card_kind": "lead"
-        if leads
+        if any(c.get("card_type") == "lead_card" for c in cards)
         else "judgment"
         if any(c.get("card_type") == "judgment_card" for c in cards)
         else "fact",
@@ -93,6 +102,7 @@ def public_metadata(data, read_at=None):
         "entity_tags": data.get("entity_tags", []),
         **({"column_code": data["column_code"]} if isinstance(data.get("column_code"), str) else {}),
         "card_kind": data.get("card_kind", "fact"),
+        "preprint_notice": data.get("preprint_notice"),
         "commentary_count": len(comments),
         "new_commentary_count": unread,
         "has_new_commentary": unread > 0,

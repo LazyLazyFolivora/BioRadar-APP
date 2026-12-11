@@ -19,6 +19,7 @@ from .documents import BEIJING, decorate_summaries, document_v11, receive, summa
 from .dashboard import DashboardStore, dashboard_router
 from .jobs import Jobs
 from .insight_reports import insight_reports_router
+from .navigation import HOME_COLUMNS, OFFICIAL_BY_ID, TOPIC_ALIASES, TOPIC_NAVIGATION, local_official_topic
 from .schemas import (
     ArticlePage,
     BriefChannelRequest,
@@ -73,6 +74,9 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     from .mobile_v11 import mobile_router
 
     app.include_router(mobile_router(db, config, contents, topics))
+    from .hosted_upstream import hosted_router
+
+    app.include_router(hosted_router(settings, db, config))
     app.include_router(insight_reports_router(settings))
     app.include_router(dashboard_router(settings, dashboards))
     app.include_router(app_updates_router(releases))
@@ -257,6 +261,8 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
             "generated_content": True,
             "async_jobs": True,
             "is_demo": effective.mcp_mode == "fixture" or effective.llm_mode == "fixture",
+            "home_columns": HOME_COLUMNS,
+            "hosted_topics": bool(settings.app_service_token.get_secret_value()),
         }
         return Envelope(data=result)
 
@@ -272,7 +278,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
         page: int | None = Query(None, ge=1, le=10000),
         page_size: int | None = Query(None, ge=1, le=100),
         kind: str = "all",
-        topic_id: UUID | None = None,
+        topic_id: str | None = Query(None, max_length=128),
         since: str | None = None,
         category: str = "all",
         track: str = "all",
@@ -289,18 +295,27 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
             raise HTTPException(422, "since 应为北京时间日期或时间") from exc
         filters = scope_filter(space_code, park_name, pool_id)
         filters.update({k: v for k, v in {"category": category, "track": track}.items() if v != "all"})
+        if topic_id == "news_home":
+            topic_id = None
+        upstream_topic = TOPIC_ALIASES.get(topic_id)
+        if topic_id and not upstream_topic:
+            try:
+                topic_id = str(UUID(topic_id))
+            except ValueError as exc:
+                raise HTTPException(404, "专题不存在") from exc
         selected = contents.page(
             owner,
             limit=page_size or limit,
             cursor=cursor,
             scope=filters,
             interests=interests,
-            topic_id=str(topic_id) if topic_id else None,
+            topic_id=None if upstream_topic else topic_id,
+            upstream_topic=upstream_topic,
             include_withdrawn=True,
             page_number=page or (None if cursor else 1),
             since=since_date,
             document_kind=kind,
-            brief_only=True,
+            brief_only=not upstream_topic,
             column=column,
             label=label,
         )
@@ -418,18 +433,22 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
             from .topic_directory import reader_directory
             result = reader_directory(db, config, owner, view=view, scope=scope, limit=limit,
                                       offset=offset, pinned_only=pinned_only)
-            return Envelope(data=result, mock=any(
+            return Envelope(data={**result, **TOPIC_NAVIGATION}, mock=any(
                 (item["latest_report"] or {}).get("is_demo") for item in result["live_topics"]))
 
         available = topics.list(owner, scope)
         reports = []
         if topic_id and topic_id != "all":
-            try:
-                topic_id = str(UUID(topic_id))
-            except ValueError as exc:
-                raise HTTPException(422, "专题 ID 必须是 UUID") from exc
-            topics.get(topic_id, owner)
-            reports = contents.page(owner, topic_id=topic_id, include_withdrawn=True).items
+            canonical = TOPIC_ALIASES.get(topic_id)
+            if canonical:
+                reports = contents.page(owner, upstream_topic=canonical, include_withdrawn=True).items
+            else:
+                try:
+                    topic_id = str(UUID(topic_id))
+                except ValueError as exc:
+                    raise HTTPException(422, "专题 ID 必须是 UUID 或官方编号") from exc
+                topics.get(topic_id, owner)
+                reports = contents.page(owner, topic_id=topic_id, include_withdrawn=True).items
         else:
             for t in available[:20]:
                 reports.extend(
@@ -443,6 +462,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
             mock=any(r.is_demo for r in reports),
             data={
                 "live_topics": available,
+                **TOPIC_NAVIGATION,
                 "reports": [
                     {
                         **r,
@@ -456,12 +476,26 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
             },
         )
 
-    @app.get(PREFIX + "/topics/{topic_id}", response_model=Envelope[TopicDetail])
+    @app.get(PREFIX + "/topics/{topic_id}", response_model=Envelope[TopicDetail] | Envelope[dict])
     def topic_detail(
-        topic_id: UUID, owner: User, cursor: str | None = Query(None, max_length=2000),
+        topic_id: str, owner: User, cursor: str | None = Query(None, max_length=2000),
         limit: int = Query(20, ge=1, le=100)
     ):
-        topic = topics.get(str(topic_id), owner)
+        canonical = TOPIC_ALIASES.get(str(topic_id))
+        if canonical:
+            topic_info = OFFICIAL_BY_ID[canonical]
+            page = contents.page(owner, upstream_topic=canonical, limit=limit, cursor=cursor)
+            with db.session() as session:
+                local = local_official_topic(session, canonical)
+                subscription = session.get(TopicSubscription, (owner, local.id)) if local else None
+            return Envelope(data={**topic_info, "title": topic_info["label"], "source": "platform",
+                                  "follow_supported": local is not None,
+                                  "subscribed": bool(subscription and subscription.push),
+                                  "reports": page.model_dump(mode="json")})
+        try:
+            topic = topics.get(str(UUID(str(topic_id))), owner)
+        except ValueError as exc:
+            raise HTTPException(404, "专题不存在") from exc
         page = contents.page(owner, topic_id=topic.id, limit=limit, cursor=cursor)
         latest = contents.page(owner, topic_id=topic.id, limit=1).items if cursor else page.items
         with db.session() as session:

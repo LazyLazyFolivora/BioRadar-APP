@@ -1,7 +1,7 @@
 'use strict';
 
 const generatedFeed = { mine: false, cursors: [null], page: 1, submitted: null, processing: new Set() };
-const readerColumns = { regulatory: '监管', industry: '产业', clinical: '临床', research: '科研', frontline: '一线' };
+const readerColumns = { frontline: '一线', regulatory: '监管', clinical: '临床', research: '科研', pharmacy: '药学', industry: '产业' };
 
 function entityTagChips(tags) {
   return node('div', 'entity-tags', ...list(tags).map(tag => button(tag.label || '相关内容', () => openTagPage(tag.tag_id), 'entity-tag')));
@@ -126,7 +126,7 @@ function citationNumbers(ids, byCard) {
   return [...new Set(list(ids).flatMap(id => byCard.get(id) || []))];
 }
 
-function citedProse(value, ids, byCard, byNumber) {
+function citedProse(value, ids, byCard, byNumber, source = sourceButton) {
   const text = readerProse(value);
   const allowed = new Set(citationNumbers(ids, byCard));
   if (!allowed.size) return [text];
@@ -138,18 +138,18 @@ function citedProse(value, ids, byCard, byNumber) {
     if (!numbers.length) continue;
     parts.push(text.slice(start, match.index));
     for (const number of numbers) {
-      if (!used.has(number)) parts.push(sourceButton(number));
+      if (!used.has(number)) parts.push(source(number));
       used.add(number);
     }
     start = match.index + match[0].length;
   }
   parts.push(text.slice(start));
   const unplaced = [...allowed].filter(number => !used.has(number));
-  if (unplaced.length) parts.unshift(node('span', 'article-block-sources', '来源 ', ...unplaced.map(sourceButton)));
+  if (unplaced.length) parts.unshift(node('span', 'article-block-sources', '来源 ', ...unplaced.map(source)));
   return parts;
 }
 
-function renderDocumentBlocks(article, byCard = new Map(), byNumber = new Map()) {
+function renderDocumentBlocks(article, byCard = new Map(), byNumber = new Map(), source = sourceButton) {
   const citations = new Map(list(article.citations).map(c => [c.id, c]));
   function supportNotes(ids) {
     const result = new Set();
@@ -162,10 +162,10 @@ function renderDocumentBlocks(article, byCard = new Map(), byNumber = new Map())
     return [...result].map(text => node('span', 'article-support-note article-limitation', text));
   }
   function prose(text, ids) {
-    return [...citedProse(text, ids, byCard, byNumber), ...supportNotes(ids)];
+    return [...citedProse(text, ids, byCard, byNumber, source), ...supportNotes(ids)];
   }
   function footnotes(ids) {
-    return node('span', 'article-footnotes', ...citationNumbers(ids, byCard).map(sourceButton), ...supportNotes(ids));
+    return node('span', 'article-footnotes', ...citationNumbers(ids, byCard).map(source), ...supportNotes(ids));
   }
   return list(article.blocks).flatMap(block => {
     let element;
@@ -182,8 +182,10 @@ function renderDocumentBlocks(article, byCard = new Map(), byNumber = new Map())
       case 'figure': {
         const media = node('div');
         element = node('figure', 'article-figure', media, node('figcaption', '', block.caption),
-          block.attribution && node('p', 'article-image-credit', block.attribution), footnotes([block.citation_id]));
-        if (block.media_sha256) loadMedia(media, block.media_sha256, block.caption || '资料配图');
+          (block.license || block.attribution) && node('p', 'article-image-credit',
+            [block.license, block.attribution].filter(Boolean).join(' · ')), footnotes([block.citation_id]));
+        const handle = block.media_handle || block.media_sha256;
+        if (handle) loadMedia(media, handle, block.caption || '资料配图', { hideOnError: true });
         break;
       }
       case 'callout': element = node('aside', 'document-change', block.text); break;
@@ -333,26 +335,41 @@ async function renderGeneratedFeed(background = false, receivedJobs = null) {
   const target = $('pulseSignalList');
   const mine = generatedFeed.mine;
   const firstPage = mine && generatedFeed.cursors.length === 1;
-  const category = node('select', 'form-field');
-  category.setAttribute('aria-label','快讯分类');
-  for (const [key,label] of [['all','全部分类'],['reg','监管审评'],['clinical','临床进展'],['industry','产业动态'],['rd','科研进展'],['pharm','药学与质量'],['frontline','一线线索']]) {
-    const option = node('option','',label); option.value = key; category.append(option);
-  }
-  category.value = state.pulseCategory || 'all';
-  category.onchange = () => { state.pulseCategory = category.value; generatedFeed.page = 1; renderGeneratedFeed(); };
+  const columns = mobileApi.homeColumns || Object.entries(readerColumns).map(([column_code, label]) => ({column_code, label}));
+  const selectedColumn = columns.find(item => item.column_code === generatedFeed.column);
+  const columnNav = node('nav', 'reader-tabs home-columns', ...columns.map(item => {
+    const selected = selectedColumn === item;
+    const control = button(item.label, () => {
+      generatedFeed.column = selected ? '' : item.column_code;
+      generatedFeed.label = ''; generatedFeed.page = 1; renderGeneratedFeed();
+    }, selected ? 'active' : '');
+    control.setAttribute('aria-pressed', String(selected));
+    return control;
+  }));
+  columnNav.setAttribute('aria-label', '首页栏目');
+  const labels = node('div', 'entity-tags', ...list(selectedColumn?.labels).map(label => {
+    const selected = generatedFeed.label === label;
+    const control = button(label, () => {
+      generatedFeed.label = selected ? '' : label;
+      generatedFeed.page = 1; renderGeneratedFeed();
+    }, selected ? 'chip active' : 'chip');
+    control.setAttribute('aria-pressed', String(selected));
+    return control;
+  }));
   const toolbar = node('div', '', readerTabs(mine ? 'mine' : 'recommended', key => {
     generatedFeed.mine = key === 'mine'; generatedFeed.cursors = [null]; generatedFeed.page = 1; renderGeneratedFeed();
   }), node('div', 'brief-list-tools', ...(mine
     ? [button('关注的主题', () => openMySubscriptions()), button('定时生成计划', () => openBriefChannels())]
-    : [category, button('按主题浏览', () => openTopicLibrary('brief'))])));
+    : [button('按主题浏览', () => openTopicLibrary('brief'))])),
+    !mine && columnNav, !mine && labels);
   if (!background) target.replaceChildren(toolbar, notice('加载快讯…'));
   const jobParams = { kind: 'brief', limit: 30 };
   try {
     const jobRequest = firstPage && !receivedJobs ? mobileApi.request('/jobs', { params: jobParams }).catch(() => null) : null;
     const params = mine ? { limit:20, ...(generatedFeed.cursors.at(-1) ? {cursor:generatedFeed.cursors.at(-1)} : {}) }
       : { page:generatedFeed.page, page_size:20,
-        ...({reg:{column:'regulatory'},industry:{column:'industry'},clinical:{column:'clinical'},rd:{column:'research'},
-          frontline:{column:'frontline'},pharm:{label:'药学与质量'}}[state.pulseCategory] || {}) };
+        ...(selectedColumn ? {column:selectedColumn.column_code} : {}),
+        ...(selectedColumn && generatedFeed.label ? {label:generatedFeed.label} : {}) };
     const [feed, jobResponse] = await Promise.all([mobileApi.request(mine ? '/articles/mine' : '/feed', {params}), jobRequest]);
     if (!current('generated-feed', serial)) return;
     const jobs = list(receivedJobs || jobResponse?.data).filter(job => job.kind === 'brief');
@@ -435,14 +452,16 @@ function acceptBriefSubmission(job) {
 }
 
 function generatedArticleCard(item, briefGroup = null) {
-  const cover = item.cover_media_sha256 ? node('div', 'article-cover') : null;
-  if (cover) loadMedia(cover, item.cover_media_sha256, item.cover_media?.caption || '来源配图');
+  const handle = item.cover_media?.handle || item.cover_media_sha256;
+  const cover = handle ? node('div', 'article-cover') : null;
+  if (cover) loadMedia(cover, handle, item.cover_media?.caption || '来源配图', { hideOnError: true });
   const card = node('article', 'card content-article',
     cover,
     button(item.title, () => openGeneratedArticle(item.doc_id || item.id, item.doc_type === 'report' || item.kind === 'topic_report'), 'text-button content-title'),
     node('p', 'content-preview', item.lead || item.summary),
     node('div', 'content-tags', item.withdrawn ? pill('已撤回', 'clue') : item.has_correction && pill('已更正', 'clue'), item.is_demo && pill('合成测试', 'clue'),
-      readerColumns[item.column_code] && pill(readerColumns[item.column_code]), item.card_kind === 'lead' && pill('线索 · 未经官方证实', 'clue'),
+      readerColumns[item.column_code] && pill(readerColumns[item.column_code]), item.card_kind === 'lead' && pill('前沿线索·未核', 'clue'),
+      item.preprint_notice && pill('预印本，未经同行评议', 'clue'),
       ...list(item.tags).filter(t => t !== readerColumns[item.column_code]).slice(0,3).map(t => pill(t))),
     node('div', 'brief-card-meta inline-status', readerTime(item.published_at), briefGroup && '可阅读'));
   if (briefGroup) card.dataset.briefId = briefGroup;
@@ -563,6 +582,7 @@ async function openGeneratedArticle(id, report = false) {
     const body = node('article', 'reader-article' + (report ? ' reader-report' : '') + (article.withdrawn ? ' withdrawn-document' : ''),
       node('div', 'article-kicker', report ? '专题研究' : '药研快讯'),
       node('h2', '', article.title),
+      article.preprint_notice && notice('预印本，未经同行评议', 'coverage'),
       ...(article.is_demo || response.mock ? [notice('演示数据：用于验收流程，不代表真实行业事件。', 'coverage')] : []),
       node('div', 'article-meta', article.published_at ? '发布于 ' + readerTime(article.published_at) + '（北京时间）' : ''),
       ...documentNotices(article),

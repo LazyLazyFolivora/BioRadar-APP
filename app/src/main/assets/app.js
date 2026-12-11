@@ -333,8 +333,9 @@ function reportCard(report) {
     node('div', 'report-desc', report.lead || report.summary),
     node('div', 'report-foot', list(report.badges).map(label => pill(label, 'teal')), !mobileApi.contentBackend && checkBadge(report.biocheck_status),
       node('span', '', readerTime(report.published_at))));
-  const thumb = report.cover_media_sha256 && node('div', 'report-thumb');
-  if (thumb) loadMedia(thumb, report.cover_media_sha256, '研报配图');
+  const handle = report.cover_media?.handle || report.cover_media_sha256;
+  const thumb = handle && node('div', 'report-thumb');
+  if (thumb) loadMedia(thumb, handle, '研报配图', { hideOnError: true });
   const card = node('article', 'card report-card', detail, thumb);
   if (report.content_available || report.doc_type === 'report' || report.kind === 'topic_report') {
     detail.append(button('阅读正文', () => openGeneratedArticle(report.doc_id || report.id || report.report_id, true)));
@@ -601,7 +602,9 @@ function setAiMode(mode) {
   const hint = $('aiModeHint');
   if (hint) hint.textContent = mode === 'deep' ? '围绕一个问题综合证据与线索' : '查询对象、事件和可核对的计数';
 }
+let activeAsk;
 function resetChat() {
+  activeAsk?.abort();
   state.conversation = null;
   state.chatTurn++;
   $('recommendBox').style.display = '';
@@ -652,19 +655,23 @@ function sendCustomAsk() {
 }
 async function askRadar(query) {
   if (!query) return;
+  activeAsk?.abort();
+  const controller = new AbortController();
+  activeAsk = controller;
   const turn = ++state.chatTurn;
   const feed = $('chatFeed');
   if (!state.conversation) feed.replaceChildren();
   $('recommendBox').style.display = 'none';
   const send = document.querySelector('.ai-send-btn');
   send.disabled = true;
-  const output = node('div', 'bubble-ai', notice('正在查找相关证据…'));
+  const output = node('div', 'bubble-ai', notice('正在查找相关证据…'),
+    button('停止问答', () => controller.abort()));
   feed.append(node('div', 'bubble-user', query), output);
   output.scrollIntoView({ block: 'nearest' });
   try {
     const response = await mobileApi.request('/ask', { body: {
       query, mode: state.mode, conversation_id: state.conversation, space_code: state.scope.space_code
-    } });
+    }, signal: controller.signal });
     if (turn !== state.chatTurn) return;
     const answer = response.data || {};
     state.conversation = answer.conversation_id || null;
@@ -677,20 +684,26 @@ async function askRadar(query) {
       node('li', '', part.text, list(part.citation_ids).map(id => citationButton(id)))));
     const facts = list(answer.facts);
     const clues = list(answer.clues);
+    const blocks = list(answer.answer_blocks).length ? hostedResultBlocks(answer, false) : [];
     output.replaceChildren(...[overlapStatus(response), answer.routed_engine && node('div', 'ai-trust-head',
       answer.routed_engine, checkBadge(answer.biocheck_status)),
       facts.length && nature('fact'), facts.length && passages(facts),
       clues.length && nature('clue'), clues.length && passages(clues),
-      !facts.length && !clues.length && fallbackEmpty(response, '暂未找到可展示的结论。'),
-      citations.size && node('div', 'source-carousel', [...citations.keys()].map(id => citationButton(id))),
-      (facts.length || clues.length) && button('把此问题转为活专题', () => openMcpBuilder(query))
+      ...blocks,
+      !facts.length && !clues.length && !blocks.length && fallbackEmpty(response, '暂未找到可展示的结论。'),
+      citations.size && !blocks.length && node('div', 'source-carousel', [...citations.keys()].map(id => citationButton(id))),
+      (facts.length || clues.length || blocks.length) && button('把此问题转为活专题', () =>
+        mobileApi.hostedTopics ? openHostedTopicComposer(query) : openMcpBuilder(query))
     ].filter(Boolean));
   } catch (error) {
-    if (turn === state.chatTurn) output.replaceChildren(notice(message(error), '', () => askRadar(query)));
+    if (turn === state.chatTurn) output.replaceChildren(controller.signal.aborted
+      ? notice('问答已停止。') : notice(message(error), '', () => askRadar(query)));
   } finally {
+    if (activeAsk === controller) activeAsk = null;
     if (turn === state.chatTurn) send.disabled = false;
   }
 }
+window.addEventListener('pagehide', () => activeAsk?.abort());
 
 function openSearch() {
   openLayer('searchOverlay');
@@ -805,8 +818,11 @@ function renderObjectLayer(layer, coverage = null) {
   $('objPageBody').replaceChildren(...[head, coverage, ...[section].flat(), objectGraph(data.one_hop_graph)].filter(Boolean));
 }
 
-async function loadMedia(target, key, title) {
-  function unavailable() { target.replaceChildren(node('div', 'inline-status', '原图暂不可用。')); }
+async function loadMedia(target, key, title, { hideOnError = false } = {}) {
+  function unavailable() {
+    if (hideOnError) (target.closest('figure') || target).remove();
+    else target.replaceChildren(node('div', 'inline-status', '原图暂不可用。'));
+  }
   try {
     const link = mobileApi.linkedImageUrl(key);
     const src = link || await mobileApi.request('/media/' + encodeURIComponent(key));
@@ -820,7 +836,7 @@ async function loadMedia(target, key, title) {
     target.replaceChildren(image);
   } catch { unavailable(); }
 }
-async function openProvenance(id) {
+async function openProvenance(id, proof) {
   if (!id) return;
   const serial = nextSerial('provenance');
   const target = $('provSheetContent');
@@ -828,7 +844,8 @@ async function openProvenance(id) {
   openLayer('provBackdrop');
   target.replaceChildren(heading, notice('加载原件信息…'));
   try {
-    const response = await mobileApi.request('/provenance/' + encodeURIComponent(id));
+    const response = proof ? await mobileApi.request('/provenance/hosted', {body:{version_id:id, proof}})
+      : await mobileApi.request('/provenance/' + encodeURIComponent(id));
     if (!current('provenance', serial)) return;
     const data = response.data;
     if (!statusHasDetails(response) || data?.version_id !== id) {
@@ -861,7 +878,7 @@ async function openProvenance(id) {
     }
     target.replaceChildren(heading, details);
   } catch (error) {
-    if (current('provenance', serial)) target.replaceChildren(heading, notice(message(error), '', () => openProvenance(id)));
+    if (current('provenance', serial)) target.replaceChildren(heading, notice(message(error), '', () => openProvenance(id, proof)));
   }
 }
 function closeProvenance() { nextSerial('provenance'); closeLayer('provBackdrop'); }

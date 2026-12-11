@@ -784,6 +784,7 @@ button:enabled:active {
 .reader-tabs { display:flex; gap:4px; padding:4px; margin:12px 0; background:var(--bg-app,#eef2f6); border-radius:12px; }
 .reader-tabs button { flex:1; padding:10px 16px; border:0; border-radius:9px; background:transparent; color:var(--text-2); font:inherit; font-weight:600; }
 .reader-tabs button.active { background:var(--bg-card,#fff); color:var(--text-1); box-shadow:0 1px 4px #12213712; }
+.home-columns button { min-width:0; min-height:44px; padding:8px 0; white-space:nowrap; }
 .reader-intro { color:var(--text-2); font-size:13px; line-height:1.7; margin:12px 0; }
 .reader-auto-toggle { display:flex; align-items:center; gap:9px; padding:16px 0 8px; font-weight:600; }
 .reader-auto-toggle input { width:19px; height:19px; accent-color:#168f88; }

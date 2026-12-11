@@ -16,7 +16,7 @@ import test_library
 from radar_backend.config import ROOT
 from radar_backend.generation import Pipeline
 from radar_backend.library import CurateRequest
-from radar_backend.storage import Content, ContentReuse, GenerationJob, PublicationRule, UserContentReview, now
+from radar_backend.storage import AdminAudit, Content, ContentReuse, GenerationJob, PublicationRule, UserContentReview, now
 from radar_backend.user_content import RuleRequest, ReviewRequest, list_user_content, review_content, save_rule, user_detail
 
 
@@ -31,9 +31,11 @@ class UserPublicationTests(unittest.TestCase):
     def submit(self):
         return self.jobs.submit(kind="brief",owner="A",key=str(uuid4()),prompt="研究监管进展",scope={})
 
-    def finish(self, submitted):
+    def finish(self, submitted, *, title=None):
         job=self.jobs.claim(submitted.id)
         output=asyncio.run(Pipeline(self.settings,self.db).run(job.input_json,"A"))
+        if title is not None:
+            output["draft"]["title"]=title
         self.assertTrue(self.jobs.finish(job,output))
         with self.db.session() as session:
             return session.get(GenerationJob,job.id).result_content_id
@@ -77,6 +79,44 @@ class UserPublicationTests(unittest.TestCase):
         self.assertIsNone(detail["public_id"])
         with self.db.session() as session:
             self.assertEqual(session.scalar(sa.select(sa.func.count()).select_from(ContentReuse)),0)
+
+    def test_political_hit_holds_allowlist_and_manual_approval(self):
+        import ahocorasick
+
+        term="测试红线"
+        automaton=ahocorasick.Automaton()
+        automaton.add_word(term,(len(term),"政治类型",False))
+        automaton.make_automaton()
+        self.rule()
+        with patch("radar_backend.content_moderation.load_lexicon",
+                   return_value=(automaton,"fixture")):
+            identity=self.finish(self.submit(),title=term)
+            detail=user_detail(self.db,identity)
+            self.assertEqual(detail["status"],"pending")
+            self.assertIn("命中政治红线",detail["review_reason"])
+            self.assertEqual(self.contents.detail(identity,"A").source,"user")
+            request=ReviewRequest(action="approve",expected_revision=1,expected_moderation_revision=1,
+                expected_review_revision=detail["review_revision"],title="公开主题",prompt="持续关注研究进展")
+            with self.assertRaisesRegex(HTTPException,"命中政治红线"):
+                review_content(self.db,self.settings,identity,request,"editor")
+        self.assertIsNone(user_detail(self.db,identity)["public_id"])
+
+    def test_platform_auto_publish_preserves_draft_when_scanner_is_unavailable(self):
+        submitted=self.jobs.submit(kind="brief",owner=None,key=str(uuid4()),prompt="研究监管进展",
+                                   scope={},publication_mode="auto")
+        job=self.jobs.claim(submitted.id)
+        output=asyncio.run(Pipeline(self.settings,self.db).run(job.input_json,None))
+        with patch("radar_backend.content_moderation.load_lexicon",side_effect=FileNotFoundError):
+            self.assertTrue(self.jobs.finish(job,output))
+        with self.db.session() as session:
+            finished=session.get(GenerationJob,job.id)
+            draft=session.get(Content,finished.result_content_id)
+            self.assertEqual(finished.status,"succeeded")
+            self.assertEqual(draft.status,"draft")
+            self.assertIsNone(draft.published_at)
+            audit=session.scalar(sa.select(AdminAudit).where(AdminAudit.object_id==draft.id,
+                AdminAudit.action=="publication.held"))
+            self.assertIn("词库暂不可用",audit.details["reason"])
 
     def test_auto_updates_reuse_theme_and_respect_archived_theme(self):
         self.rule()

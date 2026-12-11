@@ -336,6 +336,26 @@ class LibraryTests(unittest.TestCase):
             row.status, row.result_content_id = "succeeded", content.id
         return content
 
+    def test_official_alias_uses_published_card_membership_and_existing_subscription_topic(self):
+        from radar_backend.navigation import TOPIC_ALIASES, local_official_topic
+
+        private = self.source()
+        curated = self.library.curate(private.id, CurateRequest(title="公开主题", prompt="公开研究需求",
+            expected_revision=1, expected_moderation_revision=1), "editor")
+        with self.db.session.begin() as session:
+            public = session.get(Content, curated["content_id"])
+            public.status, public.published_at = "published", now()
+            citation = session.get(ContentCitation, (public.id, 1, 1))
+            citation.snapshot_json = {**citation.snapshot_json, "topic_id": "adc_global_biweekly"}
+            revision = session.get(ContentRevision, (public.id, 1))
+            revision.document_json = {"columns": ["pharmacy"], "upstream_labels": ["制剂递送"]}
+        canonical = TOPIC_ALIASES["adc_global_biweekly"]
+        rows = self.contents.page("B", upstream_topic=canonical, column="pharmacy", label="制剂递送").items
+        self.assertEqual([row.id for row in rows], [curated["content_id"]])
+        self.assertFalse(self.contents.page("B", upstream_topic=canonical, label="化学药").items)
+        with self.db.session() as session:
+            self.assertEqual(local_official_topic(session, canonical).id, curated["topic_id"])
+
     def test_curate_copies_reviewed_version_no_model_or_owner_change(self):
         source = self.source()
         payload = CurateRequest(title="公开主题", prompt="公开研究需求", expected_revision=1, expected_moderation_revision=1)
