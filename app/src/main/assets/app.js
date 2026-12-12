@@ -547,15 +547,13 @@ async function loadCalendar() {
   try {
     const category = state.calendarType;
     const response = await mobileApi.request('/calendar', { params: {
-      ...state.scope, month, type: ['reg', 'js'].includes(category) ? 'all' : category,
+      ...state.scope, month, type: category,
       space_code: category === 'js' ? '320000' : state.scope.space_code
     } });
     if (!current('calendar', serial)) return;
     state.calendarNotice = response;
     state.calendarEntries = list(response.data?.milestones).filter(item => typeof item.date === 'string'
-      && item.date.startsWith(month + '-')
-      && (category !== 'js' || item.is_js !== false)
-      && (category !== 'reg' || ['reg', 'tcm'].includes(item.type)));
+      && item.date.startsWith(month + '-'));
     renderCalendar();
   } catch (error) {
     if (current('calendar', serial)) target.replaceChildren(notice(message(error), '', loadCalendar));

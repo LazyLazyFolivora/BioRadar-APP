@@ -50,6 +50,20 @@ def mobile_router(db, config, contents, topics):
 
     User = Annotated[str, Depends(user)]
 
+    @router.get("/calendar", response_model=Envelope[dict])
+    async def calendar(
+        owner: User,
+        month: str = Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$"),
+        type: Literal["all", "js", "patent", "trial", "reg", "tcm"] = "all",
+    ):
+        from .calendar import mobile_calendar, month_dates
+
+        try:
+            first, last = month_dates(month)
+        except ValueError as exc:
+            raise HTTPException(422, "月份无效") from exc
+        return await mobile_calendar(db, config, owner, first, last, type)
+
     @router.get("/media/{handle}")
     def media_image(handle: str, owner: User):
         from .media import authorized_image

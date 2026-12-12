@@ -272,7 +272,7 @@ const mobileApi = (() => {
       'normal', '演示口径 · 仅用来展示区域对标和季度趋势。');
     if (path === '/calendar') {
       const milestones = sample.calendar.milestones.filter(item => item.date.startsWith(q.month)
-        && (!q.type || q.type === 'all' || item.type === q.type));
+        && (!q.type || q.type === 'all' || (q.type === 'js' ? item.is_js === true : item.type === q.type)));
       return result({ milestones });
     }
     if (path === '/objects/search') {
