@@ -73,7 +73,9 @@ def validate(config):
         "ci_workflow",
         "github_token_file",
     }
-    require(isinstance(config, dict) and set(config) == keys, "配置字段缺失或未知，请对照模板")
+    require(isinstance(config, dict) and keys <= set(config) <= keys | {"publish_web"},
+            "配置字段缺失或未知，请对照模板")
+    require(type(config.get("publish_web", False)) is bool, "publish_web 必须是布尔值")
     for key in ("repo_dir", "service_user", "branch", "github_repo", "ci_workflow", "github_token_file"):
         require(isinstance(config[key], str), f"{key} 必须是字符串")
     for key in ("repo_dir", "github_token_file"):
@@ -244,7 +246,8 @@ class Updater:
         require(re.fullmatch(r"[0-9a-f]{40,64}", sha), "远程提交标识无效")
         state = self.state()
         head = self.git("rev-parse", "HEAD").stdout.strip()
-        if sha == state.get("deployed_sha") and head == sha:
+        publish_web = self.c.get("publish_web", False)
+        if sha == state.get("deployed_sha") and head == sha and (not publish_web or state.get("web_sha")):
             print("dev 没有新版本。", flush=True)
             return
         if sha == state.get("attempt_sha") and state.get("status") != "success" and not retry:
@@ -254,7 +257,8 @@ class Updater:
             self.git("merge-base", "--is-ancestor", "HEAD", sha, check=False).returncode == 0,
             "本地与远程发生分叉或远程被强推，拒绝自动覆盖",
         )
-        changed = self.git("diff", "--name-only", "HEAD", sha).stdout.splitlines()
+        previous = state.get("deployed_sha") or "HEAD"
+        changed = self.git("diff", "--name-only", previous, sha).stdout.splitlines()
         require(
             not any(
                 path in {"backend/.env", "deploy.toml", "auto-deploy.toml"}
@@ -266,39 +270,56 @@ class Updater:
         )
         if not ci_passed(self.c, sha):
             return
+        web_changed = publish_web and (not state.get("web_sha") or any(
+            path.startswith("frontend/web/") or path == "backend/deploy/native/publish-web.py" for path in changed
+        ))
+        only_web = publish_web and bool(changed) and all(path.startswith("frontend/web/") for path in changed)
+        backend_pending = state.get("backend_pending", state.get("status") in {"deploying", "failed"})
+        deployed_backend = state.get("backend_sha", state.get("deployed_sha"))
+        deploy_backend = backend_pending or (sha != deployed_backend and sha != state.get("deployed_sha") and not only_web)
         print(f"部署 dev {sha[:12]}，上次成功 {state.get('deployed_sha', '未知')[:12]}", flush=True)
-        state.update(attempt_sha=sha, status="deploying")
+        state.update(attempt_sha=sha, status="deploying", backend_pending=deploy_backend)
         self.save(state)
         try:
-            # Do not boot a partially updated checkout after an interrupted deployment.
-            self.run(["systemctl", "disable", APP])
-            self.run(["systemctl", "stop", APP])
+            if deploy_backend:
+                # Do not boot a partially updated checkout after an interrupted backend deployment.
+                self.run(["systemctl", "disable", APP])
+                self.run(["systemctl", "stop", APP])
             # Merge the exact fetched and CI-checked SHA, without a second fetch/pull race.
             self.git("-c", "core.hooksPath=/dev/null", "merge", "--ff-only", sha)
-            print("更新 Python 运行依赖。", flush=True)
-            self.run(
-                [self.python, "-m", "pip", "install", "-r", self.repo / "backend/requirements.runtime.lock"],
-                app_user=True,
-            )
-            print("安装后端包并检查依赖兼容性。", flush=True)
-            self.run(
-                [self.python, "-m", "pip", "install", "--no-deps", "-e", self.repo / "backend"], app_user=True
-            )
-            self.run([self.python, "-m", "pip", "check"], app_user=True)
-            # start-linux.sh runs database creation/migrations before starting API and worker.
-            print("启动数据库迁移、API 和 worker，等待就绪。", flush=True)
-            self.run(["systemctl", "reset-failed", APP], check=False)
-            self.run(["systemctl", "start", APP])
+            if deploy_backend:
+                self.restart_backend()
             self.health()
-            self.run(["systemctl", "enable", APP])
+            if deploy_backend:
+                self.run(["systemctl", "enable", APP])
+                state["backend_pending"] = False
+                state["backend_sha"] = sha
+                self.save(state)
+            if web_changed:
+                print(f"发布同提交的网页 {sha[:12]}。", flush=True)
+                self.run([self.python, self.repo / "backend/deploy/native/publish-web.py", self.repo, sha], app_user=True)
+                state["web_sha"] = sha
         except Exception:
-            self.run(["systemctl", "stop", APP], check=False)
+            if state["backend_pending"]:
+                self.run(["systemctl", "stop", APP], check=False)
             state["status"] = "failed"
             self.save(state)
             raise
         state.update(deployed_sha=sha, status="success")
         self.save(state)
         print(f"部署成功：{sha[:12]}，API/数据库/worker 就绪。", flush=True)
+
+    def restart_backend(self):
+        print("更新 Python 运行依赖。", flush=True)
+        self.run(
+            [self.python, "-m", "pip", "install", "-r", self.repo / "backend/requirements.runtime.lock"],
+            app_user=True,
+        )
+        self.run([self.python, "-m", "pip", "install", "--no-deps", "-e", self.repo / "backend"], app_user=True)
+        self.run([self.python, "-m", "pip", "check"], app_user=True)
+        print("启动数据库迁移、API 和 worker，等待就绪。", flush=True)
+        self.run(["systemctl", "reset-failed", APP], check=False)
+        self.run(["systemctl", "start", APP])
 
 
 def units(config):

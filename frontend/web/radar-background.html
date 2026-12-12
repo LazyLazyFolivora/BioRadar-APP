@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BioRadar · 官网雷达背景</title>
+  <style>
+    html, body { width: 100%; height: 100%; margin: 0; }
+    body {
+      background: radial-gradient(ellipse at 70% 40%, #f7faff, transparent 65%),
+        linear-gradient(125deg, #edf4ff, #d1dff3);
+    }
+    canvas { display: block; width: 100%; height: 100%; }
+
+</style>
+</head>
+<body>
+  <canvas id="radar" aria-label="橙色雷达扫描波、白色普通情报与黄色高价值情报" role="img"></canvas>
+  <script>
+    const placement = new URLSearchParams(location.search).get('embed');
+    const flat = placement === 'login';
+    const publicHero = placement === 'home';
+    if (placement) document.body.style.background = 'transparent';
+    const canvas = document.getElementById('radar');
+    const ctx = canvas.getContext('2d');
+    const grid = document.createElement('canvas');
+    const gridContext = grid.getContext('2d');
+    const frameInterval = 1000 / (placement ? 30 : 40);
+    const motion = matchMedia('(prefers-reduced-motion: reduce)');
+    const circle = 2 * Math.PI;
+    const signals = [
+      { angle: -.78, distance: .58 },
+      { angle: 1.93, distance: .76 }
+    ];
+    const ordinarySignals = [
+      { angle: -1.38, distance: .40 }, { angle: -.16, distance: .79 },
+      { angle: .70, distance: .46 }, { angle: 2.58, distance: .67 },
+      { angle: 3.62, distance: .83 }
+    ];
+    let width, height, radius, x, y;
+    let particles = [];
+    let frame = 0;
+    let elapsed = 0;
+    let previous = null;
+    let lastPaint = null;
+
+    function resize() {
+      const bounds = canvas.getBoundingClientRect();
+      width = bounds.width;
+      height = bounds.height;
+      const pixelRatio = placement
+        ? Math.min(devicePixelRatio || 1, 1.25, Math.sqrt(1600000 / Math.max(1, width * height)))
+        : Math.min(devicePixelRatio || 1, 2);
+      canvas.width = Math.round(width * pixelRatio);
+      canvas.height = Math.round(height * pixelRatio);
+      ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+
+      const compact = width < 640 || height < 280;
+      const horizontal = placement === 'home' ? .76 : placement === 'login' ? .44 : .68;
+      x = width * (compact && !flat ? .5 : horizontal);
+      y = height * (publicHero && compact ? .65 : .50);
+      const edgeLimit = publicHero && !compact ? width - x + width * .07 : (width - x - 20) / 1.14;
+      radius = Math.max(0, Math.min(width * .39, height * (flat ? .42 : .56), edgeLimit, publicHero ? 480 : 350));
+      if (publicHero) {
+        particles = radius ? buildParticles() : [];
+        canvas.setAttribute('aria-label', '橙色立体粒子波、白色普通情报与黄色高价值情报');
+      } else {
+        grid.width = canvas.width;
+        grid.height = canvas.height;
+        gridContext.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+        if (radius) drawGrid();
+      }
+      draw(motion.matches ? 1.25 : elapsed);
+    }
+
+
+    function depthScale(u, v) {
+      if (!publicHero) return 1 + .20 * Math.tanh(v / radius);
+      const depth = (-u * .62 + v * .78) / radius;
+      return 1 + .48 * Math.tanh(depth * 1.12);
+    }
+
+    function point(angle, distance, lift = 0) {
+      const u = Math.cos(angle) * distance;
+      const v = Math.sin(angle) * distance;
+      if (flat) return [x + u, y + v];
+      const perspective = depthScale(u, v);
+      const px = u * perspective;
+      const py = v * .58 * perspective;
+      return [x + px * .990 + py * .139, y - px * .139 + (py - lift * perspective) * .990];
+    }
+
+    function traceArc(distance, start = 0, end = circle, connect = false, target = ctx) {
+      const segments = Math.max(3, Math.ceil((end - start) * 13));
+      const first = point(start, distance);
+      if (connect) target.lineTo(...first);
+      else target.moveTo(...first);
+      for (let i = 1; i <= segments; i++) {
+        target.lineTo(...point(start + (end - start) * i / segments, distance));
+      }
+    }
+
+    function ringPath(distance, target) {
+      target.beginPath();
+      traceArc(distance, 0, circle, false, target);
+      target.closePath();
+    }
+
+    function scanIntensity(sweep, angle) {
+      const travel = sweep - angle;
+      if (travel < 0) return 0;
+      const since = travel % circle;
+      return Math.pow(Math.max(0, 1 - since / 1.15), 2.4);
+    }
+
+    function drawGrid() {
+      // Reference geometry lies on the tilted surface.
+      gridContext.strokeStyle = '#ffffffc9';
+      gridContext.lineWidth = 1;
+      for (let i = 1; i <= 5; i++) {
+        ringPath(radius * i / 5, gridContext);
+        gridContext.stroke();
+      }
+      for (let i = 0; i < 12; i++) {
+        const angle = i * circle / 12;
+        gridContext.beginPath();
+        gridContext.moveTo(x, y);
+        gridContext.lineTo(...point(angle, radius));
+        gridContext.strokeStyle = i % 3 === 0 ? '#ffffffb8' : '#ffffff75';
+        gridContext.lineWidth = 1;
+        gridContext.stroke();
+      }
+      for (let i = 0; i < 72; i++) {
+        const angle = i * circle / 72;
+        gridContext.beginPath();
+        gridContext.moveTo(...point(angle, radius + 5));
+        gridContext.lineTo(...point(angle, radius + (i % 6 === 0 ? 12 : 8)));
+        gridContext.strokeStyle = '#ffffffe0';
+        gridContext.stroke();
+      }
+    }
+
+
+
+    function buildParticles() {
+      const particles = [];
+      const unit = radius / (width < 640 ? 58 : 78);
+      const columns = width < 640 ? 83 : 123;
+      const rows = width < 640 ? 67 : 83;
+      const targets = signals.map(signal => ({
+        u: Math.cos(signal.angle) * radius * signal.distance,
+        v: Math.sin(signal.angle) * radius * signal.distance
+      }));
+
+      for (let row = -rows; row <= rows; row++) {
+        for (let column = -columns; column <= columns; column++) {
+          const u = (column + (row % 2) * .5) * unit;
+          const v = row * unit;
+          const footprint = Math.hypot(column / columns, row / rows);
+          if (footprint >= 1) continue;
+          const perspective = depthScale(u, v);
+          const px = u * perspective;
+          const py = v * .58 * perspective;
+          const phase = Math.hypot(u, v) / radius * waveScale;
+          const sway = (column * .29 + row * .41) / Math.sqrt(5);
+          particles.push({
+            x: x + px * .990 + py * .139,
+            y: y - px * .139 + py * .990,
+            amplitude: radius * .115 * perspective * perspective * (1 - footprint * .45),
+            waveCos: Math.cos(phase), waveSin: Math.sin(phase),
+            fade: (1 - footprint) * Math.min(1, perspective),
+            size: Math.max(.24, Math.min(.64, unit * .12)) * perspective * perspective,
+            swayCos: Math.cos(sway), swaySin: Math.sin(sway),
+            hitDistances: targets.map(target => Math.hypot(u - target.u, v - target.v) / radius)
+          });
+        }
+      }
+      return particles;
+    }
+
+    const waveSpeed = 1.425;
+    const waveScale = 15;
+
+    function waveAge(time, distance) {
+      const phase = time * waveSpeed - distance * waveScale;
+      return ((phase % circle + circle) % circle) / waveSpeed;
+    }
+
+    function waveCrest(cosine) {
+      const rise = Math.min(1, Math.max(0, .5 + .5 * cosine));
+      return rise * rise * rise * rise * rise;
+    }
+
+    function signalLift(time, signal) {
+      if (!publicHero) return 0;
+      const crest = waveCrest(Math.cos(time * waveSpeed - signal.distance * waveScale));
+      return radius * .105 * crest;
+    }
+
+    function signalScale(signal) {
+      if (!publicHero) return 1;
+      const distance = radius * signal.distance;
+      return depthScale(Math.cos(signal.angle) * distance, Math.sin(signal.angle) * distance);
+    }
+
+    function signalIntensity(time, sweep, signal) {
+      if (!publicHero) return scanIntensity(sweep, signal.angle);
+      const crest = waveCrest(Math.cos(time * waveSpeed - signal.distance * waveScale));
+      const contact = Math.min(1, Math.max(0, (crest - .46) / .54));
+      return contact * contact * (3 - 2 * contact);
+    }
+
+    function drawParticleSea(time) {
+      const ages = signals.map(signal => waveAge(time, signal.distance));
+      const colors = ['#c9d9f13d','#dceaff8c','#f2563699','#ff7e50e8','#ffd1a1'];
+      const bands = colors.map(() => []);
+      const waveCos = Math.cos(time * waveSpeed), waveSin = Math.sin(time * waveSpeed);
+      const swayCos = Math.cos(time * .45), swaySin = Math.sin(time * .45);
+
+      for (const dot of particles) {
+        const crest = waveCrest(dot.waveCos * waveCos + dot.waveSin * waveSin);
+        let hit = 0;
+        for (let index = 0; index < ages.length; index++) {
+          const age = ages[index];
+          if (age >= 1.35) continue;
+          const proximity = 1 - Math.abs(dot.hitDistances[index] - age * .72) / .15;
+          hit = Math.max(hit, Math.max(0, proximity) * (1 - age / 1.35));
+        }
+        const brightness = Math.max(crest * Math.min(1, dot.fade * 2.2), hit);
+        const sway = (dot.swaySin * swayCos - dot.swayCos * swaySin) * .14;
+        const lift = dot.amplitude * (crest * .84 + hit * .72 + sway);
+        const band = brightness > .78 ? 4 : brightness > .56 ? 3 : brightness > .30 ? 2 : dot.fade > .42 ? 1 : 0;
+        const px = dot.x - lift * .13;
+        const py = dot.y - lift;
+        if (px < -4 || px > width + 4 || py < -4 || py > height + 4) continue;
+        bands[band].push(px, py, dot.size * (1 + brightness * .59));
+      }
+
+      bands.forEach((dots, band) => {
+        ctx.beginPath();
+        for (let i = 0; i < dots.length; i += 3) {
+          const px = dots[i], py = dots[i + 1], size = dots[i + 2];
+          ctx.rect(px - size, py - size, size * 2, size * 2);
+        }
+        ctx.fillStyle = colors[band];
+        if (band === 4) {
+          ctx.shadowColor = '#ff844e';
+          ctx.shadowBlur = 13;
+        }
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      });
+    }
+
+    function drawLineRadar(time, sweep) {
+      ctx.drawImage(grid, 0, 0, width, height);
+
+      // Ripples travel through the full canvas, independently of the radar grid.
+      const farCorner = Math.hypot(Math.max(x, width - x), Math.max(y, height - y) / (flat ? 1 : .48));
+      const speed = Math.max(70, radius * .24);
+      const lifetime = (farCorner + 24) / speed;
+      const interval = 1.6;
+      for (let age = time % interval; age < lifetime; age += interval) {
+        const progress = age / lifetime;
+        const fadeIn = Math.min(1, age / .4);
+        const opacity = fadeIn * Math.pow(1 - progress, 2.1) * .40;
+        if (opacity < .012) continue;
+        ringPath(age * speed, ctx);
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = 'rgba(235,68,37,' + opacity * .19 + ')';
+        ctx.stroke();
+        ctx.lineWidth = 1.25;
+        ctx.strokeStyle = 'rgba(235,68,37,' + opacity + ')';
+        ctx.stroke();
+      }
+
+      // The tail fades behind the orange scan line.
+      const slices = placement ? 16 : 24;
+      for (let i = 0; i < slices; i++) {
+        const start = sweep - 1.12 + i * 1.12 / slices;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        traceArc(radius, start, start + 1.13 / slices, true);
+        ctx.closePath();
+        ctx.fillStyle = `rgba(235,68,37,${Math.pow(i / slices, 2.6) * .20})`;
+        ctx.fill();
+      }
+      const blade = ctx.createLinearGradient(x, y, ...point(sweep, radius));
+      blade.addColorStop(0, '#eb44255c');
+      blade.addColorStop(.67, '#eb4425');
+      blade.addColorStop(1, '#eb442577');
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(...point(sweep, radius));
+      ctx.strokeStyle = blade;
+      ctx.lineWidth = 1.8;
+      ctx.shadowColor = '#eb4425';
+      ctx.shadowBlur = 13;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.beginPath();
+      ctx.arc(x, y, 3, 0, circle);
+      ctx.fillStyle = '#ffb3a3';
+      ctx.fill();
+    }
+
+    function draw(time) {
+      if (!radius) return;
+      ctx.clearRect(0, 0, width, height);
+      const sweep = time * circle / 8 - Math.PI / 2;
+
+      if (publicHero) drawParticleSea(time);
+      else drawLineRadar(time, sweep);
+
+      for (const signal of ordinarySignals) {
+        const intensity = signalIntensity(time, sweep, signal);
+        const lift = signalLift(time, signal);
+        const scale = signalScale(signal);
+        const [sx, sy] = point(signal.angle, radius * signal.distance, lift);
+        if (intensity > 0) {
+          const size = (8 + intensity * 11) * scale;
+          const light = ctx.createRadialGradient(sx, sy, 0, sx, sy, size);
+          light.addColorStop(0, 'rgba(255,255,255,' + intensity * .92 + ')');
+          light.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.beginPath();
+          ctx.arc(sx, sy, size, 0, circle);
+          ctx.fillStyle = light;
+          ctx.fill();
+        }
+        ctx.beginPath();
+        ctx.arc(sx, sy, (2 + intensity) * scale, 0, circle);
+        ctx.fillStyle = 'rgba(255,255,255,' + (.78 + intensity * .22) + ')';
+        ctx.fill();
+      }
+
+      for (const signal of signals) {
+        const intensity = signalIntensity(time, sweep, signal);
+        const lift = signalLift(time, signal);
+        const scale = signalScale(signal);
+        const [sx, sy] = point(signal.angle, radius * signal.distance, lift);
+        if (intensity === 0) continue;
+        const haloSize = (15 + intensity * 16) * scale;
+        const halo = ctx.createRadialGradient(sx, sy, scale, sx, sy, haloSize);
+        halo.addColorStop(0, `rgba(255,255,0,${intensity * .94})`);
+        halo.addColorStop(.4, `rgba(255,225,0,${intensity * .47})`);
+        halo.addColorStop(1, 'rgba(255,225,0,0)');
+        ctx.beginPath();
+        ctx.arc(sx, sy, haloSize, 0, circle);
+        ctx.fillStyle = halo;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(sx, sy, (3.1 + intensity * 1.1) * scale, 0, circle);
+        ctx.fillStyle = 'rgba(255,255,0,' + intensity + ')';
+        ctx.fill();
+      }
+    }
+
+    function tick(now) {
+      if (previous !== null) elapsed += (now - previous) / 1000;
+      previous = now;
+      if (lastPaint === null || now - lastPaint >= frameInterval - 1) {
+        draw(elapsed);
+        lastPaint = now;
+      }
+      frame = requestAnimationFrame(tick);
+    }
+
+    function updatePlayback() {
+      cancelAnimationFrame(frame);
+      previous = null;
+      lastPaint = null;
+      if (document.hidden) return;
+      if (motion.matches) draw(1.25);
+      else frame = requestAnimationFrame(tick);
+    }
+
+    window.addEventListener('resize', resize);
+    document.addEventListener('visibilitychange', updatePlayback);
+    motion.addEventListener('change', updatePlayback);
+    resize();
+    updatePlayback();
+  </script>
+</body>
+</html>

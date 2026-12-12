@@ -84,6 +84,21 @@ jobs:
       - name: Build deployment packages
         run: python scripts/package-native.py
 
+  web:
+    name: Web static checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check web modules and release the checked commit to a temporary directory
+        run: |
+          find frontend/web -name '*.mjs' -print0 | xargs -0 -n 1 node --check
+          release_root="$(mktemp -d)"
+          python3 backend/deploy/native/publish-web.py "$PWD" "$GITHUB_SHA" --root "$release_root"
+          test -f "$release_root/current/index.html"
+          test -f "$release_root/current/situation/view.mjs"
+          test ! -e "$release_root/current/mobile-fixtures.json"
+
   android:
     name: Android build
     runs-on: ubuntu-24.04

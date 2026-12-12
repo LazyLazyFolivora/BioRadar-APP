@@ -62,6 +62,20 @@ sudo /usr/bin/python3 backend/deploy/native/auto-deploy.py setup --config "$PWD/
 
 ## 查看和控制
 
+### 启用同仓网页发布
+
+先按[网页部署说明](README.md#发布同仓网页端)准备静态目录和现有 Nginx HTTPS 站点。已有服务器在没有部署任务运行时，从已验收的仓库提交更新已安装的控制器：
+
+```sh
+sudo install -m 0755 backend/deploy/native/auto-deploy.py /usr/local/lib/bioradar-dev-update/auto-deploy.py
+sudoedit /etc/bioradar-dev-update.json
+sudo systemctl start bioradar-dev-update.service
+```
+
+在 JSON 顶层加入 `"publish_web": true`。新安装可在 `auto-deploy.toml` 中设置 `publish_web = true`。只变更 `frontend/web/` 的提交会跳过后端重启；两者一起变化时，后端先通过健康检查，再激活同一个提交的网页。`state.json` 的 `web_sha` 记录当前静态发布所用的提交。若网页发布失败，已就绪的后端继续运行，修复目录或权限后可用 `update --retry` 重试。
+
+### 查看运行状态
+
 ```sh
 sudo systemctl status bioradar-dev bioradar-dev-update.timer
 sudo journalctl -u bioradar-dev-update -n 80 --no-pager

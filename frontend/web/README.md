@@ -1,0 +1,64 @@
+# BioRadar 网页前端
+
+这是正式前端的第一条纵向链路。页面继承交互图纸 S 的工作台、日报和证据抽屉样式。源码按页面结构、视觉基线、日报交互和接口适配拆分。
+
+## 本地预览
+
+根路径显示官网。访问 `?demo=1#/login` 时会默认填入演示管理员账号，点击「登录」即可进入工作台。也可用 `?demo=1#/app/daily` 直接预览。演示凭据只用于本地界面体验，不授予网关权限。正式模式从登录页向移动网关认证。
+
+在项目根目录运行：
+
+```powershell
+python -m http.server 8080 --bind 127.0.0.1 --directory frontend/web
+```
+
+访问 `http://127.0.0.1:8080/?demo=1`。样例取自业务截图中的两条试验案例。样例证据页显示截图摘要、采集时间和官方来源链接。独立存证链接只在服务实际提供时显示。
+
+## 联调入口
+
+### 移动网关
+
+网页端与 `backend/` 下的移动网关在同一个仓库开发和发版。网页工作台沿用交互图纸 S 的配色、侧栏、卡片和证据抽屉，从「连接移动网关」使用已有账号登录。
+
+默认从网页同源的 `/api/v1/mobile/` 访问移动后端。部署时可通过反向代理保留该路径，或在 `index.html` 的 `bioradar-mobile-api` 中设置 HTTPS 网关根地址并配置允许网页源的 CORS。正式登录的 Bearer 会话保存在当前标签页，刷新后可继续使用，断开连接或令牌到期后需要重新登录。应用的资讯和专题卡片可在当前浏览器收藏，收藏暂未跨端同步。
+
+本地联调从仓库根目录运行 `python frontend/web/serve.py --gateway http://127.0.0.1:18765`，然后打开 `http://127.0.0.1:8081/#/login`。本地服务转发同源移动 API 请求。对接远程网关时，将 `--gateway` 改为网关的 HTTPS 源地址。启动代理后仍需使用该网关认可的账号登录。
+
+如果指定的测试环境只提供远程 HTTP，可在本地联调时显式添加 `--allow-insecure-gateway`。此选项不会加密本地代理到网关的请求。
+
+资讯流、我的资讯、文章及专题简报、订阅、生成任务、站内通知、原件溯源、反馈和专题简报导出使用移动网关。问雷达、关键日历和按名称查对象使用移动端离线样例，仅在 `?demo=1` 中启用。样例目录与正式 API 的内容状态相互独立。部署连通性可先检查相同域名下的网关路径，再验证已有账号的资讯、专题和原件读取。
+
+### 态势总览
+
+「态势总览」读取移动端已实现的 `GET /api/v1/mobile/radar/dashboard`，使用 Envelope 的 `data`、`schema_version=1` 与四个固定主题 ID `cn1`、`cn2`、`fda`、`combo`。正式工作台进入页面或点击「刷新数据」后重新验证 HTTP 缓存，并显示 `snapshot_date`。该读取请求不携带账户令牌。演示模式和旧网关返回 404 时会明确显示本地快照。其他接口错误可重试，页面保留真实错误状态。
+
+管理员可沿用 App 后台的「态势看板」校验和发布流程。四组数据随同一次发布更新，数据更新不需要重新部署网页。Excel 供更新固定表和生成发布配置使用，后台目前通过 JSON 发布。请参考移动端的 [态势看板与 Excel 数据维护](https://github.com/LazyLazyFolivora/BioRadar-APP/blob/68020e51b12e7ac1286ddc8aa693e8d06e0038f4/docs/态势看板与Excel数据维护.md)。
+
+绘图工作簿位于项目 `Data-viewer/outputs/态势数据`。工作表各区块使用固定的 Excel 表名。导入时以表名和列头定位，不依赖单元格位置。
+
+| 工作表 | 对应发布数据 |
+| --- | --- |
+| 1 类新药 | `Cn1_Annual / Regions / Disease / Mechanism / Overseas` 分别对应 `cn1` 的 `annual / regions / disease / mechanism / overseas`。疾病和机制列为计数，由显示端按期算占比。用 `Cn1_Records` 的药品 ID 建立下钻。 |
+| 2 类药品 | `Cn2_01` 至 `Cn2_09` 对应 `cn2` 的同名数字图表 ID。07、08、09 表内比例用小数保存。按现有发布契约，09 的 `series.values` 转成百分点。审批分母见 `Cn2_ApprovalBase`。药品、受理号、年份、地区及下钻以药品 ID 关联。 |
+| FDA CDER | `Fda_00` 至 `Fda_09` 对应 `fda` 的图表 ID `0` 至 `9`，占比字段已用百分点表示。发布时同步维护图表序列和明细表。现有逐药名单另行维护。 |
+| 复方药物 | `Combo_Disease / Region` 对应 `disease / region`，`Combo_Nodes / Edges` 对应 `network`。通过 `Combo_NodeDrill / EdgeDrill` 与 `Combo_Records` 的药品 ID 关联。 |
+
+2 类药品的网页底表含中药，统计为 176 个跨年去重药品、2025 年 71 个。App 当前发布配置为 173 个、2025 年 69 个。联调时以所连接网关的发布值为准，整组更新前需确认中药纳入范围。FDA 汇总 238 款与现有 237 条逐药明细有独立口径。
+
+### 洞察报告
+
+「洞察报告」的日、周、月视图沿用日报读取接口。周按周一到周日，月按自然月。周和月在浏览器汇集既有日报并按情报 ID 去重，保留每条情报的收录日期与证据引用。
+
+「智库月报」是只读 PDF 阅读页。`GET daily/journals` 读取目录，`GET daily/journals/:id/pdf` 读取 `application/pdf`。上传和发布由共用后端管理侧负责。当前演示显示未发布状态。
+
+正式模式使用 `index.html` 中的 `bioradar-mobile-api` 配置和共用网关的 Bearer 会话。API 返回标准网关响应，前端适配层从 `data` 读取业务字段。页面处理 401、403、加载、失败重试和四类业务状态，线上请求失败时不会回退到样例。
+
+以下是前端适配层提供给页面的读取契约。
+
+| 请求 | 响应 |
+| --- | --- |
+| GET `daily/issues` | `{ status, coverageStatement?, issues: [{ date }] }` |
+| GET `daily/issues/:date` | `{ status, coverageStatement?, issue: { date, cutoff?, triggered?, headlineId?, highlights?, signals?, sections } \| null }` |
+| GET `daily/evidence/:id` | `{ status, coverageStatement?, evidence: { id, label?, capturedAt?, disclosedAt?, locator?, sha256?, excerpt?, snapshotUrl?, url? } \| null }` |
+
+`status` 支持 `normal`、`partial_coverage`、`unresolved`、`ambiguous`。栏目为 `{ title, cards }`。卡片必需字段为 `id`、`title` 和 `summary`；可选字段及日期精度、事实引证和对照格式可查看 `daily-fixture.mjs`。版本或字段缺失时页面显示已提供的部分。样例数据与正式读取模式分开。

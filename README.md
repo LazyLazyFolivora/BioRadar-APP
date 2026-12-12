@@ -1,4 +1,6 @@
-# BioRadar 药研雷达 Android
+# BioRadar 药研雷达
+
+仓库包含 [Web 网页端](frontend/web/README.md)、[后端 API 和运营后台](backend/README.md)及 Android 客户端 `app/`。网页本地联调可从仓库根目录运行 `python frontend/web/serve.py`，默认转发到本机 `18765` 网关。[网页部署说明](frontend/web/DEPLOYMENT.md)
 
 用户使用说明：[用户操作指南](docs/用户操作指南.md)。包含快讯与专题的区别、生成步骤、任务进度、应用内通知和常见问题。
 

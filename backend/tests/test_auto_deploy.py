@@ -218,6 +218,48 @@ class AutoDeployTests(unittest.TestCase):
             task.update(retry=True)
             self.assertEqual(task.saved["deployed_sha"], NEW)
 
+    def test_web_only_change_publishes_the_checked_commit_without_restarting_backend(self):
+        task = FakeUpdater()
+        task.c["publish_web"] = True
+        task.changes = "frontend/web/app.mjs\n"
+        with patch.object(module, "ci_passed", return_value=True):
+            task.update()
+        self.assertFalse(any(call[0] == "systemctl" for call in task.calls))
+        publication = (str(task.python), str(task.repo / "backend/deploy/native/publish-web.py"), str(task.repo), NEW)
+        self.assertLess(task.calls.index(("health",)), task.calls.index(publication))
+        self.assertEqual(task.saved["web_sha"], NEW)
+
+    def test_enabling_web_on_already_deployed_sha_publishes_without_a_new_push(self):
+        task = FakeUpdater()
+        task.c["publish_web"] = True
+        task.remote = OLD
+        task.changes = ""
+        with patch.object(module, "ci_passed", return_value=True):
+            task.update()
+        self.assertFalse(any(call[0] == "systemctl" for call in task.calls))
+        self.assertEqual(task.saved["web_sha"], OLD)
+
+    def test_web_publish_failure_leaves_a_healthy_backend_running_and_retry_does_not_restart_it(self):
+        task = FakeUpdater()
+        task.c["publish_web"] = True
+        task.changes = "backend/radar_backend/api.py\nfrontend/web/app.mjs\n"
+        original = task.run
+
+        def fail_web(args, **kwargs):
+            if any(str(arg).endswith("publish-web.py") for arg in args):
+                raise module.UpdateError("web failed")
+            return original(args, **kwargs)
+
+        with patch.object(module, "ci_passed", return_value=True):
+            with patch.object(task, "run", side_effect=fail_web), self.assertRaisesRegex(module.UpdateError, "web failed"):
+                task.update()
+            self.assertEqual(task.calls.count(("systemctl", "stop", module.APP)), 1)
+            self.assertEqual(task.saved["backend_sha"], NEW)
+            task.calls.clear()
+            task.update(retry=True)
+        self.assertFalse(any(call[0] == "systemctl" for call in task.calls))
+        self.assertEqual(task.saved["web_sha"], NEW)
+
     def test_failed_health_stops_service_and_keeps_previous_success(self):
         task = FakeUpdater()
         task.fail_health = True

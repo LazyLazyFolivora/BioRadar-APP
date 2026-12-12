@@ -1,0 +1,109 @@
+export class GatewayError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function createMobileGateway(configured, {
+  pageUrl = location.href, fetcher = fetch, persistSession = true, onSessionExpired
+} = {}) {
+  const root = new URL(configured, pageUrl);
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(root.hostname);
+  if (root.protocol !== 'https:' && !(root.protocol === 'http:' && local)) {
+    throw new Error('移动网关须使用 HTTPS，开发联调可使用本机回环地址。');
+  }
+  if (root.username || root.password || root.search || root.hash) throw new Error('移动网关地址格式不正确。');
+  if (!root.pathname.endsWith('/')) root.pathname += '/';
+  const sessionKey = 'bioradar.mobile.session:' + root.href;
+  let token, account, accountId, expiresAt, capabilities = {};
+
+  if (persistSession) {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(sessionKey));
+      if (typeof saved?.token === 'string' && saved.token && typeof saved.account === 'string' &&
+          typeof saved.accountId === 'string' && Number.isFinite(saved.expiresAt) && saved.expiresAt > Date.now()) {
+        ({ token, account, accountId, expiresAt, capabilities } = saved);
+        capabilities ??= {};
+      } else {
+        sessionStorage.removeItem(sessionKey);
+      }
+    } catch { /* The current tab still works when storage is unavailable. */ }
+  }
+
+  function activeToken() {
+    if (expiresAt && expiresAt <= Date.now()) disconnect();
+    return token;
+  }
+
+  async function request(path, { params, body, signal, key, binary, authenticated = true } = {}) {
+    const url = new URL(path.replace(/^\//, ''), root);
+    for (const [name, value] of Object.entries(params ?? {})) {
+      for (const item of Array.isArray(value) ? value : [value]) {
+        if (item != null && item !== '') url.searchParams.append(name, item);
+      }
+    }
+    const headers = { Accept: binary ? '*/*' : 'application/json', 'X-Client-Version': 'bioradar-web/1.2' };
+    const hadToken = Boolean(token);
+    const requestToken = authenticated ? activeToken() : undefined;
+    if (authenticated && hadToken && !requestToken) {
+      onSessionExpired?.();
+      throw new GatewayError('登录已过期，请重新登录。', 401);
+    }
+    if (requestToken) headers.Authorization = 'Bearer ' + requestToken;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (key) headers['Idempotency-Key'] = key;
+    const timeout = AbortSignal.timeout(65000);
+    const response = await fetcher(url, {
+      method: body === undefined ? 'GET' : 'POST', headers, credentials: 'omit',
+      redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+    if (binary && response.ok) return response.blob();
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+      if (requestToken && requestToken === token && response.status === 401) {
+        disconnect();
+        onSessionExpired?.();
+      }
+      throw new GatewayError(payload?.message || '网关请求失败（HTTP ' + response.status + '）。', response.status);
+    }
+    if (!payload || typeof payload.status !== 'string' || !Object.hasOwn(payload, 'data')) {
+      throw new GatewayError('网关没有返回约定的数据格式。', response.status);
+    }
+    return payload;
+  }
+
+  function disconnect() {
+    token = account = accountId = expiresAt = undefined;
+    capabilities = {};
+    if (persistSession) {
+      try { sessionStorage.removeItem(sessionKey); } catch { /* storage unavailable */ }
+    }
+  }
+  return {
+    get connected() { return Boolean(activeToken()); },
+    get account() { return account; },
+    get accountId() { return accountId; },
+    get capabilities() { return capabilities; },
+    async login(username, password, signal) {
+      disconnect();
+      const { data } = await request('auth/login', { body: { username, password }, signal, authenticated: false });
+      signal?.throwIfAborted();
+      if (!data?.token) throw new Error('网关没有返回登录凭据。');
+      token = data.token;
+      account = data.user?.display_name || data.user?.name || username;
+      accountId = String(data.user?.user_id ?? username);
+      capabilities = data.capabilities ?? {};
+      if (Number.isFinite(data.expires_in) && data.expires_in > 0) {
+        expiresAt = Date.now() + data.expires_in * 1000;
+        if (persistSession) {
+          try {
+            sessionStorage.setItem(sessionKey, JSON.stringify({ token, account, accountId, expiresAt, capabilities }));
+          } catch { /* The in-memory session is still active. */ }
+        }
+      }
+    },
+    disconnect, request
+  };
+}

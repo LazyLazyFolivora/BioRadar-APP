@@ -10,6 +10,9 @@ poll_seconds = 60
 api_port = 18765
 health_timeout_seconds = 120
 
+# 配置 Nginx 静态入口和发布目录后启用，网页从同一个 dev 提交发布。
+publish_web = false
+
 # origin 必须为该 GitHub 仓库的 SSH 地址；服务器账号需要已有 SSH 拉取权限。
 github_repo = "LazyLazyFolivora/BioRadar-APP"
 # 默认要求该提交的 push 工作流完成且成功。先按 CI 文档创建此工作流。

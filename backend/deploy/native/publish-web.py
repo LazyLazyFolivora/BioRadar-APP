@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish an approved commit from the separate BioRadar web repository."""
+"""Publish frontend/web from an approved BioRadar-APP commit."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
 REQUIRED = {"index.html", "app.mjs", "radar-background.html", "report-lab-blue.webp"}
+WEB = PurePosixPath("frontend/web")
 
 
 def git(repo: Path, *args: str) -> bytes:
@@ -24,10 +25,10 @@ def assets(repo: Path, revision: str) -> list[PurePosixPath]:
     if git(repo, "cat-file", "-t", revision).strip() != b"commit":
         raise ValueError("SHA 必须指向 Git 提交")
     selected = []
-    entries = git(repo, "ls-tree", "-r", "-z", revision).split(b"\0")
+    entries = git(repo, "ls-tree", "-r", "-z", revision, "--", str(WEB)).split(b"\0")
     for entry in filter(None, entries):
         metadata, raw_path = entry.split(b"\t", 1)
-        path = PurePosixPath(raw_path.decode("utf-8"))
+        path = PurePosixPath(raw_path.decode("utf-8")).relative_to(WEB)
         if not (str(path) in REQUIRED or path.parts[0] == "situation"
                 or (len(path.parts) == 1 and path.suffix in {".mjs", ".css"})):
             continue
@@ -41,7 +42,7 @@ def assets(repo: Path, revision: str) -> list[PurePosixPath]:
 
 def publish(repo: Path, revision: str, root: Path) -> Path:
     paths = assets(repo, revision)
-    index = git(repo, "show", f"{revision}:index.html")
+    index = git(repo, "show", f"{revision}:{WEB / 'index.html'}")
     if not re.search(rb'<meta\s+name="bioradar-mobile-api"\s+content="/api/v1/mobile/"\s*/?>', index):
         raise ValueError("首页缺少同源移动网关配置")
     root = root.resolve()
@@ -51,11 +52,13 @@ def publish(repo: Path, revision: str, root: Path) -> Path:
             directory.mkdir(parents=True, exist_ok=True)
             directory.chmod(0o755)
     release = releases / revision
-    if release.exists() or release.is_symlink():
-        raise ValueError(f"发布目录已存在：{release}")
     current = root / "current"
     if current.exists() and not current.is_symlink():
         raise ValueError(f"当前入口必须是符号链接：{current}")
+    if current.is_symlink() and current.resolve() == release and all(release.joinpath(*p.parts).is_file() for p in paths):
+        return release
+    if release.exists() or release.is_symlink():
+        raise ValueError(f"发布目录已存在：{release}")
 
     stage = Path(tempfile.mkdtemp(prefix=".web-", dir=releases))
     temporary = root / f".current-{uuid4().hex}"
@@ -65,7 +68,7 @@ def publish(repo: Path, revision: str, root: Path) -> Path:
             target = stage.joinpath(*path.parts)
             target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
             with target.open("xb") as stream:
-                subprocess.run(["git", "-C", str(repo), "show", f"{revision}:{path}"], stdout=stream, check=True)
+                subprocess.run(["git", "-C", str(repo), "show", f"{revision}:{WEB / path}"], stdout=stream, check=True)
             target.chmod(0o644)
         for directory in stage.rglob("*"):
             if directory.is_dir():
@@ -82,7 +85,7 @@ def publish(repo: Path, revision: str, root: Path) -> Path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("checkout", type=Path, help="已获取指定提交的网页端 Git 仓库")
+    parser.add_argument("checkout", type=Path, help="BioRadar-APP 仓库目录")
     parser.add_argument("commit", help="已验收提交的完整 SHA")
     parser.add_argument("--root", type=Path, default=Path("/var/www/bioradar-web"))
     args = parser.parse_args()

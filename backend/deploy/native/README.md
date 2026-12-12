@@ -196,18 +196,19 @@ API 和生成 worker 独立配置数据库连接池。设置 `RADAR_API_DB_*` �
 
 已在开发机验证配置加载、进程参数与连接池配置传递，并检查压缩包不含本机凭据、数据库、虚拟环境及测试工具。Linux systemd 服务尚未在你的目标服务器运行；服务器系统版本、反向代理与数据库资源由你按实际情况决定。
 
-## 发布独立网页端
+## 发布同仓网页端
 
-正式网页来自 `wtang5407-source/ZK-BioRadar-web` 的 `dev`。网页端按验收确认的完整 SHA 单独发布，后端 `dev` 的定时更新继续独立运行。
+正式网页位于同仓 `frontend/web/`。CI 检查同一提交的后端和网页资源。开启自动网页发布后，服务器从已通过 CI 的同一个 BioRadar-APP 提交发布网页。只有 `frontend/web/` 改动时，部署只更新静态站点。
 
-在服务器上用具有网页仓库读取权限的部署账号获取代码，并给该账号创建发布目录。发布脚本直接从指定 Git 提交读取静态资源，切换 `current` 前会校验站点入口和同源 API 路径。
+在服务器上给现有部署账号创建发布目录。发布脚本从指定 Git 提交读取 `frontend/web/` 的静态资源，切换 `current` 前会校验站点入口和同源 API 路径。手工首次发布可用以下命令，从服务器当前已部署的提交取文件。
 
 ```bash
-git clone --branch dev git@github.com:wtang5407-source/ZK-BioRadar-web.git "$HOME/bioradar-web-src"
 sudo install -d -m 0755 -o "$(id -un)" /var/www/bioradar-web /var/www/bioradar-web/releases
-python3 backend/deploy/native/publish-web.py "$HOME/bioradar-web-src" <已验收的完整SHA>
+python3 backend/deploy/native/publish-web.py "$PWD" "$(git rev-parse HEAD)"
 ```
 
 首次接入时，将 `bioradar-web.locations.conf` 安装到 `/etc/nginx/snippets/`，在现有 `radar.jsbpia-ss.com` 的 HTTPS `server` 中加入 `include /etc/nginx/snippets/bioradar-web.locations.conf;`。该片段提供首页和静态资源。保留原有 `location /` 后端反向代理，用于 `/api/`、`/admin/`、`/app/`、`/health/ready` 和 `/docs`。如果现有 `server` 已有 `root` 或同名静态 `location`，将相应规则合并后再应用。通过 `sudo nginx -t` 后执行 `sudo systemctl reload nginx`。
+
+已有自动部署使用 root 管理的已安装控制器。首次接入时按[自动部署说明](AUTO_DEPLOY.md)更新控制器，并在服务器更新配置启用 `publish_web`。之后普通发版只需推送 BioRadar-APP 的 `dev`。
 
 检查 `/` 和 `/app.mjs` 返回 `200`，后者的 MIME 为 JavaScript。未登录访问 `/api/v1/mobile/feed` 应返回 JSON `401`，现有 `/admin/` 仍应可访问。回滚时将 `current` 原子切回 `releases` 下的上一版目录，再检查同样的入口。

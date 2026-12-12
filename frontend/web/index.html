@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="azure">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="bioradar-mobile-api" content="/api/v1/mobile/">
+  <title>洞察报告 · BioRadar</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@300..600&amp;display=swap">
+  <link rel="stylesheet" href="design.css?v=20261211-situation">
+  <link rel="stylesheet" href="daily.css?v=20261211-pulse-ui">
+  <script type="module" src="app.mjs?v=20261211-pulse-ui"></script>
+</head>
+<body>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden"><symbol id="bioradar-wordmark" viewBox="-5 -6 356 74"><g fill="none" stroke="currentColor" style="stroke-width:var(--wordmark-stroke,6.4)" stroke-linecap="round" stroke-linejoin="round">
+<!-- The wordmark is drawn as paths, so it needs no installed font. -->
+    <path d="M0 55V3h18c10 0 16 5 16 13 0 7-5 12-13 13H0m21 0c10 0 17 5 17 13 0 8-7 13-17 13H0"/>
+    <path d="M55 22v33"/>
+    <circle cx="55" cy="9" r="5.2" fill="#FFFF00" stroke="none"/>
+    <g id="radar-o" stroke="none">
+      <defs>
+        <filter id="radar-o-glow" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur stdDeviation="1.8"/>
+        </filter>
+      </defs>
+      <path d="M67.45 38.5a20.55 20.55 0 1 0 41.1 0a20.55 20.55 0 1 0 -41.1 0Z M69.55 38.5a18.45 18.45 0 1 0 36.9 0a18.45 18.45 0 1 0 -36.9 0Z" fill="#FFF" fill-rule="evenodd" stroke="none" opacity=".72" filter="url(#radar-o-glow)"/>
+      <path d="M67.45 38.5a20.55 20.55 0 1 0 41.1 0a20.55 20.55 0 1 0 -41.1 0Z M69.55 38.5a18.45 18.45 0 1 0 36.9 0a18.45 18.45 0 1 0 -36.9 0Z" fill="#FFF" fill-rule="evenodd" stroke="none"/>
+      <circle cx="88" cy="38.5" r="12.5" fill="none" stroke="#6789BE" stroke-opacity=".85" stroke-width="1.4"/>
+      <circle cx="88" cy="38.5" r="6" fill="none" stroke="#6789BE" stroke-opacity=".75" stroke-width="1.15"/>
+      <path d="M88 38.5 101 25" fill="none" style="stroke:var(--radar-static-needle,#EB4425)" stroke-width="2.7" stroke-linecap="round"/>
+      <circle cx="88" cy="38.5" r="1.5" fill="#6789BE"/>
+    </g>
+    <path d="M124 55V3h17c11 0 18 6 18 15s-7 15-18 15h-17m16 0 20 22"/>
+    <path d="M207 22v33m0-16.5c0 9.4-7 17-16.6 17s-16.4-7.6-16.4-17 6.8-17 16.4-17S207 29.1 207 38.5Z"/>
+    <path d="M257 2v53m0-16.5c0 9.4-7 17-16.6 17s-16.4-7.6-16.4-17 6.8-17 16.4-17S257 29.1 257 38.5Z"/>
+    <path d="M307 22v33m0-16.5c0 9.4-7 17-16.6 17s-16.4-7.6-16.4-17 6.8-17 16.4-17S307 29.1 307 38.5Z"/>
+    <path d="M326 55V22m0 14c2-10 8-15 17-14"/>
+</g></symbol></svg>
+<main id="page-home" hidden>
+  <iframe class="radar-background" data-radar-src="./radar-background.html?embed=home" title="官网雷达背景" aria-hidden="true" tabindex="-1"></iframe>
+  <nav class="sitenav">
+    <div><svg class="product-wordmark" role="img" aria-label="BioRadar"><use href="#bioradar-wordmark"/></svg>
+      <span class="sitenav__sub">CHINA PHARMACEUTICAL UNIVERSITY THINK TANK</span></div>
+    <div class="sitenav__links">
+      <button data-scroll="sec-inv">数据底座</button>
+      <button data-scroll="sec-pos">定位</button>
+      <button data-scroll="sec-dom">六大领域</button>
+      <button data-scroll="sec-eng">五大引擎</button>
+    </div>
+  </nav>
+
+  <header class="hero hero--radar">
+    <div class="hero__inner">
+      <div class="hero__glass">
+        <div class="eyebrow">中国药科大学智库 · BioRadar</div>
+        <h1>生物医药情报<br /><em>有迹可循</em></h1>
+        <p class="hero__sub">追踪临床、监管与产业动态，从重要信号回到证据原件。</p>
+        <div class="hero__meta">
+          <button class="btn btn--accent enter-system" data-go="#/login">进入系统 →</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <section class="sect" id="sec-inv">
+    <div class="sect__t"><h2>数据底座</h2><span class="en">截至 2026-12-04 实库核查</span></div>
+    <div class="statband">
+      <div class="card"><div class="card__lbl">活跃采集源</div><div class="big"><span class="cu" data-n="41">0</span></div><p>覆盖 7 大板块，包括监管、临床、资本市场与科研文献。</p></div>
+      <div class="card"><div class="card__lbl">净独立原件</div><div class="big"><span class="cu" data-n="760343">0</span></div><p>每份原件记录 SHA-256，另有 56,918 份附件。</p></div>
+      <div class="card"><div class="card__lbl">本体对象</div><div class="big"><span class="cu" data-n="497142">0</span></div><p>试验、受理号、药物和机构形成可检索的对象档案。</p></div>
+      <div class="card"><div class="card__lbl">带出处说法</div><div class="big"><span class="cu" data-n="2960819">0</span></div><p>记录每条说法的证据来路、版本和时间。</p></div>
+    </div>
+  </section>
+
+  <section class="sect" id="sec-pos">
+    <div class="sect__t"><h2>系统定位</h2></div>
+    <p class="position-detail">产业、金融、内参、监管、科研与药学共享一套对象与证据体系，支持动态监测、关联查询和原件回溯。</p>
+    <div class="grid g3">
+      <div class="card card--accent"><div class="card__lbl">事件监测</div>
+        <p>把临床登记、审评动态和产业披露组织成可筛选的情报信号。</p></div>
+      <div class="card card--accent"><div class="card__lbl">证据溯源</div>
+        <p>从事件进入药物、试验和机构档案，查看来源与对应版本。</p></div>
+      <div class="card card--accent"><div class="card__lbl">核验与覆盖</div>
+        <p>分别展示事实与线索，明确标注核验状态和数据覆盖范围。</p></div>
+    </div>
+  </section>
+
+  <section class="sect" id="sec-dom">
+    <div class="sect__t"><h2>六大领域</h2><span class="en">38 个业务问题</span></div>
+    <div class="grid g3" id="homeDomains"></div>
+  </section>
+
+  <section class="sect" id="sec-eng">
+    <div class="sect__t"><h2>五大引擎</h2></div>
+    <div id="homeEngines"></div>
+  </section>
+
+  <footer class="sitefoot">
+    BioRadar · 中国药科大学智库
+  </footer>
+</main>
+
+<!-- ══ 登录页 ══ -->
+<main id="page-login" hidden>
+  <div class="login">
+    <div class="login__brand login__brand--logo">
+      <canvas class="login__space" aria-hidden="true"></canvas>
+      <svg class="login__logo" viewBox="-5 -6 356 74" role="img" aria-label="BioRadar">
+        <defs>
+          <filter id="login-wave-soft-edge" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="1.6"/>
+          </filter>
+          <radialGradient id="login-radar-light">
+            <stop offset="0" stop-color="#ffad7b" stop-opacity=".44"/>
+            <stop offset=".42" stop-color="#ff8a50" stop-opacity=".31"/>
+            <stop offset=".73" stop-color="#eb4425" stop-opacity=".12"/>
+            <stop offset="1" stop-color="#eb4425" stop-opacity="0"/>
+          </radialGradient>
+          <radialGradient id="login-signal-halo">
+            <stop offset="0" stop-color="#ffff00" stop-opacity=".62"/>
+            <stop offset="1" stop-color="#ffff00" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <g class="login__logo-motion login__logo-waves" aria-hidden="true">
+          <circle cx="88" cy="38.5" r="9" fill="url(#login-radar-light)" opacity=".58">
+            <animate attributeName="r" values="9;235" dur="5.4s" repeatCount="indefinite"/>
+            <animate attributeName="opacity" values=".58;.22;0" keyTimes="0;.39;1" dur="5.4s" repeatCount="indefinite"/>
+          </circle>
+          <circle cx="88" cy="38.5" r="9" fill="url(#login-radar-light)" opacity="0">
+            <animate attributeName="r" values="9;235" begin="2.7s" dur="5.4s" repeatCount="indefinite"/>
+            <animate attributeName="opacity" values=".58;.22;0" keyTimes="0;.39;1" begin="2.7s" dur="5.4s" repeatCount="indefinite"/>
+          </circle>
+          <g fill="none" stroke="#F98D61" stroke-width="2.6" filter="url(#login-wave-soft-edge)">
+            <circle cx="88" cy="38.5" r="8" opacity=".72">
+              <animate attributeName="r" values="8;220" dur="5.4s" repeatCount="indefinite"/>
+              <animate attributeName="opacity" values=".72;.25;0" keyTimes="0;.36;1" dur="5.4s" repeatCount="indefinite"/>
+            </circle>
+            <circle cx="88" cy="38.5" r="8" opacity="0">
+              <animate attributeName="r" values="8;220" begin="2.7s" dur="5.4s" repeatCount="indefinite"/>
+              <animate attributeName="opacity" values=".72;.25;0" keyTimes="0;.36;1" begin="2.7s" dur="5.4s" repeatCount="indefinite"/>
+            </circle>
+          </g>
+        </g>
+        <use href="#bioradar-wordmark" x="-5" y="-6" width="356" height="74"/>
+        <g class="login__logo-motion" aria-hidden="true">
+          <g>
+            <path d="M88 38.5 101 24.85" fill="none" stroke="#FF774B" stroke-width="2.7" stroke-linecap="round"/>
+            <animateTransform attributeName="transform" type="rotate" from="-90 88 38.5" to="270 88 38.5" dur="8s" repeatCount="indefinite"/>
+          </g>
+          <g opacity="0">
+            <circle cx="55" cy="9" r="11.5" fill="url(#login-signal-halo)"/>
+            <circle cx="55" cy="9" r="5.2" fill="#FFFF66"/>
+            <animate attributeName="opacity" values="0;1;0;0" keyTimes="0;.025;.24;1" begin="0.924s" dur="2.7s" repeatCount="indefinite"/>
+          </g>
+        </g>
+      </svg>
+    </div>
+    <div class="login__panel">
+      <h2>登录</h2>
+      <p class="login__intro">进入 BioRadar 工作台</p>
+      <form class="login__form" id="loginForm" novalidate>
+        <div class="field" id="fAccount">
+          <label for="inAccount">账号</label>
+          <input id="inAccount" type="text" autocomplete="username" />
+
+        </div>
+        <div class="field" id="fPassword">
+          <label for="inPassword">密码</label>
+          <input id="inPassword" type="password" autocomplete="current-password" />
+          <button type="button" class="peek" id="peekBtn" aria-label="显示或隐藏密码">显示</button>
+
+        </div>
+        <button class="btn btn--accent" id="loginBtn" type="submit">登 录</button>
+        <p class="login__note" id="loginStatus" role="status"></p>
+      </form>
+      <p class="login__back"><a href="#/home">← 返回官网主页</a></p>
+    </div>
+  </div>
+</main>
+
+<div id="page-app" hidden>
+  <div class="app">
+    <nav class="rail" aria-label="主导航">
+      <div class="rail__brand">
+        <span class="rail__logo"><svg class="product-wordmark" viewBox="-5 -6 356 74" role="img" aria-label="BioRadar"><use href="#bioradar-wordmark"/></svg></span>
+      </div>
+      <div class="rail__group">内容</div>
+      <a class="rail__link" data-view="ask" href="#/app/ask" aria-label="问雷达"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M8 1.8l1.6 4.2 4.2 1.6-4.2 1.6L8 13.4 6.4 9.2 2.2 7.6l4.2-1.6z"/></svg><span class="lbl">问雷达</span></a>
+      <a class="rail__link" data-view="pulse" href="#/app/pulse" aria-label="资讯"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8h2.6l1.8-4.4 3.2 8.8 1.8-4.4h3.6"/></svg><span class="lbl">资讯</span></a>
+      <a class="rail__link" href="#/app/daily" aria-current="page" aria-label="洞察报告" data-view="daily"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 2.2h9v11.6h-9z"/><path d="M5.6 5.2h4.8M5.6 7.6h4.8M5.6 10h3.2"/></svg><span class="lbl">洞察报告</span></a>
+      <a class="rail__link" data-view="calendar" href="#/app/calendar" aria-label="关键日历"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.8h12M5.2 1.8v2.4M10.8 1.8v2.4"/></svg><span class="lbl">关键日历</span></a>
+      <a class="rail__link" data-view="favorites" href="#/app/favorites" aria-label="收藏"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h8v11l-4-2.8-4 2.8z"/></svg><span class="lbl">收藏</span></a>
+      <div class="rail__group">研究工具</div>
+      <a class="rail__link" data-view="topics" href="#/app/topics" aria-label="专题"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M8 1.8l6 3-6 3-6-3z"/><path d="M2 8.2l6 3 6-3M2 11.6l6 3 6-3"/></svg><span class="lbl">专题</span></a>
+      <div class="rail__group">全景</div>
+      <a class="rail__link" data-view="radar" href="#/app/radar" aria-label="态势总览"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12.6l3.8-4.4 2.8 2.6 4.6-6"/><path d="M10.6 4.8h2.6v2.6"/></svg><span class="lbl">态势总览</span></a>
+      <a class="rail__link" data-view="about" href="#/app/about" aria-label="关于"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM8 7v4M8 4.5v1"/></svg><span class="lbl">关于</span></a>
+      <div class="rail__foot">
+        <button class="rail__account" id="gateway" type="button">
+          <span class="rail__avatar" aria-hidden="true"></span>
+          <span class="rail__account-copy"><strong id="account-name"></strong><small id="account-status"></small></span>
+        </button>
+      </div>
+    </nav>
+    <div class="main">
+      <div class="ctx">
+        <a class="ctx__find" href="#/home">官网首页</a>
+        <button class="ctx__find" id="object-search" type="button">⌕ 全局检索</button>
+        <button class="ctx__find" id="archive" type="button" disabled>往期报告</button>
+      </div>
+      <main class="page" id="view" data-page="daily">
+        <div id="daily-view">
+        <header class="view__head">
+          <div><h1>洞察报告</h1><p class="lede">按日、周、月回顾重要变化，沿引文核对原件和版本。</p></div>
+          <div class="view__aside" id="issue-meta"></div>
+        </header>
+        <div id="report-modes" class="pilltab pilltab--slide report-modes" role="group" aria-label="报告周期"></div>
+        <div class="report-layout">
+          <details class="report-rail report-history" open>
+            <summary>往期报告</summary>
+            <nav id="report-history" aria-label="往期报告"></nav>
+          </details>
+          <div class="report-reading">
+            <div class="report-progress report-glass" id="report-progress" hidden>
+              <div class="report-progress-heading">
+                <span>本期目录</span>
+                <span id="report-progress-value" aria-hidden="true">0%</span>
+              </div>
+              <div class="report-progress-track" role="progressbar" aria-label="正文阅读进度"
+                aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
+              <nav id="report-outline" aria-label="本期目录"></nav>
+            </div>
+            <div id="daily"></div>
+          </div>
+        </div>
+        </div>
+        <div id="mobile-view" hidden></div>
+      </main>
+    </div>
+  </div>
+</div>
+<dialog class="drawer" id="drawer" aria-labelledby="drawerTitle">
+  <div class="drawer__head"><h3 id="drawerTitle">证据卷宗</h3><button class="drawer__close" id="drawerClose" type="button" aria-label="关闭">✕</button></div>
+  <div class="drawer__body" id="drawerBody"></div>
+  <div class="drawer__foot" id="drawerFoot"></div>
+</dialog>
+</body>
+</html>
