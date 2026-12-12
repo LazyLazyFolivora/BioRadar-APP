@@ -552,6 +552,8 @@ async function loadCalendar() {
     } });
     if (!current('calendar', serial)) return;
     state.calendarNotice = response;
+    const earliest = response.data?.earliest_month;
+    $('calendarPrevious').disabled = Boolean(earliest && month <= earliest);
     state.calendarEntries = list(response.data?.milestones).filter(item => typeof item.date === 'string'
       && item.date.startsWith(month + '-'));
     renderCalendar();

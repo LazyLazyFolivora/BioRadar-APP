@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     cache_ttl_seconds: int = Field(default=60, ge=1)
     cache_max_bytes: int = Field(default=1048576, ge=1024)
     cache_origin_concurrency: int = Field(default=8, ge=1)
+    calendar_earliest_month: str = Field(default="2026-01", pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
     worker_concurrency: int = Field(default=40, ge=1, le=256)
     running_jobs_limit: int = Field(default=64, ge=1)
     running_jobs_per_user: int = Field(default=32, ge=1)
@@ -101,6 +102,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_environment(self):
+        if self.calendar_earliest_month.startswith("0000-"):
+            raise ValueError("RADAR_CALENDAR_EARLIEST_MONTH requires a valid calendar year")
         if self.model_concurrency_initial > self.model_concurrency_max:
             raise ValueError("Initial model concurrency must not exceed maximum")
         if self.redis_cache_url and self.redis_cache_url == self.redis_coordination_url:

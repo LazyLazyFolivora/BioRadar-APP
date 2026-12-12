@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -16,6 +17,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     create_engine,
+    false,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
@@ -219,6 +221,14 @@ class MCPCache(Base):
     response_json: Mapped[dict] = mapped_column(JSONB)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class CalendarMonthSnapshot(Base):
+    __tablename__ = "calendar_month_snapshots"
+    month: Mapped[str] = mapped_column(String(7), primary_key=True)
+    attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    sources: Mapped[dict] = mapped_column(JSONB)
+    historical_complete: Mapped[bool] = mapped_column(Boolean, server_default=false())
 
 
 class Administrator(Base):

@@ -92,6 +92,16 @@ async def worker(jobs, pipeline, topics, *, once: bool, schedule: bool):
                 ran = False
             await asyncio.sleep(0.1 if ran else 2)
 
+    async def calendar_loop():
+        from .calendar import sync_calendar
+
+        while True:
+            try:
+                await sync_calendar(jobs.db, jobs.config)
+            except TRANSIENT_DATABASE_ERRORS as exc:
+                logger.warning("Calendar sync database unavailable (%s)", type(exc).__name__)
+            await asyncio.sleep(60)
+
     async def sync_feed():
         settings = jobs.config.settings
         while True:
@@ -124,6 +134,7 @@ async def worker(jobs, pipeline, topics, *, once: bool, schedule: bool):
         tasks.append(asyncio.create_task(notifications_loop()))
     if schedule and not once:
         tasks.append(asyncio.create_task(schedule_loop()))
+        tasks.append(asyncio.create_task(calendar_loop()))
     if not once and jobs.config.settings.upstream_consumer_id:
         tasks.append(asyncio.create_task(sync_feed()))
     try:

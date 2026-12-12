@@ -930,13 +930,20 @@ export function mountWorkbench(ui) {
   }
 
   let month, day = '', calType = '';
-  async function calendar() {
-    const fixture = fixtures ? (await fixtures).calendar : {
-      month: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit' }).format(new Date()),
-      milestones: []
-    };
-    month ??= fixture.month;
-    const items = asList(fixture.milestones).filter(item => item.date.startsWith(month) &&
+  async function calendar(signal) {
+    const fixture = fixtures ? (await fixtures).calendar : null;
+    month ??= fixture?.month ?? new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit'
+    }).format(new Date());
+    const response = fixture ? { data: fixture } : gateway.connected ? await gateway.request('calendar', {
+      params: { month, type: !calType || calType === 'watched' ? 'all' : calType }, signal
+    }) : null;
+    const synced = response?.data?.synced_at;
+    const earliest = response?.data?.earliest_month;
+    const freshness = synced && message('最近同步 · ' + new Date(synced).toLocaleString('zh-CN', {
+      timeZone: 'Asia/Shanghai', hour12: false
+    }));
+    const items = asList(response?.data?.milestones).filter(item => typeof item.date === 'string' && item.date.startsWith(month) &&
       (!calType || item.type === calType || (calType === 'js' && item.is_js) ||
         (calType === 'watched' && watched.has(item.milestone_id))));
     const days = [...new Set(items.filter(item => item.date_precision === 'exact').map(item => item.date))].sort();
@@ -947,6 +954,7 @@ export function mountWorkbench(ui) {
     const previous = action('‹', () => move(-1));
     const next = action('›', () => move(1));
     previous.setAttribute('aria-label', '上个月');
+    previous.disabled = Boolean(earliest && month <= earliest);
     next.setAttribute('aria-label', '下个月');
     const dateStrip = node('div', 'weekstrip', ...['', ...days].map(value => {
       const label = value ? '周' + '日一二三四五六'[new Date(value + 'T12:00:00Z').getUTCDay()] : '全部节点';
@@ -957,7 +965,7 @@ export function mountWorkbench(ui) {
       cell.addEventListener('click', () => { day = value; renderRoute(); });
       return cell;
     }));
-    return [fixtures ? offlineNote() : unavailable(),
+    return [fixture ? offlineNote() : response ? availability(response) : notConnected(), freshness,
       row(node('div', 'calmove', previous, node('strong', '', month), next),
       tabs([['', '全部'], ['js', '江苏动态'], ['reg', '监管'], ['patent', '专利'], ['trial', '临床'], ['tcm', '中药'], ['watched', '已关注']],
         calType, value => { calType = value; day = ''; renderRoute(); })),
@@ -974,7 +982,7 @@ export function mountWorkbench(ui) {
             if (watched.has(item.milestone_id)) watched.delete(item.milestone_id); else watched.add(item.milestone_id);
             save('bioradar.calendar.watch', [...watched]); renderRoute();
           }))))))] : [];
-    }), fixtures && !items.length && message('当前月份或筛选条件下未收录节点。')];
+    }), response && !items.length && message('当前月份或筛选条件下未收录节点。')];
   }
   async function radar(signal) {
     const { createSituation } = await import('./situation/view.mjs?v=20261211-ask-motion');

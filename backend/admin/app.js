@@ -24,9 +24,11 @@ const descriptions = {
 const labels = {draft:"待审核",published:"已发布",rejected:"已退回",withdrawn:"已下架",queued:"排队中",running:"生成中",succeeded:"已完成",failed:"失败",brief:"快讯",topic:"专题",topic_report:"专题报告",compile:"配方编译",demo:"演示数据"};
 Object.assign(names,{usercontents:'用户内容',publicationrules:'发布白名单'});
 Object.assign(names,{dashboard:'态势看板'});
+Object.assign(names,{calendar:'日历同步'});
 Object.assign(names,{appupdates:'安卓版本'});
 Object.assign(descriptions,{appupdates:'上传 APK、配置当前发布版本与更新说明。'});
 Object.assign(descriptions,{dashboard:'维护看板数据与展示属性，发布到内存缓存供 App 获取。'});
+Object.assign(descriptions,{calendar:'查看历史月份回填进度、各数据源的同步时间与覆盖范围。'});
 Object.assign(descriptions,{usercontents:'查看用户原稿，审核是否公开。审核不影响本人阅读自己的结果。',publicationrules:'按用户和内容类型配置免人工审核；仅对启用后提交的新任务生效。'});
 labels.pending='待审核';
 
@@ -129,10 +131,10 @@ async function renderPage() {
     }
   }
   $("#page-title").textContent=names[page];$("#breadcrumb").textContent=names[page];$("#page-description").textContent=descriptions[page];
-  $("#page-eyebrow").textContent={overview:"WORKSPACE",contents:"EDITORIAL REVIEW",usercontents:"USER CONTENT",publicationrules:"PUBLICATION RULES",presets:"RESEARCH PROGRAMS",library:"TOPIC LIBRARY",jobs:"GENERATION TASKS",skills:"RESEARCH METHODS",settings:"CONFIGURATION",audit:"AUDIT LOG"}[page];
+  $("#page-eyebrow").textContent={overview:"WORKSPACE",contents:"EDITORIAL REVIEW",usercontents:"USER CONTENT",publicationrules:"PUBLICATION RULES",presets:"RESEARCH PROGRAMS",library:"TOPIC LIBRARY",jobs:"GENERATION TASKS",skills:"RESEARCH METHODS",settings:"CONFIGURATION",audit:"AUDIT LOG",calendar:"CALENDAR"}[page];
   const host=$("#page-content");clear(host,el("div",{class:"loading"},"正在加载…"));
   try{
-    const view=await ({overview:overview,contents:contents,usercontents:userContents,publicationrules:publicationRules,presets:presets,library:library,jobs:jobs,skills:skills,settings:settings,audit:audit,dashboard:()=>DashboardEditor.render(),appupdates:()=>AppReleases.render()}[page])();
+    const view=await ({overview:overview,contents:contents,usercontents:userContents,publicationrules:publicationRules,presets:presets,library:library,jobs:jobs,skills:skills,settings:settings,audit:audit,dashboard:()=>DashboardEditor.render(),appupdates:()=>AppReleases.render(),calendar:calendarStatus}[page])();
     if(version===pageVersion)clear(host,view);
   }catch(error){
     if(version===pageVersion)clear(host,el("div",{class:"error-panel",role:"alert"},el("strong",{},"加载失败"),el("p",{},error.message),button("重新加载",()=>renderPage())));
@@ -152,6 +154,27 @@ function pagination(total) {
   const next=button("下一页",async()=>{offset+=20;await renderPage();});
   previous.disabled=offset===0;next.disabled=offset+20>=total;
   return el("div",{class:"pagination"},el("span",{},"共 "+total+" 条 · "+(total?offset+1:0)+"–"+Math.min(total,offset+20)),el("div",{},previous,next));
+}
+let calendarMonth = "";
+async function calendarStatus() {
+  const params = calendarMonth ? "?" + new URLSearchParams({month: calendarMonth}) : "";
+  const data = await api("/calendar" + params);
+  const picker = el("input", {type:"month", value:data.month, min:data.earliest_month,
+    max:data.latest_scheduled_month, onchange:event=>{
+      if (!event.target.value || !event.target.validity.valid) return;
+      calendarMonth = event.target.value;
+      renderPage();
+    }});
+  const monthPicker = el("label", {}, "查看月份", picker);
+  const rows = data.sources.map(source => [source.label,
+    source.stale ? (source.synced_at ? "保留上次快照" : "同步失败") : source.synced_at ? "已取得快照" : "尚未同步",
+    source.count, date(source.synced_at), source.warning || "—"]);
+  return el("div", {},
+    panel("历史回填", null, el("div", {}, keyline("最早可浏览月", data.earliest_month),
+      keyline("历史月份已同步", `${data.history_ready} / ${data.history_total}`),
+      keyline("近期刷新间隔", `${data.refresh_interval_minutes} 分钟`))),
+    panel(`${data.month} 数据快照`, `上次尝试 ${date(data.last_attempt_at)}`,
+      table(["来源", "状态", "节点数", "最后成功同步", "覆盖或失败说明"], rows), monthPicker));
 }
 async function overview() {
   const data=await api("/overview");

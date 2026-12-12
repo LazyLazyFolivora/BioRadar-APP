@@ -144,7 +144,7 @@
             <div style="font-size:16px;font-weight:800;color:var(--navy)">关键日历</div>
             <div class="header-action-slot" data-header-slot></div>
           </div>
-          <div class="form-row calendar-month-controls"><button class="text-button" onclick="moveMonth(-1)" aria-label="上个月">‹</button><span id="calendarMonth"></span><button class="text-button" onclick="moveMonth(1)" aria-label="下个月">›</button></div>
+          <div class="form-row calendar-month-controls"><button id="calendarPrevious" class="text-button" onclick="moveMonth(-1)" aria-label="上个月">‹</button><span id="calendarMonth"></span><button class="text-button" onclick="moveMonth(1)" aria-label="下个月">›</button></div>
           <div class="live-filter-strip" style="background:#fff;border-bottom:1px solid var(--border)">
             <button class="chip-filter active" onclick="filterCal('all', this)">全部</button>
             <button class="chip-filter" onclick="filterCal('js', this)">江苏动态</button>

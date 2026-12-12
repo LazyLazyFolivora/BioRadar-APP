@@ -146,6 +146,19 @@ def make_admin_router(db, config, jobs, dashboards=None, releases=None):
 
     Admin = Annotated[Administrator, Depends(administrator)]
 
+    @router.get("/calendar", response_model=Envelope[dict])
+    def get_calendar(
+        admin: Admin, month: str | None = Query(default=None, pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$"),
+    ):
+        from .calendar import admin_calendar_status, month_dates
+
+        if month is not None:
+            try:
+                month_dates(month)
+            except ValueError as exc:
+                raise HTTPException(422, "月份无效") from exc
+        return Envelope(data=admin_calendar_status(db, config.settings, month))
+
     from .app_updates import AppReleaseStore, ReleaseUpdate
     releases = releases or AppReleaseStore(config.settings)
 
