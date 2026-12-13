@@ -37,6 +37,15 @@ class EditorialTests(IsolatedAsyncioTestCase):
         self.assertLess(editorial.size(editorial.review_material(card, insight_card)), 2000)
         self.assertEqual(len(card["summary"]), 600000)
 
+    def test_nested_search_uses_records_before_rollup(self):
+        raw = {"rollup_summary": {"text": "x"*50000, "items": [{"title": "汇总示例"}]},
+               "corporate_announcements": {"items": [{"title": "公告", "company": "企业甲",
+                                                        "action_date": "2026-12-10", "version_id": "v1"}]}}
+        card = {"card_id": "source", "raw_result": raw, "summary": result_excerpt(raw)}
+        self.assertIn("企业甲", card["summary"])
+        records = insight_card(card)["records"]
+        self.assertEqual(records, raw["corporate_announcements"]["items"])
+
     def test_overlapping_pages(self):
         memory = ResearchMemory(SimpleNamespace(input_limit=4096))
         key = memory.add("例"*1000)

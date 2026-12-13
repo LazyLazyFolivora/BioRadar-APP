@@ -138,11 +138,48 @@ def publication_blocked(card: dict) -> bool:
     )
 
 
+def source_rows(payload):
+    """Read flat scope pages and named evidence_search collections, never rollup examples."""
+    groups = [payload]
+    groups.extend(v for k, v in payload.items() if isinstance(v, dict) and
+                  k not in {"ontology_envelope", "rollup_summary", "route_result", "coverage"})
+    return [row for group in groups if isinstance(group.get("items"), list)
+            for row in group["items"] if isinstance(row, dict) and row.get("found") is not False]
+
+
+def row_excerpt(row):
+    fields = ("title", "brief_title", "company", "applicant", "sponsor", "date", "action_date",
+              "publish_date", "announcement_date", "event_date", "disclosure_date", "pub_date",
+              "application_no", "nct_id", "phase", "status", "start_date", "primary_completion_date",
+              "completion_date", "enrollment", "conditions", "interventions", "product_name",
+              "drug_name", "source_id", "version_id", "record_id", "pdf_body_withheld_by_gate",
+              "parse_gate_blocked", "summary", "excerpt", "snippet", "metadata")
+    out = {}
+    for key in fields:
+        value = row.get(key)
+        if value is None or value == "":
+            continue
+        if len(json.dumps(value, ensure_ascii=False)) <= 460:
+            out[key] = value
+        elif key in {"summary", "excerpt", "snippet"} and isinstance(value, str):
+            out[key] = value[:420] + "…（节选）"
+    return out
+
+
 def result_excerpt(body, limit=2400):
     """Retain complete scalar values and their paths rather than cutting an assertion mid-word."""
     encoded = json.dumps(body, ensure_ascii=False)
     if len(encoded) <= limit:
         return encoded
+    rows = source_rows(body)
+    if rows:
+        selected = []
+        for row in rows[:8]:
+            item = row_excerpt(row)
+            if item and len(json.dumps([*selected, item], ensure_ascii=False)) < limit - 40:
+                selected.append(item)
+        if selected:
+            return "原始记录节选，非全量：" + json.dumps(selected, ensure_ascii=False)
     lines = ["结构化结果节选，未展示内容不可据此否定。"]
     remaining = limit - len(lines[0])
 

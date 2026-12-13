@@ -154,6 +154,18 @@ class BudgetConfigurationTests(unittest.TestCase):
 
 
 class ResearchExecutionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_scope_slice_first_page_uses_own_cursor_schema(self):
+        model, mcp = SequenceModel(0), MCP(pages=2)
+        mcp.tools["scope_slice"] = mcp.tools.pop("facts_fetch")
+        model.complete = AsyncMock(side_effect=[
+            call("scope_slice", {"query": "企业"}), call("scope_slice", {"query": "企业", "cursor": "1"}),
+            {"content": '{"stop_reason":"evidence_sufficient","gaps":[]}'},
+        ])
+        result = await query(model, mcp, {}, Configuration(settings()).skills["basic"], Budget(max_calls=4))
+        self.assertEqual(len(result.cards), 4)
+        self.assertEqual(result.execution["unread_page_queries"], 0)
+        self.assertEqual(result.gaps, [])
+
     async def test_insight_uses_compact_writing_input_and_separate_citation_and_coverage_reviews(self):
         base = Configuration(settings(llm_mode="openai"))
         model = SequenceModel(0)
