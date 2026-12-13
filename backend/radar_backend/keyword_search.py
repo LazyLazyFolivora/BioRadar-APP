@@ -130,7 +130,9 @@ async def upstream_search(settings, query, scope, column, topic, limit, offset):
         params["topic_id"] = topic
     try:
         async with httpx.AsyncClient(
-            base_url=origin.geturl(), headers={"Authorization": authorization}, timeout=6,
+            base_url=origin.geturl(), headers={"Authorization": authorization},
+            # Archive queries can take ~10 s. Keep connection and card timeouts short.
+            timeout=httpx.Timeout(6, read=30 if scope == "archive" else 6),
             follow_redirects=False, trust_env=False,
         ) as client:
             response = await client.get("/api/v1/upstream/search", params=params)

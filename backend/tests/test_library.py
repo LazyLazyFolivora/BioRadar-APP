@@ -426,8 +426,10 @@ class LibraryTests(unittest.TestCase):
                           {"version_id": "b", "source_url": "javascript:alert(1)"}]})
         client = httpx.AsyncClient(base_url=settings.hosted_upstream_url,
             headers=settings.effective_mcp_headers(), transport=httpx.MockTransport(answer))
-        with patch("radar_backend.keyword_search.httpx.AsyncClient", return_value=client):
+        with patch("radar_backend.keyword_search.httpx.AsyncClient", return_value=client) as factory:
             result = asyncio.run(upstream_search(settings, "恒瑞 GLP-1", "archive", None, None, 20, 0))
+        timeout = factory.call_args.kwargs["timeout"]
+        self.assertEqual((timeout.connect, timeout.read), (6, 30))
         self.assertEqual([item["source_url"] for item in result["items"]], ["https://example.test/paper", None])
 
     def test_curate_copies_reviewed_version_no_model_or_owner_change(self):
