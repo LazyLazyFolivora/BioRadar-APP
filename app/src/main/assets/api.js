@@ -1,8 +1,18 @@
 'use strict';
 
+function requestUuid() {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  // Set the UUID v4 version and variant bits for older WebViews.
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
+
 const mobileApi = (() => {
   const prefix = '/api/v1/mobile';
-  const defaultOrigin = 'http://124.222.208.39:18765';
+  const defaultOrigin = window.AndroidMobile?.apiOrigin() ?? location.origin;
   const callbacks = new Map();
   const recipes = new Map();
   let demoData;
@@ -10,6 +20,8 @@ const mobileApi = (() => {
   let demoMode = !window.AndroidMobile;
   let serial = 0;
   let politicalLexicon;
+  let campusRefresh = null;
+  let connectionEpoch = 0;
 
   window.bioNativeReply = (id, response) => callbacks.get(id)?.(response);
 
@@ -27,22 +39,6 @@ const mobileApi = (() => {
     } catch {
       throw new Error('本机存储不可用，未能保存。');
     }
-  }
-
-  function validateBase(value) {
-    let url;
-    try {
-      url = new URL(value.trim());
-    } catch {
-      throw new Error('请输入完整的 HTTP 或 HTTPS 后端地址。');
-    }
-    const local = ['localhost', '127.0.0.1', '10.0.2.2'].includes(url.hostname);
-    const permittedHttp = url.protocol === 'http:' && (local || window.AndroidMobile?.allowsHttp?.(url.hostname));
-    if (!(url.protocol === 'https:' || permittedHttp)
-      || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
-      throw new Error('请输入 HTTPS 后端根地址，或此版本允许的 HTTP 测试地址。');
-    }
-    return url.origin;
   }
 
   async function transport(base, route, method, body, token, signal) {
@@ -115,6 +111,67 @@ const mobileApi = (() => {
       retryable: status === 408 || status === 429 || status >= 500 });
   }
 
+  function campusCall(method, ...args) {
+    const bridge = window.AndroidMobile;
+    if (!bridge || typeof bridge[method] !== 'function') return Promise.resolve(null);
+    const id = String(++serial);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        callbacks.delete(id);
+        reject(new Error('校园认证超时，请稍后重试。'));
+      }, 100000);
+      callbacks.set(id, response => {
+        clearTimeout(timer);
+        callbacks.delete(id);
+        try {
+          if (response.status === 204) resolve(null);
+          else if (response.status === 409 && typeof response.captcha === 'string') resolve({captcha:response.captcha});
+          else if (response.error) reject(requestError(response.error, response.status));
+          else resolve(JSON.parse(response.body).data);
+        } catch (error) { reject(error); }
+      });
+      try { bridge[method](id, ...args); }
+      catch (error) {
+        clearTimeout(timer);
+        callbacks.delete(id);
+        reject(error);
+      }
+    });
+  }
+
+  function useCampus(data) {
+    if (!data?.token || !data.user?.user_id) throw new Error('校园认证服务未返回有效会话。');
+    const origin = window.AndroidMobile.campusOrigin();
+    connection = {
+      origin, token: data.token, user: data.user.name, accountId: data.user.user_id,
+      campus: true, expiresAt: data.expires_at, capabilities: {...data.capabilities, document_contract: true},
+      mediaSession: window.AndroidMobile.setMediaSession?.(origin, data.token)
+    };
+    demoMode = false;
+    return data.user;
+  }
+
+  function restoreCampus(initial = false) {
+    if (!window.AndroidMobile?.campusOrigin?.() || demoMode || (connection && !connection.campus)) {
+      return Promise.resolve(null);
+    }
+    if (!initial && (!connection || connection.expiresAt * 1000 > Date.now() + 60000)) {
+      return Promise.resolve(null);
+    }
+    if (campusRefresh) return campusRefresh;
+    const epoch = connectionEpoch;
+    campusRefresh = campusCall('campusRestore').then(data => {
+      return data && epoch === connectionEpoch ? useCampus(data) : null;
+    }).catch(error => {
+      if (error.httpStatus === 401 && epoch === connectionEpoch && connection?.campus) {
+        connection = null;
+        window.AndroidMobile.setMediaSession?.('', '');
+      }
+      throw error;
+    }).finally(() => { campusRefresh = null; });
+    return campusRefresh;
+  }
+
   async function remote(base, token, path, params, body, signal) {
     const query = new URLSearchParams(params || {}).toString();
     const route = prefix + path + (query ? '?' + query : '');
@@ -135,7 +192,8 @@ const mobileApi = (() => {
       throw requestError(envelope.message && envelope.message !== 'ok'
         ? envelope.message : '请求失败（HTTP ' + reply.status + '）。', reply.status);
     }
-    if (!Object.hasOwn(envelope, 'status') || !Object.hasOwn(envelope, 'data')) {
+    if (!envelope || !Object.prototype.hasOwnProperty.call(envelope, 'status')
+      || !Object.prototype.hasOwnProperty.call(envelope, 'data')) {
       throw requestError('服务返回的数据与移动端接口约定不一致。', reply.status);
     }
     if (envelope.code && !['partial_coverage', 'unresolved', 'ambiguous'].includes(envelope.status)) {
@@ -206,7 +264,7 @@ const mobileApi = (() => {
   }
 
   function createRecipe(body) {
-    const recipeId = crypto.randomUUID();
+    const recipeId = requestUuid();
     const prompt = body.prompt.trim();
     const label = prompt.includes('中药') ? '中药保护'
       : /CRL|拒批|出海/.test(prompt) ? '出海卡点'
@@ -237,7 +295,7 @@ const mobileApi = (() => {
     if (!label) throw new Error('请输入专题名称。');
     if (topics.some(topic => topic.label === label)) throw new Error('已有同名专题，请更换名称。');
     const topic = {
-      topic_id: 'topic_' + crypto.randomUUID(),
+      topic_id: 'topic_' + requestUuid(),
       label, icon: '✦', cat: 'custom', is_custom_mcp: true, pinned: Boolean(body.pin_to_home),
       recipe
     };
@@ -295,7 +353,7 @@ const mobileApi = (() => {
       const query = body.query.trim();
       const isProduct = /尼莫地平|NCT04892102/i.test(query);
       const isRegion = /ADC|SHR-8068|小核酸/i.test(query) && /江苏|上海|北京|苏沪|恒瑞/.test(query);
-      const id = body.conversation_id || crypto.randomUUID();
+      const id = body.conversation_id || requestUuid();
       if (!isProduct && !isRegion) {
         return result({ conversation_id: id, facts: [], clues: [], citations: [], followups: [] },
           'partial_coverage', '离线演示暂未覆盖这个问题。可试问「查询尼莫地平持有人」或「对比苏沪 ADC」。');
@@ -307,7 +365,7 @@ const mobileApi = (() => {
     if (path.startsWith('/media/')) {
       const key = decodeURIComponent(path.slice('/media/'.length));
       const titles = { innovent_2026_p19: '管线图样例', frontier_aha_2026: '学术海报样例' };
-      if (!Object.hasOwn(titles, key)) throw new Error('演示图暂未收录。');
+      if (!Object.prototype.hasOwnProperty.call(titles, key)) throw new Error('演示图暂未收录。');
       const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="168"><rect width="320" height="168" rx="12" fill="#EAF5FB"/><path d="M38 99h232M38 115h190M38 131h216" stroke="#0D9488" stroke-width="5" opacity=".55"/><text x="38" y="65" font-size="22" fill="#0F3D6E">' + titles[key] + '</text></svg>';
       return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
     }
@@ -315,30 +373,31 @@ const mobileApi = (() => {
   }
 
   return {
-    get defaultOrigin() { return defaultOrigin; },
     get connected() { return Boolean(connection); },
     get demo() { return demoMode; },
     get account() { return connection?.user || ''; },
     get accountId() { return connection?.accountId || ''; },
     get contentBackend() { return Boolean(connection?.capabilities?.generated_content || connection?.capabilities?.document_contract); },
+    get readerTools() { return Boolean(connection?.capabilities?.reader_tools); },
+    get calendarFollows() { return Boolean(connection?.capabilities?.calendar_follows); },
+    get readerActions() { return Boolean(connection?.capabilities?.reader_actions); },
     get canGenerate() { return Boolean(connection?.capabilities?.generated_content); },
     get homeColumns() { return connection?.capabilities?.home_columns; },
     get hostedTopics() { return Boolean(connection?.capabilities?.hosted_topics); },
     get backendDemo() { return Boolean(connection?.capabilities?.is_demo); },
-    get serverOrigin() { return connection?.origin || validateBase(readLocal('lastOrigin', defaultOrigin)); },
+    get serverOrigin() { return connection?.origin || defaultOrigin; },
     dashboardSource() {
-      // Editorial dashboards are public and always come from the selected
-      // backend. Browser preview uses its own origin, never a bundled fixture.
-      const origin = connection?.origin || (window.AndroidMobile
-        ? validateBase(readLocal('lastOrigin', defaultOrigin)) : location.origin);
+      const origin = connection?.origin || defaultOrigin;
       return {key: origin, load: async () => {
         const response = await remote(origin, '', '/radar/dashboard');
         return response.data;
       }};
     },
-    async connect(address, username, password) {
-      const origin = validateBase(address || defaultOrigin);
+    async connect(username, password) {
+      const epoch = ++connectionEpoch;
+      const origin = defaultOrigin;
       const reply = await remote(origin, '', '/auth/login', null, { username, password });
+      if (epoch !== connectionEpoch) throw new Error('连接已切换，请重试。');
       if (!reply.data?.token) throw new Error('接口未返回登录凭据。');
       connection = {
         origin, token: reply.data.token, capabilities: { ...reply.data.capabilities, document_contract: reply.contract_version === 'v1.1' },
@@ -347,10 +406,32 @@ const mobileApi = (() => {
         mediaSession: window.AndroidMobile?.setMediaSession?.(origin, reply.data.token)
       };
       demoMode = false;
-      writeLocal('lastOrigin', origin);
       return reply.data.user;
     },
+    get campusActive() { return connection?.campus === true; },
+    get campusAvailable() { return Boolean(window.AndroidMobile?.campusOrigin?.()); },
+    async connectCampus(username, password, captcha) {
+      const epoch = ++connectionEpoch;
+      const data = await campusCall('campusLogin', username, password, captcha);
+      if (epoch !== connectionEpoch) throw new Error('连接已切换，请重试。');
+      if (data?.captcha) return data;
+      return useCampus(data);
+    },
+    restoreCampus,
+    disconnect() {
+      window.AndroidMobile?.clearCalendarAlerts?.();
+      ++connectionEpoch;
+      connection = null;
+      window.AndroidMobile?.setMediaSession?.('', '');
+    },
+    async logoutCampus() {
+      this.disconnect();
+      await campusCall('campusLogout');
+    },
     enableDemo() {
+      window.AndroidMobile?.clearCalendarAlerts?.();
+      ++connectionEpoch;
+      if (window.AndroidMobile?.campusOrigin?.()) campusCall('campusLogout').catch(() => {});
       connection = null;
       demoMode = true;
       window.AndroidMobile?.setMediaSession?.('', '');
@@ -362,6 +443,7 @@ const mobileApi = (() => {
       return '';
     },
     async request(path, { params, body, signal } = {}) {
+      if (connection?.campus) await restoreCampus();
       const session = connection;
       const demo = demoMode;
       if (body && (session || demo)) await checkSubmittedContent(path, body);

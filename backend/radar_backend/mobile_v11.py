@@ -1,25 +1,66 @@
+import base64
+import binascii
+from html import escape
+
+import jwt
+from fastapi.responses import HTMLResponse
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import case, func, or_, select, update
+from sqlalchemy import case, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from .auth import Auth
 from .card_contract import key_facts, source_excerpt
-from .documents import document_lines, document_v11, export_docx, local_time, receive
+from .documents import decorate_summaries, document_lines, document_v11, export_docx, local_time, receive
 from .navigation import COLUMN_CODES, HOME_COLUMNS, TOPIC_ALIASES, local_official_topic
 from .schemas import Envelope
-from .services import visible
+from .services import article_summary, visible
 from .storage import (
+    CalendarFollow,
     Content,
     ContentCitation,
     ContentRevision,
     DocumentFeedback,
+    ReaderAction,
+    ReaderProfile,
+    ReaderFeedback,
+    now,
     Notification,
     TopicSubscription,
 )
+
+
+class FavoriteImport(BaseModel):
+    ids: list[UUID] = Field(min_length=1, max_length=100)
+
+
+class ActionRequest(BaseModel):
+    enabled: bool
+
+
+class CalendarSelection(ActionRequest):
+    month: str = Field(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
+    milestone_id: str = Field(pattern=r"^schedule:[a-f0-9]{64}$")
+
+
+class AvatarUpdate(BaseModel):
+    # The client sends only a 128 x 128 RGBA thumbnail, without file metadata.
+    pixels: str = Field(max_length=87384)
+
+
+class TextFeedback(BaseModel):
+    message: str = Field(min_length=1, max_length=1500)
+    doc_id: UUID | None = None
+
+
+class ProfileUpdate(BaseModel):
+    nickname: str | None = Field(None, max_length=30)
+    search: str | None = Field(None, max_length=200)
+    clear_searches: bool = False
 
 
 class ReadNotices(BaseModel):
@@ -43,7 +84,7 @@ class FeedbackRequest(BaseModel):
 
 def mobile_router(db, config, contents, topics):
     router = APIRouter(prefix="/api/v1/mobile")
-    auth = Auth(config.settings)
+    auth = Auth(config.settings, db)
 
     def user(authorization: Annotated[str | None, Header()] = None):
         return auth.user(authorization)
@@ -54,6 +95,7 @@ def mobile_router(db, config, contents, topics):
     def calendar(
         owner: User,
         month: str = Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$"),
+        include_follows: bool = False,
         type: Literal["all", "js", "patent", "trial", "reg", "tcm"] = "all",
     ):
         from .calendar import mobile_calendar, month_dates
@@ -62,7 +104,69 @@ def mobile_router(db, config, contents, topics):
             month_dates(month)
         except ValueError as exc:
             raise HTTPException(422, "月份无效") from exc
-        return mobile_calendar(db, config.settings, month, type)
+        result = mobile_calendar(db, config.settings, month, type)
+        if include_follows and result.data["milestones"]:
+            with db.session() as session:
+                followed = set(session.scalars(select(CalendarFollow.milestone_id).where(
+                    CalendarFollow.user_id == owner, CalendarFollow.month == month)))
+            result.data["milestones"] = [
+                {**item, "is_reminded": item["milestone_id"] in followed}
+                for item in result.data["milestones"]
+            ]
+        return result
+
+    @router.post("/calendar/follow", response_model=Envelope[dict])
+    def follow_calendar(payload: CalendarSelection, owner: User):
+        from .calendar import mobile_calendar, month_dates
+
+        try:
+            month_dates(payload.month)
+        except ValueError as exc:
+            raise HTTPException(422, "月份无效") from exc
+        key = dict(user_id=owner, month=payload.month, milestone_id=payload.milestone_id)
+        if payload.enabled:
+            snapshot = mobile_calendar(db, config.settings, payload.month, "all")
+            if not any(item["milestone_id"] == payload.milestone_id for item in snapshot.data["milestones"]):
+                raise HTTPException(404, "该节点已变更，请刷新日历")
+        with db.session.begin() as session:
+            if payload.enabled:
+                session.execute(insert(CalendarFollow).values(**key).on_conflict_do_nothing())
+            else:
+                session.execute(delete(CalendarFollow).filter_by(**key))
+        return Envelope(data={"is_reminded": payload.enabled})
+
+    @router.get("/objects/search", response_model=Envelope[dict])
+    def search_objects(owner: User, q: str = Query(min_length=1, max_length=64), limit: int = Query(5, ge=1, le=20)):
+        from .keyword_search import local_objects
+
+        query = q.strip()
+        if not query:
+            raise HTTPException(400, "请输入对象名称")
+        return Envelope(data={"items": local_objects(db, config.settings, owner, query, limit)})
+
+    @router.get("/search", response_model=Envelope[dict])
+    async def search(
+        owner: User,
+        q: str = Query(min_length=1, max_length=64),
+        scope: Literal["local", "cards", "archive"] = "local",
+        column_code: str | None = Query(None, max_length=32),
+        topic_id: str | None = Query(None, max_length=128),
+        limit: int = Query(20, ge=1, le=50),
+        offset: int = Query(0, ge=0),
+    ):
+        from starlette.concurrency import run_in_threadpool
+
+        from .keyword_search import local_search, upstream_search
+
+        query = q.strip()
+        if not query or (column_code and column_code not in COLUMN_CODES):
+            raise HTTPException(400, "请输入关键词并选择有效栏目")
+        settings = (await run_in_threadpool(config.effective, db)).settings
+        if scope == "local":
+            items = await run_in_threadpool(local_search, db, settings, owner, query, column_code, topic_id, limit)
+            return Envelope(data={"items": items})
+        maximum = 30 if scope == "archive" else 50
+        return Envelope(data=await upstream_search(settings, query, scope, column_code, topic_id, min(limit, maximum), offset))
 
     @router.get("/media/{handle}")
     def media_image(handle: str, owner: User):
@@ -226,11 +330,11 @@ def mobile_router(db, config, contents, topics):
 
         query = (
             select(Notification, Content)
-            .join(Content)
-            .where(Notification.user_id == owner, visible(Content, owner))
+            .outerjoin(Content)
+            .where(Notification.user_id == owner, or_(visible(Content, owner), Notification.kind == "calendar_due"))
         )
         if config.settings.environment == "production":
-            query = query.where(Content.is_demo.is_(False))
+            query = query.where(or_(Content.is_demo.is_(False), Notification.kind == "calendar_due"))
         if unread_only:
             query = query.where(Notification.read.is_(False))
         if since:
@@ -254,10 +358,11 @@ def mobile_router(db, config, contents, topics):
                     "type": n.kind,
                     "title": n.title,
                     "summary": n.summary,
-                    "doc_id": c.id,
-                    "doc_type": "report" if c.kind == "topic_report" else "article",
+                    "doc_id": c.id if c else None,
+                    "calendar_date": n.details.get("date"),
+                    "doc_type": ("report" if c.kind == "topic_report" else "article") if c else None,
                     "judgment_id": None,
-                    "topic_id": c.topic_id,
+                    "topic_id": c.topic_id if c else None,
                     "created_at": local_time(n.created_at),
                     "read": n.read,
                     "event_key": n.event_key,
@@ -310,6 +415,206 @@ def mobile_router(db, config, contents, topics):
                 else "已取消关注，后续不再发送专题新内容通知。",
             }
         )
+
+    def readable(owner):
+        query = select(Content).where(
+            visible(Content, owner), Content.status == "published", Content.published_at.is_not(None)
+        )
+        if config.settings.environment == "production":
+            query = query.where(Content.is_demo.is_(False))
+        return query
+
+    def public_briefs(owner):
+        return (readable(owner).add_columns(ContentRevision)
+                .join(ContentRevision, (ContentRevision.content_id == Content.id)
+                      & (ContentRevision.revision == Content.current_revision))
+                .where(Content.source == "platform", Content.kind == "brief"))
+
+    @router.get("/docs/{doc_id}/related", response_model=Envelope[dict])
+    def related(doc_id: UUID, owner: User, page: int = Query(1, ge=1, le=100)):
+        column = ContentRevision.document_json["column_code"].astext
+        with db.session() as session:
+            original = session.execute(
+                public_briefs(owner).with_only_columns(column).select_from(Content)
+                .where(Content.id == str(doc_id))
+            ).first()
+            if not original or not original[0]:
+                return Envelope(data={"items": [], "has_more": False})
+            query = (public_briefs(owner).where(Content.id != str(doc_id), column == original[0])
+                     .order_by(Content.published_at.desc(), Content.id.desc()))
+            rows = session.execute(query.offset((page - 1) * 5).limit(6)).all()
+            items = decorate_summaries(session, [article_summary(c, rev) for c, rev in rows[:5]], owner)
+            return Envelope(data={"items": items, "has_more": len(rows) > 5, "reason": "同栏目"})
+
+    @router.get("/discovery", response_model=Envelope[dict])
+    def discovery(owner: User):
+        end = datetime.now(timezone.utc)
+        start = end - timedelta(days=7)
+        column = ContentRevision.document_json["column_code"].astext
+        # Only count public content. Never expose user search terms or private titles.
+        week = public_briefs(owner).where(Content.published_at.between(start, end))
+        with db.session() as session:
+            counts = dict(session.execute(week.with_only_columns(column, func.count())
+                                          .select_from(Content).group_by(column)).all())
+            scores = (select(ReaderAction.content_id, func.count().label("likes"))
+                      .where(ReaderAction.action == "likes", ReaderAction.updated_at >= start)
+                      .group_by(ReaderAction.content_id).subquery())
+            rows = session.execute(
+                week.outerjoin(scores, scores.c.content_id == Content.id)
+                .order_by(scores.c.likes.desc().nullslast(), Content.published_at.desc(), Content.id.desc())
+                .limit(10)
+            ).all()
+            items = decorate_summaries(session, [article_summary(c, rev) for c, rev in rows], owner)
+            terms = list(dict.fromkeys(tag for _, rev in rows for tag in rev.subject_tags
+                                       if isinstance(tag, str) and 1 < len(tag) <= 24))
+        return Envelope(data={"items": items[:5], "terms": terms[:12],
+                              "weekly_counts": {k: v for k, v in counts.items() if k},
+                              "updated_at": end.isoformat(), "ranking": "近七天公开快讯按点赞数、发布时间排序"})
+
+    @router.post("/docs/{doc_id}/{action_type}/state", response_model=Envelope[dict])
+    def change_action(doc_id: UUID, action_type: Literal["likes", "favorites"], payload: ActionRequest, owner: User):
+        key = {"user_id": owner, "action": action_type, "content_id": str(doc_id)}
+        with db.session.begin() as session:
+            if payload.enabled:
+                if not session.scalar(readable(owner).where(Content.id == str(doc_id)).with_for_update(read=True)):
+                    raise HTTPException(404, "内容不存在或无权访问")
+                session.execute(insert(ReaderAction).values(**key).on_conflict_do_nothing())
+            else:
+                session.execute(delete(ReaderAction).filter_by(**key))
+        return Envelope(data={"enabled": payload.enabled})
+
+    @router.get("/me/reading/{kind}", response_model=Envelope[dict])
+    def reading(kind: Literal["favorites", "likes", "history"], owner: User,
+                page: int = Query(1, ge=1, le=10000), limit: int = Query(20, ge=1, le=50)):
+        query = (readable(owner).add_columns(ContentRevision, ReaderAction.updated_at)
+                 .join(ReaderAction, ReaderAction.content_id == Content.id)
+                 .join(ContentRevision, (ContentRevision.content_id == Content.id)
+                       & (ContentRevision.revision == Content.current_revision))
+                 .where(ReaderAction.user_id == owner, ReaderAction.action == kind)
+                 .order_by(ReaderAction.updated_at.desc(), Content.id.desc()))
+        with db.session() as session:
+            rows = session.execute(query.offset((page - 1) * limit).limit(limit + 1)).all()
+            items = decorate_summaries(session, [article_summary(c, rev) for c, rev, _ in rows[:limit]], owner)
+            for item, row in zip(items, rows):
+                item["saved_at"] = local_time(row.updated_at)
+        return Envelope(data={"items": items, "has_more": len(rows) > limit})
+
+    @router.post("/me/favorites/import", response_model=Envelope[dict])
+    def import_favorites(payload: FavoriteImport, owner: User):
+        ids = list(dict.fromkeys(map(str, payload.ids)))
+        with db.session.begin() as session:
+            available = set(session.scalars(readable(owner).with_only_columns(Content.id)
+                                            .where(Content.id.in_(ids)).order_by(Content.id)
+                                            .with_for_update(read=True)))
+            if available:
+                stamp = datetime.now(timezone.utc)
+                session.execute(insert(ReaderAction).values([
+                    {"user_id": owner, "content_id": key, "action": "favorites",
+                     "updated_at": stamp - timedelta(microseconds=index)}
+                    for index, key in enumerate(ids) if key in available
+                ]).on_conflict_do_nothing())
+        return Envelope(data={"ids": sorted(available)})
+
+    @router.post("/me/history/clear", response_model=Envelope[dict])
+    def clear_history(owner: User):
+        with db.session.begin() as session:
+            session.execute(delete(ReaderAction).filter_by(user_id=owner, action="history"))
+        return Envelope(data={"cleared": True})
+
+    @router.post("/me/avatar", response_model=Envelope[dict])
+    def save_avatar(payload: AvatarUpdate, owner: User):
+        try:
+            pixels = base64.b64decode(payload.pixels, validate=True)
+        except (ValueError, binascii.Error) as exc:
+            raise HTTPException(422, "头像编码无效") from exc
+        if pixels and len(pixels) != 128 * 128 * 4:
+            raise HTTPException(422, "头像尺寸无效")
+        with db.session.begin() as session:
+            session.execute(insert(ReaderProfile).values(user_id=owner, avatar=pixels or None)
+                            .on_conflict_do_update(index_elements=["user_id"], set_={"avatar": pixels or None}))
+        return Envelope(data={"updated": True})
+
+    @router.post("/me/feedback", response_model=Envelope[dict])
+    def submit_feedback(payload: TextFeedback, owner: User):
+        text = payload.message.strip()
+        if not text or "\x00" in text:
+            raise HTTPException(422, "请输入有效反馈")
+        doc_id = str(payload.doc_id) if payload.doc_id else None
+        with db.session.begin() as session:
+            if doc_id and not session.scalar(readable(owner).where(Content.id == doc_id)):
+                raise HTTPException(404, "内容不可用")
+            count = session.scalar(select(func.count()).select_from(ReaderFeedback).where(
+                ReaderFeedback.user_id == owner, ReaderFeedback.created_at > now() - timedelta(minutes=10)))
+            if count >= 10:
+                raise HTTPException(429, "提交过于频繁，请稍后再试")
+            item = ReaderFeedback(user_id=owner, content_id=doc_id, message=text)
+            session.add(item)
+            session.flush()
+            return Envelope(data={"id": item.id})
+
+    def shareable(session, doc_id):
+        return session.execute(select(Content, ContentRevision).join(
+            ContentRevision, (ContentRevision.content_id == Content.id)
+            & (ContentRevision.revision == Content.current_revision)
+        ).where(Content.id == doc_id, Content.source == "platform", Content.status == "published",
+                Content.published_at.is_not(None), Content.is_demo.is_(False))).first()
+
+    @router.post("/docs/{doc_id}/share", response_model=Envelope[dict])
+    def create_share(doc_id: UUID, owner: User):
+        with db.session() as session:
+            row = shareable(session, str(doc_id))
+            if not row:
+                raise HTTPException(404, "仅可分享已发布的平台文章")
+            expires = now() + timedelta(days=7)
+            token = jwt.encode({"aud": "reader-share", "doc": str(doc_id), "rev": row[0].current_revision,
+                                "exp": expires}, config.settings.auth_secret, algorithm="HS256")
+            return Envelope(data={"path": "/api/v1/mobile/share/" + token, "expires_at": expires})
+
+    @router.get("/share/{token}", response_class=HTMLResponse)
+    def shared_article(token: str):
+        try:
+            claims = jwt.decode(token, config.settings.auth_secret, algorithms=["HS256"],
+                                audience="reader-share", options={"require": ["doc", "rev", "exp"]})
+        except jwt.PyJWTError as exc:
+            raise HTTPException(404, "分享链接无效或已过期") from exc
+        with db.session() as session:
+            row = shareable(session, claims["doc"])
+            if not row or row[0].current_revision != claims["rev"]:
+                raise HTTPException(410, "原文已更新或下架")
+            revision = row[1]
+            title = escape(revision.title)
+            body = escape(revision.body or revision.summary)
+            return HTMLResponse(
+                '<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
+                '<meta name="viewport" content="width=device-width,initial-scale=1">'
+                f'<title>{title}</title><style>body{{max-width:680px;margin:auto;padding:24px;'
+                'color:#192b42;font:16px/1.85 system-ui;overflow-wrap:anywhere}h1{font-size:23px}'
+                'article{white-space:pre-wrap}small{color:#1769ab}</style>'
+                f'<small>药研雷达　{local_time(row[0].published_at)}</small><h1>{title}</h1>'
+                f'<article>{body}</article></html>',
+                headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+                         "X-Robots-Tag": "noindex, nofollow", "Content-Security-Policy":
+                         "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"})
+
+    @router.get("/me/profile", response_model=Envelope[dict])
+    def profile(owner: User):
+        with db.session() as session:
+            row = session.get(ReaderProfile, owner)
+            return Envelope(data={"nickname": row.nickname if row else "", "searches": row.searches if row else [],
+                                  **({"avatar": base64.b64encode(row.avatar).decode()} if row and row.avatar else {})})
+
+    @router.post("/me/profile", response_model=Envelope[dict])
+    def update_profile(payload: ProfileUpdate, owner: User):
+        with db.session.begin() as session:
+            session.execute(insert(ReaderProfile).values(user_id=owner).on_conflict_do_nothing())
+            row = session.get(ReaderProfile, owner, with_for_update=True)
+            if payload.nickname is not None:
+                row.nickname = payload.nickname.strip()
+            if payload.clear_searches:
+                row.searches = []
+            elif term := (payload.search or "").strip():
+                row.searches = [term, *(q for q in row.searches if q != term)][:8]
+            return Envelope(data={"nickname": row.nickname, "searches": row.searches})
 
     @router.post("/docs/{doc_id}/feedback", response_model=Envelope[dict])
     def feedback(doc_id: UUID, payload: FeedbackRequest, owner: User):

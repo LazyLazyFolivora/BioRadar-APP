@@ -109,6 +109,32 @@ def main():
                         region = page.locator('.db-svg path[aria-label^="上海"]')
                         bounds = region.evaluate('(e) => ({w:e.getBBox().width,h:e.getBBox().height})')
                         assert 0 < bounds['w'] < 35 and 0 < bounds['h'] < 35, bounds
+                        if width == 412:
+                            for name in ('内蒙古自治区', '黑龙江省'):
+                                province = page.get_by_role('button', name=f'{name}：当前看板未收录数据', exact=True)
+                                province.scroll_into_view_if_needed(timeout=3000)
+                                # Use an actual point inside the irregular polygon, rather than its bounding-box center.
+                                point = province.evaluate("""shape => {
+                                    const box = shape.getBoundingClientRect();
+                                    for (let y = box.top + 2; y < box.bottom; y += 2) {
+                                        for (let x = box.left + 2; x < box.right; x += 2) {
+                                            if (document.elementFromPoint(x, y) === shape) return {x, y};
+                                        }
+                                    }
+                                    return null;
+                                }""")
+                                assert point, name
+                                touch = page.context.new_cdp_session(page)
+                                touch.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [point]})
+                                touch.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+                                touch.detach()
+                                dialog = page.locator('.db-dialog[open]')
+                                dialog.wait_for()
+                                assert name in dialog.get_by_role('heading').inner_text()
+                                assert '当前看板未收录该地区的数据。' in dialog.inner_text()
+                                page.keyboard.press('Escape')
+                                assert not page.locator('.db-dialog[open]').count()
+                                assert not province.evaluate("e => e.classList.contains('is-pressed')")
                     open_table = page.locator('.db-panel').first.get_by_role('button', name='查看数据', exact=True)
                     open_table.click()
                     assert page.locator('.db-dialog[open] table').count() == 1
@@ -159,7 +185,8 @@ def main():
             assert len(requests) == 1, requests
             page.goto(url + '/index.html')
             page.wait_for_function("() => typeof switchTab === 'function'")
-            page.evaluate("closeSettings(); switchTab('radar')")
+            page.evaluate("closeSettings()")
+            page.locator('.situation-banner').first.click()
             page.locator('#radarDashboard .db-panel').first.wait_for()
             # The App's touch feedback must leave SVG marks to the chart renderer.
             page.emulate_media(reduced_motion='no-preference')
@@ -196,6 +223,14 @@ def main():
             page.evaluate("switchTab('pulse'); switchTab('radar')")
             assert page.locator('#radarDashboard .db-panel').count() == 5
             assert len(requests) == 2, requests
+            page.locator('#nav-pulse').click()
+            page.locator('.situation-dot').nth(3).click()
+            page.locator('.situation-banner').nth(3).click()
+            assert page.locator('.db-tab').nth(3).get_attribute('aria-pressed') == 'true'
+            assert page.evaluate('bioBack()')
+            page.locator('.situation-dot').first.click()
+            page.locator('.situation-banner').first.click()
+            assert page.locator('.db-tab').first.get_attribute('aria-pressed') == 'true'
             # Concurrent remounts share the in-flight Promise, and a detached DOM
             # can remount from memory without rereading the API.
             page.evaluate("async () => { const node=document.getElementById('radarDashboard'); delete node.dataset.ready; await Promise.all([BioDashboard.mount(node),BioDashboard.mount(node)]); }")

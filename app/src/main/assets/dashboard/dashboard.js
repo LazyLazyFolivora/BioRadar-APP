@@ -63,10 +63,15 @@ window.BioDashboard = (() => {
     }
     return loading;
   }
-  async function mount(target) {
-    const source = mobileApi.dashboardSource();
-    const pending = publication(source);
-    if (root === target && root.dataset.ready) return;
+  async function mount(target, focus) {
+    if (root === target && root.dataset.ready) {
+      if (focus && focus !== selected && payload.boards.some(b => b.id === focus)) {
+        selected = focus;
+        render();
+      }
+      return;
+    }
+    const pending = publication(mobileApi.dashboardSource());
     root = target;
     const ticket = ++generation;
     root.classList.add('db-root');
@@ -78,6 +83,7 @@ window.BioDashboard = (() => {
       if (ticket !== generation) return;
       [payload, geo] = values;
       if (!window.d3 || payload.schema_version !== 1) throw Error('看板版本不匹配，请更新应用');
+      if (focus && payload.boards.some(b => b.id === focus)) selected = focus;
       if (!payload.boards.some(b => b.id === selected)) selected = payload.boards[0].id;
       // GeoAtlas uses RFC 7946 ring order; D3's spherical path renderer expects
       // the opposite order for small polygons. Reverse only complementary rings.
@@ -99,7 +105,7 @@ window.BioDashboard = (() => {
       });
       observer.observe(root);
     } catch (error) {
-      if (ticket === generation) root.replaceChildren(el('p', 'db-note', error.message), btn('重新加载', () => mount(root)));
+      if (ticket === generation) root.replaceChildren(el('p', 'db-note', error.message), btn('重新加载', () => mount(root, focus)));
     }
   }
 
@@ -118,6 +124,8 @@ window.BioDashboard = (() => {
       tab.setAttribute('aria-pressed', String(item.id === selected)); tabs.append(tab);
     });
     const masthead = el('header', 'db-masthead');
+    const imageNumber = payload.boards.findIndex(item => item.id === selected) + 1;
+    masthead.style.setProperty('--board-image', 'url("home-situation-' + imageNumber + '.webp")');
     const toolbar = el('div', 'db-toolbar');
     const expand = btn(root.classList.contains('db-expanded') ? '退出大屏' : '大屏模式', () => {
       root.classList.toggle('db-expanded');
@@ -348,10 +356,15 @@ window.BioDashboard = (() => {
       const value = index >= 0 ? p.series[0].values[index] : null;
       const area = plot.append('path').attr('d', path(f)).attr('fill', value == null ? '#183047' : scale(value))
         .attr('stroke', '#789cb5').attr('stroke-width', .6);
-      if (index >= 0) interactive(area, `${name}：${value}，查看对应数据`, () => selectCategory(p, index));
-      else area.append('title').text(name + '：本表未列出');
+      if (index >= 0) {
+        interactive(area, `${name}：${value}，查看对应数据`, () => selectCategory(p, index));
+      } else if (name) {
+        interactive(area, `${name}：当前看板未收录数据`, () => show(name, body => {
+          body.append(el('p', 'db-note', '当前看板未收录该地区的数据。'));
+        }));
+      }
     });
-    target.append(el('p', 'db-note', '点击地区查看数据；浅色数值较高，灰色为本表未列出。下方含境外国家排名。'));
+    target.append(el('p', 'db-note', '点击地区查看详情。浅色数值较高，灰色表示当前看板未收录该地区的数据。'));
     ranks(target, p, 6);
     const more = el('details', 'db-more'); add(more, el('summary', '', `全部地区 / 国家 · ${p.categories.length}`));
     const all = el('div'); ranks(all, p); more.append(all); target.append(more);
@@ -431,10 +444,10 @@ window.BioDashboard = (() => {
     history.push({title, build});
     dialogContent();
     if (!modal.open) modal.showModal();
-    requestAnimationFrame(() => history.at(-1)?.after?.());
+    requestAnimationFrame(() => history[history.length - 1]?.after?.());
   }
   function dialogContent() {
-    const view = history.at(-1);
+    const view = history[history.length - 1];
     const head = el('header', 'db-dialog-head');
     add(head, btn(history.length > 1 ? '← 返回' : '关闭', back), el('h2', '', view.title));
     const body = el('div', 'db-dialog-body'); modal.replaceChildren(head, body);
@@ -443,7 +456,7 @@ window.BioDashboard = (() => {
   function back() {
     if (modal?.open) {
       history.pop();
-      if (history.length) { dialogContent(); requestAnimationFrame(() => history.at(-1)?.after?.()); }
+      if (history.length) { dialogContent(); requestAnimationFrame(() => history[history.length - 1]?.after?.()); }
       else { modal.close(); opener?.isConnected && opener.focus(); }
       return true;
     }
@@ -454,7 +467,7 @@ window.BioDashboard = (() => {
   function chartDialog(p) {
     show(p.title, body => {
       const chart = el('div', 'db-chart'); body.append(chart);
-      const view = history.at(-1); view.after = () => { if (chart.isConnected) draw(chart, p); };
+      const view = history[history.length - 1]; view.after = () => { if (chart.isConnected) draw(chart, p); };
       if (p.note) body.append(el('p', 'db-note', p.note));
       body.append(btn('查看数据', () => tableDialog(p)));
     });

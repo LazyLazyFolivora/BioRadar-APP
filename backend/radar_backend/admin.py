@@ -22,6 +22,7 @@ from .storage import (
     ContentCitation,
     ContentRevision,
     GenerationJob,
+    ReaderFeedback,
     Topic,
     now,
 )
@@ -145,6 +146,26 @@ def make_admin_router(db, config, jobs, dashboards=None, releases=None):
         return auth.authenticate(authorization)
 
     Admin = Annotated[Administrator, Depends(administrator)]
+
+    @router.get("/feedback", response_model=Envelope[dict])
+    def feedback_list(admin: Admin, offset: int = Query(0, ge=0), resolved: bool = False):
+        with db.session() as session:
+            query = select(ReaderFeedback).where(ReaderFeedback.resolved_at.is_not(None) if resolved
+                                                 else ReaderFeedback.resolved_at.is_(None))
+            rows = session.scalars(query.order_by(ReaderFeedback.created_at.desc(), ReaderFeedback.id)
+                                   .offset(offset).limit(21)).all()
+            return Envelope(data={"items": [{"id": row.id, "message": row.message,
+                                             "created_at": row.created_at, "doc_id": row.content_id}
+                                            for row in rows[:20]], "more": len(rows) > 20})
+
+    @router.post("/feedback/{feedback_id}/resolve", response_model=Envelope[dict])
+    def resolve_feedback(feedback_id: UUID, admin: Admin):
+        with db.session.begin() as session:
+            item = session.get(ReaderFeedback, str(feedback_id), with_for_update=True)
+            if not item:
+                raise HTTPException(404, "未找到反馈")
+            item.resolved_at = item.resolved_at or now()
+        return Envelope(data={"resolved": True})
 
     @router.get("/calendar", response_model=Envelope[dict])
     def get_calendar(

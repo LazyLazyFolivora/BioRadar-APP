@@ -10,8 +10,15 @@ android {
         applicationId 'cn.bioradar.mobile'
         minSdk 30
         targetSdk 35
-        versionCode = (project.findProperty('appVersionCode') ?: '28').toString().toInteger()
-        versionName = (project.findProperty('appVersionName') ?: '1.9.3').toString()
+        versionCode = (project.findProperty('appVersionCode') ?: '34').toString().toInteger()
+        versionName = (project.findProperty('appVersionName') ?: '1.9.9').toString()
+        def apiOrigin = 'https://radar.jsbpia-ss.com'
+        resValue 'string', 'api_origin', apiOrigin
+        def campusOrigin = project.findProperty('bioradarCampusAuthOrigin')?.toString() ?: apiOrigin
+        if (campusOrigin && !(campusOrigin ==~ /https:\/\/[A-Za-z0-9.-]+(?::[0-9]+)?/)) {
+            throw new GradleException('bioradarCampusAuthOrigin must be an HTTPS origin')
+        }
+        resValue 'string', 'campus_auth_origin', campusOrigin
     }
 
     compileOptions {

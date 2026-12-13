@@ -19,3 +19,5 @@
 .dashboard-editor > .toolbar {position:sticky;top:0;z-index:2;background:#f5f8f8;padding:12px;border-bottom:1px solid #dfe7e8}
 .dashboard-editor > .toolbar p {flex:1;min-width:230px;margin:0}
 .dashboard-editor details textarea {width:100%;max-width:100%;box-sizing:border-box}
+
+.feedback-list{padding:16px;overflow-wrap:anywhere}.feedback-list article{padding:14px;border-bottom:1px solid #dde5ee}.feedback-list p{white-space:pre-wrap}.feedback-list small{display:block;margin-bottom:6px}

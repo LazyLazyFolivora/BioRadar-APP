@@ -1,6 +1,6 @@
 'use strict';
 
-const generatedFeed = { mine: false, cursors: [null], page: 1, submitted: null, processing: new Set() };
+const generatedFeed = { mine: false, cursors: [null], page: 1, submitted: null, processing: new Set(), recent: [] };
 const readerColumns = { frontline: '一线', regulatory: '监管', clinical: '临床', research: '科研', pharmacy: '药学', industry: '产业' };
 
 function entityTagChips(tags) {
@@ -113,9 +113,11 @@ function sourceButton(number) {
   const link = button('[' + number + ']', () => {
     const source = $('citation-' + number);
     if (source) {
+      const references = source.closest('details.article-sources');
+      if (references) references.open = true;
       source.open = true;
       source.querySelector('summary')?.focus({ preventScroll: true });
-      source.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      source.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     }
   }, 'text-button article-footnote');
   link.setAttribute('aria-label', '查看来源 ' + number);
@@ -219,17 +221,30 @@ function documentConfidence(article) {
     ...article.confidence_parts.map(part => node('p', '', node('strong', '', part.label + '：'), part.text)));
 }
 
+async function saveDocumentFeedback(article, mark) {
+  const response = await mobileApi.request('/docs/' + encodeURIComponent(article.doc_id || article.id) + '/feedback',
+    { body: { mark: article.my_mark === mark ? null : mark } });
+  article.my_mark = response.data.my_mark;
+  const panel = $('contentBody');
+  if (!panel.querySelector('.reader-article') || panel.querySelector('.reader-article').dataset.documentId !== (article.doc_id || article.id)) return;
+  (panel.querySelector('.document-feedback') || $('articleActionBar').querySelector('.document-feedback'))?.replaceWith(documentFeedback(article));
+  const useful = $('contentOverlay').querySelector('[data-useful]');
+  useful?.setAttribute('aria-pressed', String(article.my_mark === 'useful'));
+}
+
 function documentFeedback(article) {
-  const group = node('div', 'form-row content-actions');
+  const group = node('div', 'form-row content-actions document-feedback');
   for (const [mark, label] of [['useful', '有帮助'], ['useless', '帮助不大'], ['known', '已了解']]) {
     const control = button(label, async () => {
       control.disabled = true;
-      try {
-        const response = await mobileApi.request('/docs/' + encodeURIComponent(article.doc_id || article.id) + '/feedback', { body: { mark: article.my_mark === mark ? null : mark } });
-        article.my_mark = response.data.my_mark;
-        group.replaceWith(documentFeedback(article));
-      } catch (error) { toast(message(error)); control.disabled = false; }
+      try { await saveDocumentFeedback(article, mark); }
+      catch (error) { toast(message(error)); }
+      finally { control.disabled = false; }
     });
+    if ($('contentOverlay').classList.contains('report-detail')) {
+      control.prepend(lineIcon(mark === 'known' ? 'M4 12l5 5L20 6' :
+        'M7 21H3V10h4m0 11h11l3-11h-6l.5-5L13 4l-6 8z'));
+    }
     control.setAttribute('aria-pressed', String(article.my_mark === mark));
     group.append(control);
   }
@@ -252,7 +267,13 @@ async function openNotifications(page = 1) {
         try {
           await mobileApi.request('/notifications/read', { body: { notice_ids: [item.notice_id] } });
           void refreshInAppNotifications();
-          if (current('content', serial) && item.doc_id) openGeneratedArticle(item.doc_id, item.doc_type === 'report');
+          if (current('content', serial) && item.calendar_date) {
+            closeContentPanel();
+            state.month = item.calendar_date.slice(0,7);
+            state.calendarDay = item.calendar_date;
+            state.calendarType = $('calendarFilter').value = 'all';
+            switchTab('calendar');
+          } else if (current('content', serial) && item.doc_id) openGeneratedArticle(item.doc_id, item.doc_type === 'report');
         } catch (error) { toast(message(error)); }
       })));
     const readAll = button('全部标为已读', async () => {
@@ -337,13 +358,15 @@ async function renderGeneratedFeed(background = false, receivedJobs = null) {
   const firstPage = mine && generatedFeed.cursors.length === 1;
   const columns = mobileApi.homeColumns || Object.entries(readerColumns).map(([column_code, label]) => ({column_code, label}));
   const selectedColumn = columns.find(item => item.column_code === generatedFeed.column);
+  const scrollLeft = $('pulseColumns').querySelector('.home-columns')?.scrollLeft || 0;
   const columnNav = node('nav', 'reader-tabs home-columns', ...columns.map(item => {
     const selected = selectedColumn === item;
+    const defaultLane = !selectedColumn && item.column_code === 'frontline';
     const control = button(item.label, () => {
       generatedFeed.column = selected ? '' : item.column_code;
       generatedFeed.label = ''; generatedFeed.page = 1; renderGeneratedFeed();
-    }, selected ? 'active' : '');
-    control.setAttribute('aria-pressed', String(selected));
+    }, selected || defaultLane ? 'active' : '');
+    control.setAttribute('aria-pressed', String(selected || defaultLane));
     return control;
   }));
   columnNav.setAttribute('aria-label', '首页栏目');
@@ -356,17 +379,25 @@ async function renderGeneratedFeed(background = false, receivedJobs = null) {
     control.setAttribute('aria-pressed', String(selected));
     return control;
   }));
-  const toolbar = node('div', '', readerTabs(mine ? 'mine' : 'recommended', key => {
-    generatedFeed.mine = key === 'mine'; generatedFeed.cursors = [null]; generatedFeed.page = 1; renderGeneratedFeed();
+  const toolbar = node('div', 'brief-feed-controls', readerTabs(mine ? 'mine' : 'recommended', key => {
+    generatedFeed.mine = key === 'mine'; generatedFeed.cursors = [null]; generatedFeed.page = 1;
+    $('appBody').scrollTop = 0;
+    renderGeneratedFeed();
   }), node('div', 'brief-list-tools', ...(mine
     ? [button('关注的主题', () => openMySubscriptions()), button('定时生成计划', () => openBriefChannels())]
-    : [button('按主题浏览', () => openTopicLibrary('brief'))])),
-    !mine && columnNav, !mine && labels);
-  if (!background) target.replaceChildren(toolbar, notice('加载快讯…'));
+    : [button('按主题浏览', () => openTopicLibrary('brief'))])));
+  $('pulseToolbar').replaceChildren(toolbar, $('newBriefEntry'));
+  if (!background) {
+    $('pulseColumns').replaceChildren(...(mine ? [] : [columnNav, labels]));
+    if (!mine) columnNav.scrollLeft = scrollLeft;
+  }
+  $('pulseHighlightsCard').hidden = mine || !$('pulseHighlights').childElementCount;
+  if (!background) target.replaceChildren(notice('加载快讯…'));
   const jobParams = { kind: 'brief', limit: 30 };
   try {
     const jobRequest = firstPage && !receivedJobs ? mobileApi.request('/jobs', { params: jobParams }).catch(() => null) : null;
-    const params = mine ? { limit:20, ...(generatedFeed.cursors.at(-1) ? {cursor:generatedFeed.cursors.at(-1)} : {}) }
+    const cursor = generatedFeed.cursors[generatedFeed.cursors.length - 1];
+    const params = mine ? { limit:20, ...(cursor ? {cursor} : {}) }
       : { page:generatedFeed.page, page_size:20,
         ...(selectedColumn ? {column:selectedColumn.column_code} : {}),
         ...(selectedColumn && generatedFeed.label ? {label:generatedFeed.label} : {}) };
@@ -378,6 +409,10 @@ async function renderGeneratedFeed(background = false, receivedJobs = null) {
       else generatedFeed.submitted = null;
     }
     const articles = list(feed.data?.items);
+    if (!mine && !selectedColumn && generatedFeed.page === 1) {
+      generatedFeed.recent = articles;
+      renderPulseHighlights(articles);
+    }
     const cards = firstPage ? myBriefCards(articles, jobs) : articles.map(item => generatedArticleCard(item));
     const empty = mine ? '还没有快讯。点击「定制快讯」，填写想了解的内容。' : '暂时没有可阅读的快讯。';
     const emptyState = !mine && selectedColumn && feed.status === 'normal'
@@ -386,9 +421,10 @@ async function renderGeneratedFeed(background = false, receivedJobs = null) {
           generatedFeed.column = ''; generatedFeed.label = ''; generatedFeed.page = 1; renderGeneratedFeed();
         }))
       : notice(feed.message && feed.message !== 'ok' ? feed.message : empty);
-    target.replaceChildren(toolbar,
+    const articleList = !mine && cards.length ? node('div', 'card home-articles' + (selectedColumn ? ' filtered-articles' : ''), cards) : null;
+    target.replaceChildren(
       ...[feed.mock && notice('演示数据', 'coverage'),
-        firstPage && !jobResponse && !receivedJobs && notice('暂时无法更新生成进度。', '', renderGeneratedFeed), ...cards,
+        firstPage && !jobResponse && !receivedJobs && notice('暂时无法更新生成进度。', '', renderGeneratedFeed), ...(articleList ? [articleList] : cards),
         !cards.length && emptyState,
         feed.data?.deferred_notice && notice(feed.data.deferred_notice, 'coverage')].filter(Boolean));
     const controls = node('div', 'form-row content-actions');
@@ -399,10 +435,11 @@ async function renderGeneratedFeed(background = false, receivedJobs = null) {
       if (generatedFeed.mine) generatedFeed.cursors.push(feed.data.next_cursor); else generatedFeed.page = feed.data.next_page; renderGeneratedFeed();
     }));
     target.append(controls);
+
     if (firstPage) watchRootJobs(() => current('generated-feed', serial) && state.tab === 'pulse',
       jobs, fresh => renderGeneratedFeed(true, fresh), jobParams, !jobResponse && !receivedJobs);
   } catch (error) {
-    if (current('generated-feed', serial)) target.replaceChildren(toolbar, notice(message(error), '', renderGeneratedFeed));
+    if (current('generated-feed', serial)) target.replaceChildren(notice(message(error), '', renderGeneratedFeed));
   }
 }
 
@@ -457,19 +494,45 @@ function acceptBriefSubmission(job) {
   toast('已提交。生成完成后会在应用内通知你。');
 }
 
-function generatedArticleCard(item, briefGroup = null) {
+function renderPulseHighlights(items) {
+  const highlights = $('pulseHighlights');
+  highlights.replaceChildren(...['regulatory', 'clinical'].map(column => {
+    const story = items.find(item => item.column_code === column);
+    if (!story) return null;
+    const control = button('', () => openGeneratedArticle(story.doc_id || story.id), 'pulse-highlight');
+    const count = discovery?.weekly_counts?.[column];
+    const label = column === 'regulatory' ? '审评动态' : '研发进展';
+    control.append(node('strong', '', count ? label + ' · 近七天' + count + '篇' : label), node('span', '', story.lead || story.summary || story.title));
+    return control;
+  }).filter(Boolean));
+  $('pulseHighlightsCard').hidden = !highlights.childElementCount;
+}
+
+function generatedArticleCard(item, briefGroup = null, searchPosition = 0) {
   const handle = item.cover_media?.handle || item.cover_media_sha256;
-  const cover = handle ? node('div', 'article-cover') : null;
+  const cover = handle ? node('span', 'article-cover') : null;
   if (cover) loadMedia(cover, handle, item.cover_media?.caption || '来源配图', { hideOnError: true });
-  const card = node('article', 'card content-article',
-    cover,
-    button(item.title, () => openGeneratedArticle(item.doc_id || item.id, item.doc_type === 'report' || item.kind === 'topic_report'), 'text-button content-title'),
-    node('p', 'content-preview', item.lead || item.summary),
-    node('div', 'content-tags', item.withdrawn ? pill('已撤回', 'clue') : item.has_correction && pill('已更正', 'clue'), item.is_demo && pill('合成测试', 'clue'),
+  const open = button('', () => {
+    if (searchPosition) closeSearch();
+    openGeneratedArticle(item.doc_id || item.id, item.doc_type === 'report' || item.kind === 'topic_report');
+  }, 'feed-article-button');
+  open.setAttribute('aria-label', item.title);
+  if (searchPosition) {
+    const rank = node('span', 'search-recent-number', String(searchPosition));
+    rank.setAttribute('aria-hidden', 'true');
+    open.append(rank);
+  }
+  open.append(node('span', 'feed-article-text',
+    node('strong', 'content-title', item.title),
+    node('span', 'content-preview', item.lead || item.summary),
+    node('span', 'content-tags', item.withdrawn ? pill('已撤回', 'clue') : item.has_correction && pill('已更正', 'clue'), item.is_demo && pill('合成测试', 'clue'),
       readerColumns[item.column_code] && pill(readerColumns[item.column_code]), item.card_kind === 'lead' && pill('前沿线索·未核', 'clue'),
       item.preprint_notice && pill('预印本，未经同行评议', 'clue'),
       ...list(item.tags).filter(t => t !== readerColumns[item.column_code]).slice(0,3).map(t => pill(t))),
-    node('div', 'brief-card-meta inline-status', readerTime(item.published_at), briefGroup && '可阅读'));
+    node('span', 'brief-card-meta inline-status',
+      [item.source_name || (searchPosition && readerColumns[item.column_code]), readerTime(item.published_at)].filter(Boolean).join(' · '),
+      briefGroup && '可阅读')), cover || '');
+  const card = node('article', 'card content-article feed-article', open);
   if (briefGroup) card.dataset.briefId = briefGroup;
   return card;
 }
@@ -504,8 +567,11 @@ function openContentPanel(title) {
   readerRoutePending = false;
   stopContentRefresh();
   nextSerial('content');
+  $('contentOverlay').classList.remove('brief-detail', 'report-detail');
   $('contentTitle').textContent = title;
   $('contentHeaderActions').replaceChildren();
+  $('articleActionBar').hidden = true;
+  $('articleActionBar').replaceChildren();
   $('contentBody').replaceChildren();
   $('contentBody').scrollTop = 0;
   openLayer('contentOverlay');
@@ -532,15 +598,188 @@ function readerProse(value) {
     .replace(/类别为\s*OTHER\b/g, '类别为其他类型');
 }
 
+function localArticles(kind) {
+  return list(mobileApi.readLocal(profileKey(kind), []));
+}
+
+function saveLocalArticle(kind, item, keep = true) {
+  const others = localArticles(kind).filter(record => record.id !== item.id || record.report !== item.report);
+  mobileApi.writeLocal(profileKey(kind), (keep ? [item, ...others] : others).slice(0, 100));
+}
+
+async function openSavedArticles(kind, page = 1) {
+  readerRoute('saved:' + kind, () => openSavedArticles(kind, page));
+  const favorites = kind === 'favorites';
+  const serial = openContentPanel(favorites ? '我的收藏' : kind === 'likes' ? '我的点赞' : '浏览历史');
+  if (mobileApi.readerActions) {
+    const target = $('contentBody');
+    target.replaceChildren(notice('正在加载…'));
+    try {
+      const {data} = await mobileApi.request('/me/reading/' + kind, {params:{page, limit:20}});
+      if (!current('content', serial)) return;
+      if (page > 1 && !data.items.length) return openSavedArticles(kind, page - 1);
+      target.replaceChildren();
+      let previousDate;
+      for (const item of data.items) {
+        const day = readerTime(item.saved_at, true);
+        if (kind === 'history' && day && day !== previousDate) target.append(node('h3', '', day));
+        previousDate = day;
+        target.append(generatedArticleCard(item));
+      }
+      if (!data.items.length) target.append(notice(favorites ? '还没有收藏的资讯。' : kind === 'likes' ? '还没有点赞的资讯。' : '还没有浏览记录。'));
+      const legacy = favorites ? localArticles('favorites') : [];
+      if (legacy.length) {
+        const migrate = button('导入本机收藏（' + legacy.length + '）', async () => {
+          migrate.disabled = true;
+          try {
+            const result = await mobileApi.request('/me/favorites/import', {body:{ids:legacy.map(item => item.id)}});
+            if (!current('content', serial)) return;
+            const synced = new Set(result.data.ids);
+            mobileApi.writeLocal(profileKey('favorites'), legacy.filter(item => !synced.has(item.id)));
+            toast('已同步 ' + synced.size + ' 篇，无法访问的内容保留在本机');
+            openSavedArticles('favorites');
+          } catch (error) { toast(message(error)); migrate.disabled = false; }
+        });
+        target.prepend(migrate);
+      }
+      if (page > 1 || data.has_more) target.append(node('div', 'form-row content-actions',
+        page > 1 && button('上一页', () => openSavedArticles(kind, page - 1)),
+        data.has_more && button('下一页', () => openSavedArticles(kind, page + 1))));
+      if (kind === 'history' && data.items.length) $('contentHeaderActions').append(button('清空', async () => {
+        try {
+          await mobileApi.request('/me/history/clear', {body:{}});
+          if (current('content', serial)) {
+            mobileApi.writeLocal(profileKey('history'), []);
+            openSavedArticles(kind);
+          }
+        } catch (error) { toast(message(error)); }
+      }));
+    } catch (error) {
+      if (current('content', serial)) target.replaceChildren(notice(message(error), '', () => openSavedArticles(kind, page)));
+    }
+    return;
+  }
+  const records = localArticles(kind);
+  const content = $('contentBody');
+  content.append(notice('仅保存在当前设备。'),
+    ...records.map(item => generatedArticleCard({ ...item, doc_type: item.report ? 'report' : 'article' })),
+    !records.length ? notice(favorites ? '还没有收藏的资讯。' : '还没有浏览记录。') : '');
+  if (records.length && !favorites) $('contentHeaderActions').append(button('清空', () => {
+    try { mobileApi.writeLocal(profileKey(kind), []); openSavedArticles(kind); }
+    catch (error) { toast(message(error)); }
+  }));
+}
+
+async function shareArticle(article) {
+  let text = [article.title, article.lead || article.summary].filter(Boolean).join('\n\n');
+  if (mobileApi.readerTools && article.source === 'platform' && !article.withdrawn && !article.is_demo) {
+    const serial = state.serials.get('content');
+    try {
+      const id = encodeURIComponent(article.doc_id || article.id);
+      const {data} = await mobileApi.request('/docs/' + id + '/share', {body:{}});
+      if (!current('content', serial)) return;
+      text = text.slice(0, 12000) + '\n\n' + new URL(data.path, mobileApi.serverOrigin).href + '\n链接 7 天内有效';
+    } catch (error) { toast(message(error)); return; }
+  }
+  try {
+    if (window.AndroidMobile?.shareSummary && text.length <= 16000) {
+      AndroidMobile.shareSummary(text);
+      return;
+    }
+    if (typeof navigator.share === 'function') {
+      await navigator.share({ title: article.title, text });
+      return;
+    }
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(text);
+      toast('已复制分享内容');
+      return;
+    }
+  } catch (error) { if (error.name === 'AbortError') return; }
+  openShareText(article.doc_id || article.id, text);
+}
+
+function openShareText(id, text) {
+  readerRoute('share:' + id, () => openShareText(id, text));
+  openContentPanel('分享资讯');
+  const copy = node('textarea', 'share-copy');
+  copy.value = text;
+  copy.readOnly = true;
+  copy.setAttribute('aria-label', '标题和摘要');
+  $('contentBody').append(notice('长按文字可复制标题和摘要。'), copy);
+}
+
+function renderArticleActions(article, item) {
+  const sync = mobileApi.readerActions;
+  async function update(control, kind, key) {
+    control.disabled = true;
+    try {
+      const {data} = await mobileApi.request('/docs/' + encodeURIComponent(item.id) + '/' + kind + '/state',
+        {body:{enabled: !article[key]}});
+      article[key] = data.enabled;
+      control.setAttribute('aria-pressed', String(data.enabled));
+      if (key === 'favorited') syncFavorite();
+    } catch (error) { toast(message(error)); }
+    finally { control.disabled = false; }
+  }
+  const useful = button('', async () => {
+    if (sync) return update(useful, 'likes', 'liked');
+    useful.disabled = true;
+    try { await saveDocumentFeedback(article, 'useful'); }
+    catch (error) { toast(message(error)); }
+    finally { useful.disabled = false; }
+  });
+  if (!sync) useful.dataset.useful = '';
+  useful.setAttribute('aria-label', sync ? '点赞' : '有用');
+  useful.replaceChildren(lineIcon('M7 21H3V10h4m0 11h11a2 2 0 0 0 2-1.6l1.5-7A2 2 0 0 0 19.5 10H15l.5-4A2 2 0 0 0 13 4l-6 8z'));
+  useful.setAttribute('aria-pressed', String(sync ? article.liked : article.my_mark === 'useful'));
+  const isSaved = () => sync ? article.favorited : localArticles('favorites').some(record => record.id === item.id && record.report === item.report);
+  const favorite = button('', () => {
+    if (sync) return update(favorite, 'favorites', 'favorited');
+    try { saveLocalArticle('favorites', item, !isSaved()); syncFavorite(); }
+    catch (error) { toast(message(error)); }
+  });
+  function syncFavorite() {
+    const saved = isSaved();
+    favorite.setAttribute('aria-label', saved ? '已收藏' : '收藏');
+    favorite.setAttribute('aria-pressed', String(saved));
+  }
+  favorite.append(lineIcon('m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z'));
+  syncFavorite();
+  const bar = $('articleActionBar');
+  const feedback = button('反馈', () => {
+    const panel = $('contentBody').querySelector('.document-feedback');
+    panel?.scrollIntoView({ block: 'center' });
+    panel?.querySelector('button')?.focus({ preventScroll: true });
+  });
+  feedback.setAttribute('aria-label', '反馈');
+  feedback.replaceChildren(lineIcon('M20 11a8 8 0 0 1-8 8H8l-5 2 1.5-4A8 8 0 1 1 20 11ZM10 8a2 2 0 1 1 3 2c-.8.5-1 1-1 2m0 3h.01'));
+  if (item.report) {
+    const menu = node('details','report-menu');
+    const trigger = node('summary','','•••');
+    trigger.setAttribute('aria-label','更多操作');
+    menu.append(trigger, node('div','report-menu-list', useful, favorite));
+    menu.addEventListener('focusout', event => {
+      if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false;
+    });
+    $('contentHeaderActions').append(menu);
+    bar.replaceChildren(documentFeedback(article));
+  } else bar.replaceChildren(useful, favorite, feedback);
+  bar.hidden = false;
+}
+
 async function openGeneratedArticle(id, report = false) {
   readerRoute('article:' + id, () => openGeneratedArticle(id, report));
-  const serial = openContentPanel(report ? '专题报告' : '快讯正文');
+  const serial = openContentPanel(report ? '专题报告' : '资讯详情');
+  $('contentOverlay').classList.toggle('brief-detail', !report);
+  $('contentOverlay').classList.toggle('report-detail', report);
   const target = $('contentBody');
   target.replaceChildren(notice('加载正文…'));
   try {
     const response = await mobileApi.request((report ? '/reports/' : '/articles/') + encodeURIComponent(id));
     if (!current('content', serial)) return;
     const article = response.data;
+    const saved = { id, report, title: article.title, published_at: article.published_at };
     const references = [], byKey = new Map(), byCard = new Map(), byNumber = new Map();
     for (const citation of list(article.citations)) {
       const sources = list(citation.reader_sources);
@@ -561,7 +800,7 @@ async function openGeneratedArticle(id, report = false) {
     }
     const sections = Array.isArray(article.blocks) ? renderDocumentBlocks(article, byCard, byNumber) : list(article.sections).map(section => {
       return node('section', 'article-section',
-        report && node('h3', '', section.heading),
+        section.heading && node('h3', '', section.heading),
         ...String(section.text || '').split(/\n+/).filter(text => text.trim())
           .map(text => node('p', 'content-paragraph', ...citedProse(text, section.citation_ids, byCard, byNumber))));
     });
@@ -585,28 +824,84 @@ async function openGeneratedArticle(id, report = false) {
     });
     const mentions = list(article.unlinked_mentions), omitted = article.commentary_stats?.folded_mention_count || 0;
     const hasNotes = mentions.length || omitted > 0 || list(article.entity_tags).length || list(article.confidence_parts).length;
+    const sources = citations.length ? node(report ? 'details' : 'footer', 'article-sources',
+      node(report ? 'summary' : 'h3', '', '参考文献'), ...citations) : null;
+    const related = article.column_code && generatedFeed.recent
+      .filter(item => (item.doc_id || item.id) !== id && item.column_code === article.column_code).slice(0, 2);
+    const feedback = documentFeedback(article);
     const body = node('article', 'reader-article' + (report ? ' reader-report' : '') + (article.withdrawn ? ' withdrawn-document' : ''),
-      node('div', 'article-kicker', report ? '专题研究' : '药研快讯'),
+      report && node('div', 'article-kicker', '专题研究'),
       node('h2', '', article.title),
       article.preprint_notice && notice('预印本，未经同行评议', 'coverage'),
       ...(article.is_demo || response.mock ? [notice('演示数据：用于验收流程，不代表真实行业事件。', 'coverage')] : []),
-      node('div', 'article-meta', article.published_at ? '发布于 ' + readerTime(article.published_at) + '（北京时间）' : ''),
+      node('div', 'article-meta',
+        !report && readerColumns[article.column_code] && pill(readerColumns[article.column_code], 'navy'),
+        article.published_at && (report ? '发布于 ' + readerTime(article.published_at) + '（北京时间）' : readerTime(article.published_at))),
       ...documentNotices(article),
-      node('p', 'content-summary', readerProse(article.lead || article.summary)),
+      (article.lead || article.summary) && node('p', 'content-summary', readerProse(article.lead || article.summary)),
       ...(list(article.coverage?.gaps).length && !list(article.blocks).some(block => block.type === 'coverage_note')
         ? [node('p', 'article-limitation', '部分问题尚需更多资料支持，请结合现有证据阅读。')] : []),
       ...(list(article.toc).length ? [node('details', 'reader-options article-toc', node('summary', '', '目录'), ...article.toc.map(t => button(t.text, () => document.getElementById('block-' + t.block_id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 'text-button')))] : []),
-      ...sections, citations.length > 0 && node('footer', 'article-sources', node('h3', '', '参考来源'), ...citations),
+      ...sections, sources,
       hasNotes > 0 && node('details','article-reading-notes',node('summary','','补充资料'),
         mentions.length > 0 && node('p','article-limitation','文中另提及 ' + mentions.join('、')),
         omitted > 0 && node('p','article-limitation','另有 ' + omitted + ' 位提及。评议人数不代表事实可靠程度。'),
         entityTagChips(article.entity_tags),documentConfidence(article)),
-      documentFeedback(article),
+      !report && related?.length > 0 && node('section', 'article-related', node('h3', '', '相关推荐'),
+        ...related.map(item => generatedArticleCard(item))),
+      !report && feedback,
+      mobileApi.readerTools && !article.withdrawn && button('文字反馈', () => openTextFeedback(article.doc_id || article.id)),
+      button('↑ 返回顶部', () => target.scrollTo({ top: 0 }), 'text-button article-back-top'),
       ...(report ? list(article.exportable_formats).filter(f => ['md', 'docx'].includes(f)).map(format => button('导出 ' + format.toUpperCase(), async () => {
         try { await mobileApi.request('/reports/' + encodeURIComponent(id) + '/export', { params: { format } }); toast('已导出，请在下载目录查看。'); }
         catch (error) { toast(message(error)); }
       })) : []));
+    body.dataset.documentId = article.doc_id || article.id;
+    if (report) {
+      const toc = body.querySelector('.article-toc');
+      if (toc) toc.open = true;
+    }
+    if (!report && references.length === 1) {
+      for (const link of body.querySelectorAll('.content-paragraph .article-footnote')) {
+        if (!link.closest('.article-block-sources')) link.textContent = '来源';
+      }
+    }
     target.replaceChildren(body);
+    if (!report && mobileApi.readerActions && article.column_code) {
+      const section = node('section', 'article-related', node('h3', '', '同栏目快讯'));
+      const loadMore = async page => {
+        const {data} = await mobileApi.request('/docs/' + encodeURIComponent(id) + '/related', {params:{page}});
+        if (!current('content', serial) || !data.items.length) return;
+        if (page === 1) {
+          body.querySelector('.article-related')?.remove();
+          feedback.before(section);
+        }
+        section.append(...data.items.map(item => generatedArticleCard(item)));
+        if (data.has_more) {
+          const more = button('更多相关快讯', async () => {
+            more.disabled = true;
+            try { await loadMore(page + 1); more.remove(); }
+            catch (error) { more.disabled = false; toast(message(error)); }
+          });
+          section.append(more);
+        }
+      };
+      loadMore(1).catch(() => { /* Keep the feed recommendations on failure. */ });
+    }
+    try { if (!mobileApi.readerActions) saveLocalArticle('history', saved); }
+    catch (error) { toast(message(error)); }
+    {
+      const actions = $('contentHeaderActions');
+      function addAction(label, path, action) {
+        const control = button('', action);
+        control.setAttribute('aria-label', label);
+        control.append(lineIcon(path));
+        actions.append(control);
+      }
+      if (sources) addAction('参考文献', 'M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm8 0v6h5M8 13h8m-8 4h8', () => { if (report) sources.open = true; sources.scrollIntoView({ block: 'start' }); });
+      addAction('分享', 'm14 4 7 7-7 7v-5c-5 0-8 2-11 6 0-7 4-11 11-11z', () => shareArticle(article));
+    }
+    renderArticleActions(article, saved);
   } catch (error) {
     if (current('content', serial)) target.replaceChildren(notice(message(error), '', () => openGeneratedArticle(id, report)));
   }

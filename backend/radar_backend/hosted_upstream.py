@@ -172,7 +172,7 @@ def visible_topic(topic, owner):
 
 def hosted_router(settings, db, config):
     router = APIRouter(prefix="/api/v1/mobile")
-    auth = Auth(settings)
+    auth = Auth(settings, db)
 
     def authenticate(authorization: Annotated[str | None, Header()] = None):
         return auth.user(authorization)

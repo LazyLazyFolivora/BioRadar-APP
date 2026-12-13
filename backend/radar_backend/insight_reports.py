@@ -52,9 +52,9 @@ class Catalog(BaseModel):
         return self
 
 
-def insight_reports_router(settings: Settings) -> APIRouter:
+def insight_reports_router(settings: Settings, db=None) -> APIRouter:
     router = APIRouter(prefix="/api/v1/mobile/daily", tags=["insight reports"])
-    auth = Auth(settings)
+    auth = Auth(settings, db)
     root = settings.insight_reports_dir
 
     def authorized(authorization: Annotated[str | None, Header()] = None):

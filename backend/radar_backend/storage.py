@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from sqlalchemy import (
     BigInteger,
+    LargeBinary,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -33,6 +34,26 @@ def new_id() -> str:
 
 class Base(DeclarativeBase):
     pass
+
+
+class LocalDeviceSession(Base):
+    __tablename__ = "local_device_sessions"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(String(128), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    refresh_until: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class CampusDeviceSession(Base):
+    __tablename__ = "campus_device_sessions"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(String(80))
+    name: Mapped[str] = mapped_column(String(80))
+    department: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    access_id: Mapped[str] = mapped_column(String(64))
+    refresh_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    refresh_until: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
 class Topic(Base):
@@ -223,6 +244,14 @@ class MCPCache(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
+class CalendarFollow(Base):
+    __tablename__ = "calendar_follows"
+    __table_args__ = (Index("ix_calendar_due", "month", "milestone_id"),)
+    user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    month: Mapped[str] = mapped_column(String(7), primary_key=True)
+    milestone_id: Mapped[str] = mapped_column(String(73), primary_key=True)
+
+
 class CalendarMonthSnapshot(Base):
     __tablename__ = "calendar_month_snapshots"
     month: Mapped[str] = mapped_column(String(7), primary_key=True)
@@ -323,7 +352,7 @@ class Notification(Base):
     __tablename__ = "notifications"
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
     user_id: Mapped[str] = mapped_column(String(128), index=True)
-    content_id: Mapped[str] = mapped_column(ForeignKey("contents.id"), index=True)
+    content_id: Mapped[str | None] = mapped_column(ForeignKey("contents.id"), index=True)
     event_key: Mapped[str] = mapped_column(String(160))
     kind: Mapped[str] = mapped_column(String(32))
     title: Mapped[str] = mapped_column(Text)
@@ -348,6 +377,37 @@ class TopicSubscription(Base):
     user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     topic_id: Mapped[str] = mapped_column(ForeignKey("topics.id"), primary_key=True)
     push: Mapped[bool] = mapped_column(default=True)
+
+
+
+class ReaderAction(Base):
+    __tablename__ = "reader_actions"
+    user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    action: Mapped[str] = mapped_column(String(16), primary_key=True)
+    content_id: Mapped[str] = mapped_column(ForeignKey("contents.id", ondelete="CASCADE"), primary_key=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        Index("ix_reader_recent", "user_id", "action", "updated_at", "content_id"),
+        Index("ix_reader_counts", "content_id", "action"),
+    )
+
+
+class ReaderProfile(Base):
+    __tablename__ = "reader_profiles"
+    user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    nickname: Mapped[str] = mapped_column(String(30), default="")
+    searches: Mapped[list] = mapped_column(JSONB, default=list)
+    avatar: Mapped[bytes | None] = mapped_column(LargeBinary)
+
+
+class ReaderFeedback(Base):
+    __tablename__ = "reader_feedback"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(String(128), index=True)
+    content_id: Mapped[str | None] = mapped_column(ForeignKey("contents.id", ondelete="SET NULL"))
+    message: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class DocumentFeedback(Base):

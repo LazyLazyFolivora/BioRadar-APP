@@ -2,8 +2,14 @@ package cn.bioradar.mobile;
 
 import android.util.Base64;
 import android.content.ContentValues;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.provider.CalendarContract;
+import android.widget.Toast;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.DateTimeException;
 import android.provider.MediaStore;
-import android.security.NetworkSecurityPolicy;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
@@ -32,6 +38,8 @@ final class MobileApi {
     private static final Pattern MEDIA_ROUTE = Pattern.compile("/api/v1/mobile/media/(?:[a-f0-9]{64}|m-[0-9]{1,18})");
     private final WebView webView;
     private final AppUpdater updater;
+    private final CampusDevice campus;
+    private final String apiOrigin;
     private final ExecutorService executor = Executors.newFixedThreadPool(3);
     private final Map<String, PendingRequest> requests = new ConcurrentHashMap<>();
     private volatile boolean closed;
@@ -43,23 +51,100 @@ final class MobileApi {
     MobileApi(WebView webView, AppUpdater updater) {
         this.webView = webView;
         this.updater = updater;
+        this.campus = new CampusDevice(webView.getContext());
+        this.apiOrigin = webView.getContext().getString(R.string.api_origin);
+    }
+
+    @JavascriptInterface
+    public void setCalendarAlert(String id, String date, boolean enabled) {
+        webView.post(() -> {
+            if (!closed) CalendarAlerts.update((android.app.Activity) webView.getContext(), id, date, enabled);
+        });
+    }
+
+    @JavascriptInterface
+    public void clearCalendarAlerts() {
+        CalendarAlerts.clear(webView.getContext());
+    }
+
+    private void launchPanel(Intent intent, String unavailable) {
+        webView.post(() -> {
+            if (closed) return;
+            try {
+                webView.getContext().startActivity(intent);
+            } catch (ActivityNotFoundException | SecurityException error) {
+                Toast.makeText(webView.getContext(), unavailable, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public void shareSummary(String text) {
+        if (text == null || text.isEmpty() || text.length() > 16000) return;
+        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+        launchPanel(Intent.createChooser(send, "分享资讯"), "未找到可分享的应用");
+    }
+
+    @JavascriptInterface
+    public void addCalendarEvent(String title, String isoDate) {
+        if (title == null || title.isEmpty() || title.length() > 1000 || isoDate == null) return;
+        try {
+            LocalDate date = LocalDate.parse(isoDate);
+            Intent intent = new Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+                .putExtra(CalendarContract.Events.TITLE, title)
+                .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true)
+                .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+                .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli());
+            launchPanel(intent, "未找到可用的日历应用");
+        } catch (DateTimeException | ArithmeticException ignored) {
+            // Invalid dates must never create an event on a different day.
+        }
     }
 
     @JavascriptInterface
     public String versionName() { return updater.versionName(); }
 
     @JavascriptInterface
-    public void checkForUpdate(String base, boolean manual) {
-        if (!closed) webView.post(() -> updater.check(base, manual));
+    public String campusOrigin() { return campus.origin(); }
+
+    @JavascriptInterface
+    public String apiOrigin() { return apiOrigin; }
+
+    @JavascriptInterface
+    public void campusLogin(String id, String username, String password, String captcha) {
+        executeCampus(id, () -> campus.login(username, password, captcha));
     }
 
     @JavascriptInterface
-    public boolean allowsHttp(String host) {
-        return isHttpPermitted(host);
+    public void campusRestore(String id) { executeCampus(id, campus::restore); }
+
+    @JavascriptInterface
+    public void campusLogout(String id) { executeCampus(id, campus::logout); }
+
+    private synchronized void executeCampus(String id, java.util.concurrent.Callable<JSONObject> action) {
+        if (closed) return;
+        executor.execute(() -> {
+            try {
+                deliver(id, action.call());
+            } catch (Exception error) {
+                String hint = error instanceof CampusSso.LoginError
+                    ? error.getMessage() : "校园登录暂不可用，请检查网络后重试";
+                try {
+                    deliver(id, new JSONObject().put("status", 0).put("error", hint));
+                } catch (org.json.JSONException impossible) {
+                    throw new IllegalStateException(impossible);
+                }
+            }
+        });
     }
 
-    private static boolean isHttpPermitted(String host) {
-        return host != null && NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted(host);
+    @JavascriptInterface
+    public void checkForUpdate(String base, boolean manual) {
+        if (!closed && isConfiguredOrigin(base)) webView.post(() -> updater.check(base, manual));
+    }
+
+    private boolean isConfiguredOrigin(String base) {
+        return apiOrigin.equals(base) || (!campus.origin().isEmpty() && campus.origin().equals(base));
     }
 
     @JavascriptInterface
@@ -82,7 +167,7 @@ final class MobileApi {
         MediaSession previous = mediaSession;
         mediaSession = null;
         if (previous != null) previous.connections().forEach(HttpURLConnection::disconnect);
-        if (closed || base == null || token == null || token.isEmpty()) return "";
+        if (closed || !isConfiguredOrigin(base) || token == null || token.isEmpty()) return "";
         try {
             URI origin = URI.create(base);
             validate(origin, URI.create("/api/v1/mobile/media/"), "GET");
@@ -176,6 +261,7 @@ final class MobileApi {
                          PendingRequest pending) {
         HttpURLConnection connection = null;
         try {
+            if (!isConfiguredOrigin(base)) throw new IllegalArgumentException("Invalid API origin");
             URI origin = URI.create(base);
             URI path = URI.create(route);
             validate(origin, path, method);
@@ -246,9 +332,7 @@ final class MobileApi {
     }
 
     private static void validate(URI origin, URI route, String method) {
-        boolean https = "https".equals(origin.getScheme());
-        boolean permittedHttp = "http".equals(origin.getScheme()) && isHttpPermitted(origin.getHost());
-        if ((!https && !permittedHttp) || origin.getHost() == null || origin.getUserInfo() != null
+        if (!"https".equals(origin.getScheme()) || origin.getHost() == null || origin.getUserInfo() != null
             || origin.getRawQuery() != null || origin.getRawFragment() != null
             || !(origin.getPath().isEmpty() || "/".equals(origin.getPath()))
             || route.isAbsolute() || route.getRawAuthority() != null || route.getRawFragment() != null

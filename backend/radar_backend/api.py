@@ -13,13 +13,14 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from .auth import Auth
+from .campus_auth import campus_router, capabilities
 from .app_updates import AppReleaseStore, app_updates_router
 from .config import ROOT, Configuration, Settings
 from .documents import BEIJING, decorate_summaries, document_v11, receive, summary_v11
 from .dashboard import DashboardStore, dashboard_router
 from .jobs import Jobs
 from .insight_reports import insight_reports_router
-from .navigation import HOME_COLUMNS, OFFICIAL_BY_ID, TOPIC_ALIASES, TOPIC_NAVIGATION, local_official_topic
+from .navigation import OFFICIAL_BY_ID, TOPIC_ALIASES, TOPIC_NAVIGATION, local_official_topic
 from .schemas import (
     ArticlePage,
     BriefChannelRequest,
@@ -44,7 +45,7 @@ logger = logging.getLogger(__name__)
 def create_app(settings: Settings | None = None, database: Database | None = None) -> FastAPI:
     settings = settings or Settings()
     config, db = Configuration(settings), database or Database.from_settings(settings, role="api")
-    jobs, auth = Jobs(db, config), Auth(settings)
+    jobs, auth = Jobs(db, config), Auth(settings, db)
     contents, topics = ContentService(db, config), TopicService(db, config, jobs)
     dashboards = DashboardStore(settings)
     releases = AppReleaseStore(settings)
@@ -74,10 +75,11 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     from .mobile_v11 import mobile_router
 
     app.include_router(mobile_router(db, config, contents, topics))
+    app.include_router(campus_router(db, config, auth))
     from .hosted_upstream import hosted_router
 
     app.include_router(hosted_router(settings, db, config))
-    app.include_router(insight_reports_router(settings))
+    app.include_router(insight_reports_router(settings, db))
     app.include_router(dashboard_router(settings, dashboards))
     app.include_router(app_updates_router(releases))
 
@@ -257,13 +259,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
             payload.username, payload.password, request.client.host if request.client else "local"
         )
         effective = config.effective(db).settings
-        result["capabilities"] = {
-            "generated_content": True,
-            "async_jobs": True,
-            "is_demo": effective.mcp_mode == "fixture" or effective.llm_mode == "fixture",
-            "home_columns": HOME_COLUMNS,
-            "hosted_topics": bool(settings.app_service_token.get_secret_value()),
-        }
+        result["capabilities"] = capabilities(settings, effective)
         return Envelope(data=result)
 
     @app.get(PREFIX + "/feed", response_model=Envelope[dict])

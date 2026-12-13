@@ -67,6 +67,7 @@ class Settings(BaseSettings):
     auth_secret: str = Field(min_length=32)
     auth_users: dict[str, dict[str, str]] = Field(default_factory=dict)
     token_expire_seconds: int = Field(default=86400, ge=60, le=604800)
+    campus_login_enabled: bool = False
     cors_origins: list[str] = Field(default_factory=list)
     insight_reports_dir: Path | None = None
     dashboard_data_file: Path = ROOT / "config/dashboard.json"

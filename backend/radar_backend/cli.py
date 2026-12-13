@@ -93,10 +93,12 @@ async def worker(jobs, pipeline, topics, *, once: bool, schedule: bool):
             await asyncio.sleep(0.1 if ran else 2)
 
     async def calendar_loop():
-        from .calendar import sync_calendar
+        from .calendar import send_due_notices, sync_calendar
 
         while True:
             try:
+                while await asyncio.to_thread(send_due_notices, jobs.db, jobs.config.settings) == 500:
+                    await asyncio.sleep(0.2)
                 await sync_calendar(jobs.db, jobs.config)
             except TRANSIENT_DATABASE_ERRORS as exc:
                 logger.warning("Calendar sync database unavailable (%s)", type(exc).__name__)

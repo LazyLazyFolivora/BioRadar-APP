@@ -23,11 +23,11 @@ class QuietHandler(SimpleHTTPRequestHandler):
 
 
 FIXTURES = """() => {
-  const article = {id:'layout-test', title:'测试文章：长标题与监管进展',
+  const article = {id:'layout-test', title:'测试文章：长标题与监管进展', column_code:'regulatory',
     summary:'用于布局验证的合成摘要。', published_at:'2026-12-09T08:10:00Z',
     tags:['监管', '临床进展', '原发性中枢神经系统淋巴瘤', 'LONG_TAG_'.repeat(12)],
-    sections:[{heading:'测试正文',text:'合成资料段落。'.repeat(100),citation_ids:['source-test']}],
-    citations:[{card_id:'source-test',reader_sources:[{name:'测试来源',version_id:'test-source'}]}]};
+    sections:[{heading:'测试正文',text:'合成资料[1]。重复引用[1]。'+'合成资料段落。'.repeat(100),citation_ids:['source-test']}],
+    citations:[{id:'c1',card_id:'source-test',reader_sources:[{name:'测试来源',version_id:'test-source'}]}]};
   Object.defineProperties(mobileApi, {
     connected:{get:()=>true}, contentBackend:{get:()=>true}, canGenerate:{get:()=>true},
     homeColumns:{get:()=>Object.entries(readerColumns).map(([column_code, label]) =>
@@ -45,6 +45,7 @@ FIXTURES = """() => {
     else if (path==='/jobs') data=[{job_id:'job-test',kind:'brief',status:'succeeded',
       created_at:'2026-12-09T08:10:00Z',window:{start:'2026-12-01T00:00:00+08:00',end:'2026-12-11T00:00:00+08:00'}}];
     else if (path==='/articles/layout-test') data=article;
+    else if (path==='/docs/layout-test/feedback') data={my_mark:'useful'};
     else throw Error('Unexpected test request: '+path);
     return {status:'normal',message:'ok',data};
   };
@@ -56,13 +57,40 @@ def verify(page, width, output):
     page.set_viewport_size({"width": width, "height": 740})
     page.evaluate(FIXTURES)
     page.locator("#pulseSignalList .content-title").wait_for()
-    bounds = page.locator(".content-tags .pill").evaluate_all("""els => els.map(e => {
+    bounds = page.locator(".content-tags .pill:visible").evaluate_all("""els => els.map(e => {
       const r=e.getBoundingClientRect(), p=e.closest('.content-article').getBoundingClientRect();
       return {text:e.textContent, fits:r.left>=p.left && r.right<=p.right+1};
     })""")
-    assert all(item["fits"] for item in bounds), bounds
+    assert bounds and all(item["fits"] for item in bounds), bounds
     assert not page.locator(".entity-tags").first.is_visible()
     page.screenshot(path=str(output / f"feed-{width}.png"))
+
+    # Reproduce a partially scrolled feed and the smaller viewport with the IME open.
+    page.locator("#pulseSignalList").evaluate("el => el.style.minHeight = '1200px'")
+    page.locator("#appBody").evaluate("el => el.scrollTop = 20")
+    header_visible = """() => {
+      const body = document.querySelector('#appBody');
+      const header = document.querySelector('.pulse-header').getBoundingClientRect();
+      return body.scrollTop === 20 && header.top >= 0 &&
+        Math.abs(header.top - body.getBoundingClientRect().top) < 1;
+    }"""
+    page.wait_for_function(header_visible)
+    page.locator(".pulse-search-row .search-pill").click()
+    page.locator("#searchInput").focus()
+    page.set_viewport_size({"width": width, "height": 420})
+    assert page.locator("#searchInput").evaluate("""input => {
+      const field = input.closest('.search-field');
+      const outer = field.getBoundingClientRect(), inner = input.getBoundingClientRect();
+      const css = getComputedStyle(input);
+      return input.matches(':focus') && css.outlineStyle === 'none' && css.borderTopWidth === '0px'
+        && getComputedStyle(field).boxShadow !== 'none' && outer.top >= 0
+        && inner.top >= outer.top && inner.bottom <= outer.bottom;
+    }""")
+    page.set_viewport_size({"width": width, "height": 740})
+    page.locator("#searchOverlay .search-page-header > button").click()
+    page.wait_for_function(header_visible)
+    page.locator("#appBody").evaluate("el => el.scrollTop = 0")
+    page.locator("#pulseSignalList").evaluate("el => el.style.removeProperty('min-height')")
 
     assert not page.locator('#scopeTriggerBtn, #homeQuickTopics, #pulseSubTabs').evaluate_all('items=>items.some(el=>el.getClientRects().length)')
     page.locator('.reader-tabs').get_by_role("button", name="我的快讯", exact=True).click()
@@ -88,14 +116,24 @@ def verify(page, width, output):
     page.get_by_role('button', name='返回精选', exact=True).click()
     page.locator("#pulseSignalList .content-title").wait_for()
 
+    page.locator('#nav-profile').click()
     page.get_by_role("button", name="任务记录", exact=True).click()
     page.get_by_text("事件范围：2026-12-01 至 2026-12-10（北京时间，含首尾日期）").wait_for()
     assert "2026-12-09 16:10（北京时间）" in page.locator("#contentBody").inner_text()
     assert "T00:00" not in page.locator("#contentBody").inner_text()
     page.evaluate("closeContentPanel()")
 
-    page.locator("#pulseSignalList .content-title").click()
+    page.locator('#nav-pulse').click()
+    page.locator("#pulseSignalList .brief-card-meta").click()
     page.locator(".reader-article").wait_for()
+    assert page.locator('.content-paragraph .article-footnote').count() == 1
+    page.get_by_role('button', name='查看来源 1', exact=True).click()
+    assert page.locator('#citation-1').get_attribute('open') is not None
+    page.locator('#articleActionBar').get_by_role('button', name='有用', exact=True).click()
+    assert page.locator('#articleActionBar').get_by_role('button', name='有用').get_attribute('aria-pressed') == 'true'
+    page.locator('#articleActionBar').get_by_role('button', name='收藏', exact=True).click()
+    page.locator('#articleActionBar').get_by_role('button', name='已收藏', exact=True).wait_for()
+    page.screenshot(path=str(output / f'detail-{width}.png'))
     page.evaluate("$('contentBody').scrollTop=300;openLayer('provBackdrop')")
     assert page.evaluate("bioBack()")
     assert page.locator("#contentOverlay").is_visible()
@@ -103,6 +141,20 @@ def verify(page, width, output):
     assert page.evaluate("$('contentBody').scrollTop") == 300
     page.evaluate("bioBack()")
     assert not page.locator("#contentOverlay").is_visible()
+    page.locator('#nav-profile').click()
+    for name in ('我的收藏', '浏览历史'):
+        page.get_by_role('button', name=name, exact=True).click()
+        page.locator('#contentBody').get_by_role('button', name='测试文章：长标题与监管进展', exact=True).wait_for()
+        if name == '我的收藏':
+            page.locator('#contentBody .feed-article-button').click()
+            page.get_by_role('button', name='已收藏', exact=True).click()
+            page.get_by_role('button', name='← 返回', exact=True).click()
+            page.get_by_text('还没有收藏的资讯。').wait_for()
+        page.evaluate('bioBack()')
+    page.locator('#nav-pulse').click()
+    assert page.locator('.situation-banner').count() == 4
+    page.locator('#pulseRefresh').click()
+    page.locator('#pulseHighlights .pulse-highlight').wait_for()
 
     page.evaluate("openBriefComposer()")
     assert not page.locator(".content-form-status").is_visible()
@@ -119,6 +171,44 @@ def verify(page, width, output):
     assert "开始日期不能晚于结束日期" in page.locator(".content-form-status").inner_text()
     page.screenshot(path=str(output / f"composer-{width}.png"))
     page.evaluate("closeContentPanel()")
+
+
+def verify_keyword_search(page, output):
+    page.evaluate(FIXTURES)
+    page.evaluate("""() => {
+      const request = mobileApi.request;
+      mobileApi.request = async (path, options = {}) => {
+        const params = options.params || {};
+        if(path === '/objects/search') return {data:{items:[{tag_id:'target:glp1',name:'GLP-1 靶点'}]}};
+        if(path !== '/search') return request(path, options);
+        if(params.scope === 'local') return {data:{items:[{kind:'card',id:'local-1',title:'GLP-1 本地卡片'}]}};
+        if(params.scope === 'archive') return {data:{items:[{kind:'archive',id:'version-1',
+          title:'GLP-1 历史原件',source_url:'https://example.test/original'}]}};
+        throw Error('Upstream search unavailable');
+      };
+      switchTab('pulse');
+    }""")
+    page.locator(".pulse-search-row .search-pill").click()
+    page.locator("#searchInput").fill("GLP-1")
+    page.locator("#searchInput").press("Enter")
+    page.get_by_role("heading", name="直达对象").wait_for()
+    page.get_by_text("GLP-1 本地卡片", exact=True).wait_for()
+    page.get_by_text("上游搜索暂不可用。").wait_for()
+    page.get_by_role("button", name="历史原件", exact=True).click()
+    page.get_by_text("GLP-1 历史原件", exact=True).wait_for()
+    assert page.get_by_role("link", name="查看原件 ↗").get_attribute("href") == "https://example.test/original"
+    page.get_by_role("button", name="带着这个关键词去问雷达").click()
+    assert page.locator("#aiInput").input_value() == "GLP-1"
+    page.evaluate("switchTab('pulse')")
+    page.locator(".pulse-search-row .search-pill").click()
+    assert page.locator(".search-landing").first.get_by_role("button", name="GLP-1", exact=True).is_visible()
+    assert not page.locator('#searchScopes').is_visible()
+    page.screenshot(path=str(output / 'search-landing.png'))
+    page.get_by_role("button", name="换一批", exact=True).click()
+    page.get_by_role("button", name="FDA审评", exact=True).wait_for()
+    page.locator(".search-landing").first.get_by_role("button", name="清空", exact=True).click()
+    page.get_by_text("暂无搜索历史", exact=True).wait_for()
+    page.evaluate("closeSearch()")
 
 
 def verify_notifications(page):
@@ -158,7 +248,8 @@ def verify_notifications(page):
     page.locator('.reader-article').wait_for()
     assert not page.locator('#inAppNotice').is_visible()
     assert not page.locator('#notificationDot').is_visible()
-    assert page.locator('#contentHeaderActions').inner_text() == ''
+    assert page.locator('#contentHeaderActions').get_by_role('button', name='全部标为已读').count() == 0
+    assert page.locator('#contentHeaderActions').get_by_role('button', name='分享', exact=True).is_visible()
     page.evaluate("generateTopicReport('topic-test')")
     page.get_by_text('任务已提交。', exact=False).wait_for()
     # A reply from the previous account must not display after a connection switch.
@@ -213,7 +304,7 @@ def verify_schedule(page):
 def verify_profile_navigation(page, width, output):
     assert page.locator('.mobile-banner').count() == 0
     assert not page.locator('#environmentBadge').is_visible()
-    assert page.locator('.bottom-nav .nav-item').count() == 6
+    assert page.locator('.bottom-nav .nav-item').all_text_contents() == ['快讯', '专题', '问雷达', '日历', '我的']
     sizes = page.locator('.bottom-nav .nav-item').evaluate_all("""els=>els.map(el=>{
       const r=el.getBoundingClientRect();return {width:r.width,height:r.height,right:r.right};
     })""")
@@ -224,28 +315,28 @@ def verify_profile_navigation(page, width, output):
     for tab in ('topics', 'ask', 'profile', 'pulse'):
         page.locator('#nav-' + tab).click()
         assert page.locator('#tab-' + tab + ' #headerNotifications').is_visible()
-        for identity in ('headerNotifications', 'headerTasks'):
+        for identity in ('headerNotifications', 'headerTasks') if tab in ('topics', 'ask') else ('headerNotifications',):
             box = page.locator('#' + identity).bounding_box()
             assert box['width'] >= 44 and box['x'] + box['width'] <= width + 1, box
     page.locator('#nav-profile').click()
     page.screenshot(path=str(output / f'profile-{width}.png'))
-    page.locator('#tab-profile .profile-menu-item').nth(0).click()
+    page.locator('#tab-profile').get_by_role('button', name='配置', exact=True).last.click()
     assert page.locator('#settingsOverlay').is_visible()
     assert page.locator('#environmentBadge').is_visible()
-    page.locator(".login-brand img").evaluate("image => image.decode()")
-    assert "bioradar-radar.webp" in page.locator(".login-brand").evaluate("e => getComputedStyle(e).backgroundImage")
     page.locator('#password').fill('temporary-test-value')
+    page.locator('#revealPassword').click()
+    assert page.locator('#password').get_attribute('type') == 'text'
     page.screenshot(path=str(output / f'configuration-{width}.png'))
     assert page.evaluate('bioBack()')
     assert page.locator('#tab-profile').is_visible()
     assert page.locator('#password').input_value() == ''
     assert not page.locator('#environmentBadge').is_visible()
-    page.locator('#tab-profile .profile-menu-item').nth(1).click()
+    page.locator('#tab-profile').get_by_role('button', name='使用说明').click()
     assert page.locator('#contentTitle').inner_text() == '使用说明'
     assert '提交后自动进入“我的专题”' in page.locator('#contentBody').inner_text()
     page.evaluate('bioBack()')
     assert page.locator('#tab-profile').is_visible()
-    page.locator('#tab-profile .profile-menu-item').nth(2).click()
+    page.locator('#tab-profile').get_by_role('button', name='数据说明').click()
     page.get_by_text('测试资料来源', exact=True).wait_for()
     page.evaluate('bioBack()')
     page.locator('#headerNotifications').click()
@@ -420,6 +511,94 @@ def verify_brief_reader_flow(page, output):
         page.evaluate('closeContentPanel()')
 
 
+def verify_reader_tools(page, output):
+    page.evaluate(FIXTURES)
+    page.evaluate("""() => {
+      const old = mobileApi.request;
+      Object.defineProperties(mobileApi, {
+        readerTools:{get:()=>true, configurable:true}, readerActions:{get:()=>true, configurable:true},
+        campusActive:{get:()=>true, configurable:true}
+      });
+      window.deviceActive = true;
+      window.avatarBytes = '';
+      mobileApi.request = async (path, options={}) => {
+        if (path==='/me/profile') return {data:{nickname:'测试账号',searches:[],avatar:avatarBytes}};
+        if (path==='/me/avatar') {avatarBytes=options.body.pixels;return {data:{updated:true}};}
+        if (path==='/me/feedback') {window.sentMessage=options.body.message;return {data:{id:'ok'}};}
+        if (path==='/me/devices') return {data:{items:deviceActive?[{id:'test',created_at:'2026-12-11'}]:[]}};
+        if (path==='/me/devices/test/revoke') {deviceActive=false;return {data:{revoked:true}};}
+        if (path==='/discovery') return {data:{items:[],terms:[]}};
+        return old(path,options);
+      };
+      refreshConnection('profile');
+    }""")
+    page.get_by_role('button',name='编辑资料').click()
+    page.locator('.avatar-controls input').set_input_files(str(ROOT/'app/src/main/assets/profile-lake.png'))
+    page.locator('.avatar-controls canvas').wait_for()
+    assert page.evaluate('atob(avatarBytes).length') == 65536
+    page.screenshot(path=str(output/'avatar-tools.png'))
+    page.get_by_role('button',name='恢复默认',exact=True).click()
+    page.locator('.avatar-controls canvas').wait_for(state='detached')
+    page.evaluate('bioBack()')
+    page.locator('#feedbackEntry').click()
+    page.get_by_label('意见或建议').fill('测试消息')
+    page.get_by_role('button',name='提交反馈').click()
+    assert page.evaluate('sentMessage') == '测试消息'
+    page.get_by_role('button',name='账号与安全').click()
+    page.get_by_role('button',name='下线',exact=True).click()
+    page.get_by_role('button',name='确认下线',exact=True).click()
+    assert not page.evaluate('deviceActive')
+
+
+def verify_account_reading(page, output):
+    page.evaluate(FIXTURES)
+    page.evaluate("""() => {
+      Object.defineProperty(mobileApi,'readerActions',{get:()=>true,configurable:true});
+      Object.defineProperty(mobileApi,'calendarFollows',{get:()=>true,configurable:true});
+      let followed = false;
+      const old = mobileApi.request;
+      const article = {id:'sync-test',title:'同步测试',favorited:false,liked:false,sections:[]};
+      mobileApi.request = async (path, opts={}) => {
+        if(path==='/articles/sync-test') return {data:{...article}};
+        if(path==='/me/profile') return {data:{nickname:'同步昵称',searches:[]}};
+        if(path==='/discovery') return {data:{items:[],terms:[]}};
+        if(path==='/docs/sync-test/likes/state') return {data:{enabled:article.liked=opts.body.enabled}};
+        if(path==='/docs/sync-test/favorites/state') return {data:{enabled:article.favorited=opts.body.enabled}};
+        if(path==='/me/reading/favorites') return {data:{items:article.favorited?[article]:[]}};
+        if(path==='/me/reading/likes') return {data:{items:article.liked?[article]:[]}};
+        if(path==='/calendar/follow') return {data:{is_reminded:followed=opts.body.enabled}};
+        if(path==='/calendar') return {status:'normal',data:{milestones:[{title:'测试节点',is_reminded:followed,milestone_id:'sync',date_precision:'exact',date:opts.params.month+'-16'}]}};
+        return old(path,opts);
+      };
+      refreshConnection('profile');
+    }""")
+    page.locator('#profileName').get_by_text('同步昵称').wait_for()
+    page.evaluate("openGeneratedArticle('sync-test')")
+    bar = page.locator('#articleActionBar')
+    for label in ('点赞','收藏'):
+        bar.get_by_role('button', name=label, exact=True).click()
+    page.evaluate('bioBack()')
+    page.locator('#myLikes').click()
+    page.locator('#contentBody .feed-article-button').click()
+    assert bar.locator('[aria-pressed=true]').count() == 2
+    bar.get_by_role('button', name='点赞').click()
+    page.evaluate('bioBack()')
+    page.get_by_text('还没有点赞的资讯。').wait_for()
+    page.evaluate('bioBack()')
+    page.locator('#nav-calendar').click()
+    page.locator('#calendarFilter').select_option('trial')
+    page.locator('.day-cell[aria-label$="有事件"]').click()
+    assert 28 <= page.locator('.day-cell').count() <= 31
+    assert page.locator('.day-dot.has').count() == 1
+    page.get_by_role('button', name='关注此节点', exact=True).click()
+    page.evaluate('loadCalendar()')
+    page.locator('#calList .remind-btn.on').wait_for()
+    page.screenshot(path=str(output / 'calendar-sync.png'))
+    page.locator('.cal-title').click()
+    page.get_by_text('日历事件', exact=True).wait_for()
+    assert page.evaluate("document.fonts.size === 0 && getComputedStyle(document.body).fontFamily.includes('system-ui')")
+
+
 def verify_reader_topics(page, width, output):
     page.evaluate(FIXTURES)
     page.evaluate("""() => {
@@ -433,7 +612,7 @@ def verify_reader_topics(page, width, output):
       window.readerReport=report;
       const original=mobileApi.request;
       mobileApi.request=async(path,options={})=>{
-        if(path==='/topics') return {data:{live_topics: options.params?.view==='mine' ?
+        if(path==='/topics') return {data:{official_topics:[{topic_id:'adc_global',label:'测试专题',description:'专题简介'}],live_topics: options.params?.view==='mine' ?
           (topicSubmitted?[{topic_id:'mine-topic',title:'我的测试研究',source:'user',prompt:'测试研究问题',schedule:{},
             latest_job:{job_id:'new-report',status:topicStage},latest_report:topicStage==='succeeded'?report:null,
             publication_status:'pending'}]:[]) :
@@ -452,10 +631,17 @@ def verify_reader_topics(page, width, output):
       };
       state.topicView='recommended';state.topic='';switchTab('topics');
     }""")
-    page.get_by_role('button', name='阅读专题', exact=True).click()
+    page.locator('.official-art').click()
+    page.locator('#contentTitle').get_by_text('测试专题', exact=True).wait_for()
+    page.evaluate('closeContentPanel()')
+    page.locator('.recommended-copy').click()
     page.locator('.reader-report').wait_for()
     assert '演示数据' in page.locator('#contentBody').inner_text()
-    page.locator('.article-toc summary').click()
+    assert page.locator('.article-toc').get_attribute('open') is not None
+    assert page.locator('#articleActionBar .document-feedback button').count() == 3
+    page.locator('.report-menu summary').click()
+    assert page.locator('.report-menu-list button').count() == 2
+    page.locator('.report-menu summary').click()
     page.locator('.article-toc button').click()
     page.get_by_role('button', name='查看来源 1', exact=True).first.click()
     assert page.locator('#citation-1').get_attribute('open') is not None
@@ -476,7 +662,7 @@ def verify_reader_topics(page, width, output):
     page.get_by_text('连接暂时中断，请重试', exact=True).wait_for()
     page.get_by_role('button', name='提交生成', exact=True).click()
     page.locator('.topic-reader-card').get_by_text('排队中', exact=True).wait_for()
-    assert not page.locator('#contentOverlay').is_visible()
+    page.locator('#contentOverlay').wait_for(state='hidden')
     assert page.evaluate('researchRequests.length') == 2
     assert page.evaluate('researchRequests[0].request_id===researchRequests[1].request_id')
     assert page.evaluate('researchRequests[1].kind') == 'topic_report'
@@ -633,6 +819,95 @@ def verify_processing(page, output):
     page.emulate_media(reduced_motion='reduce')
 
 
+def verify_legacy_webview_login(page, origin):
+    page.add_init_script("""(() => {
+      let loginAttempts = 0;
+      localStorage.setItem('bioradar.lastOrigin', JSON.stringify('http://127.0.0.1:18765'));
+      window.AndroidMobile = {
+        apiOrigin: () => 'https://radar.jsbpia-ss.com',
+        request(id, base, route) {
+          const envelope = {status:'normal', data:{items:[]}};
+          if (route === '/api/v1/mobile/auth/login') {
+            window.loginOrigin = base;
+            envelope.data = {token:'test-only', user:{display_name:'兼容性测试'}};
+            if (++loginAttempts === 1) delete envelope.status;
+          }
+          queueMicrotask(() => window.bioNativeReply(id, {status:200, body:JSON.stringify(envelope)}));
+        }
+      };
+    })();""")
+    page.goto(origin)
+    page.wait_for_function("typeof mobileApi !== 'undefined'")
+    assert page.evaluate("typeof AndroidMobile?.request === 'function' && typeof Object.hasOwn === 'undefined'")
+    assert page.locator('#apiAddress').count() == 0
+    page.locator('#username').fill('legacy-test')
+    page.locator('#password').fill('test-password')
+    page.locator('#connectButton').click()
+    page.get_by_text('服务返回的数据与移动端接口约定不一致。', exact=True).wait_for()
+    assert not page.evaluate('mobileApi.connected')
+    assert page.locator('#password').input_value() == ''
+    page.locator('#password').fill('test-password')
+    page.locator('#connectButton').click()
+    page.locator('#settingsOverlay').wait_for(state='hidden')
+    assert page.evaluate('mobileApi.account') == '兼容性测试'
+    assert page.evaluate('window.loginOrigin') == 'https://radar.jsbpia-ss.com'
+    ids = page.evaluate('[requestUuid(), requestUuid()]')
+    assert len(set(ids)) == 2
+    assert all(re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}', value) for value in ids)
+
+
+def verify_campus_login(browser, origin):
+    page = browser.new_page()
+    try:
+        page.add_init_script("""(() => {
+          const reply = (id, status, data) => setTimeout(() => window.bioNativeReply(id, {
+            status, body:JSON.stringify({status:'normal',data})
+          }),0);
+          window.AndroidMobile = {
+            apiOrigin:()=>'https://radar.jsbpia-ss.com',
+            campusOrigin:()=>'https://campus-app.test', campusRestore:id=>reply(id,204),
+            campusLogin:(id,user,password,code)=>{
+              if(!code) {
+                setTimeout(()=>window.bioNativeReply(id,{status:409,captcha:'data:image/png;base64,AAAA'}),0);
+                return;
+              }
+              window.schoolBridgeCalled = user==='123456' && password==='fixture-password' && code==='A123';
+              reply(id,200,{token:'app-fixture-token',expires_at:Math.floor(Date.now()/1000)+900,
+                user:{user_id:'cpu:123456',name:'校园测试用户'},capabilities:{generated_content:true}});
+            },
+            campusLogout:id=>reply(id,200,{ok:true}), setMediaSession:()=>'',
+            request:(id,base,route)=>reply(id,200,{items:[]})
+          };
+        })();""")
+        page.goto(origin)
+        school = page.get_by_role("button", name="校园账号登录")
+        school.wait_for()
+        page.locator(".login-brand img").evaluate("image => image.decode()")
+        assert "login-art.webp" in page.locator(".login-brand").evaluate("e => getComputedStyle(e).backgroundImage")
+        assert not page.locator("#apiAddress").is_visible()
+        page.locator("#username").fill("123456")
+        page.locator("#password").fill("fixture-password")
+        school.click()
+        page.locator("#campusCode").wait_for()
+        assert page.locator("#password").input_value() == ""
+        assert page.locator("#campusChallengeImage").get_attribute("src").startswith("data:image/png;base64,")
+        page.locator("#password").fill("fixture-password")
+        page.locator("#campusCode").fill("A123")
+        school.click()
+        page.locator("#settingsOverlay").wait_for(state="hidden")
+        assert page.evaluate("mobileApi.campusActive")
+        assert page.evaluate("window.schoolBridgeCalled")
+        assert page.locator("#password").input_value() == ""
+        assert not page.evaluate("JSON.stringify(localStorage).includes('app-fixture-token')")
+        page.evaluate("openSettings()")
+        logout = page.get_by_role("button", name="退出校园登录")
+        logout.click()
+        logout.wait_for(state="hidden")
+        assert not page.evaluate("mobileApi.campusActive")
+    finally:
+        page.close()
+
+
 def verify_progress_errors(page):
     """Exercise real API error classification, including the backend's unresolved 404 envelope."""
     response_status = [401]
@@ -651,7 +926,7 @@ def verify_progress_errors(page):
         route.fulfill(status=status, content_type='application/json', body=json.dumps(envelope))
 
     page.route('**/api/v1/mobile/**', reply)
-    page.evaluate("async()=>{await mobileApi.connect(location.origin,'test','test');closeSettings();}")
+    page.evaluate("async()=>{await mobileApi.connect('test','test');closeSettings();}")
     for code in (401, 403, 404):
         response_status[0] = code
         error = page.evaluate("""async()=>{
@@ -697,10 +972,17 @@ def main():
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True, **({"channel": "chrome"} if args.browser == "chrome" else {}))
             context = browser.new_context(locale="en-US", timezone_id="America/Los_Angeles", reduced_motion="reduce")
-            page = context.new_page()
+            context.add_init_script("delete Object.hasOwn; delete Array.prototype.at; delete Crypto.prototype.randomUUID;")
+            origin = f"http://127.0.0.1:{server.server_port}"
+            verify_campus_login(browser, origin)
             errors = []
+            legacy_page = context.new_page()
+            legacy_page.on("pageerror", lambda error: errors.append(str(error)))
+            verify_legacy_webview_login(legacy_page, origin)
+            legacy_page.close()
+            page = context.new_page()
             page.on("pageerror", lambda error: errors.append(str(error)))
-            page.goto(f"http://127.0.0.1:{server.server_port}")
+            page.goto(origin)
             page.wait_for_function("typeof openBriefComposer === 'function'")
             for width in (320, 360, 412):
                 verify(page, width, output)
@@ -708,12 +990,16 @@ def main():
                 verify_library(page, width, output)
                 verify_reader_topics(page, width, output)
             verify_brief_reader_flow(page, output)
+            verify_keyword_search(page, output)
             verify_notifications(page)
             verify_schedule(page)
             verify_anonymous_navigation(page)
             verify_article_images(page)
             verify_late_root_response(page)
             verify_processing(page, output)
+            verify_account_reading(page, output)
+            page.reload()
+            verify_reader_tools(page, output)
             values = page.evaluate("""[
               readerTime('2026-12-09T18:00:00Z'),readerTime('2026-12-09 16:10'),readerTime('bad-date'),
               eventWindowLabel({start:'2026-12-09T16:00:00Z',end:'2026-12-10T16:00:00Z'}),
@@ -723,7 +1009,7 @@ def main():
                               "2026-12-10 01:00 至 2026-12-10 02:00（北京时间，不含结束时刻）"], values
             error_page = context.new_page()
             error_page.on("pageerror", lambda error: errors.append(str(error)))
-            error_page.goto(f"http://127.0.0.1:{server.server_port}")
+            error_page.goto(origin)
             error_page.wait_for_function("typeof openBriefComposer === 'function'")
             verify_progress_errors(error_page)
             error_page.close()

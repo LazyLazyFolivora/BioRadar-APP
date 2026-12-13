@@ -128,3 +128,23 @@
   @keyframes db-dialog-enter { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
   @keyframes db-spin { to { transform:rotate(360deg); } }
 }
+
+/* Android dashboard. The standalone dashboard retains its own theme. */
+#radarDashboard.db-root {
+  --db-ink:#1a2028;--db-muted:#63748a;--db-panel:white;--db-bg:#f4f6fb;--db-line:#e3eaf2;
+  background:var(--db-bg);font-family:var(--font-sans);padding:10px
+}
+#radarDashboard :is(.db-tab,.db-panel,.db-metric,.db-button) {background:white;color:#344252;border:0;border-radius:11px;box-shadow:0 3px 12px #344c6c0a}
+#radarDashboard :is(.db-tab.is-active,.db-button) {background:#e4f1ff;color:#096aa9}
+#radarDashboard :is(.db-rank,.db-donut-row) {color:#344252}
+#radarDashboard :is(.db-rank strong,.db-index,.db-metric strong,.db-eyebrow) {color:#096aa9}
+#radarDashboard .db-panel:before {background:#096aa9;box-shadow:none}
+#radarDashboard .db-rail {background:#e4effa}
+#radarDashboard .db-svg:not(.db-network) text:not(.db-network-label) {fill:#425672}
+
+#radarDashboard .db-masthead {border-radius:11px;padding:14px;background:linear-gradient(95deg,#edf5ff 15%,#eaf3ffed 56%,transparent),var(--board-image) center/cover}
+#radarDashboard .db-masthead h1 {font-size:18px;letter-spacing:0;font-weight:650;color:#105187}
+#radarDashboard .db-subtitle {color:#324862;max-width:70%}
+#radarDashboard .db-coverage {color:#805119;background:#fff5e4}
+#radarDashboard :is(.db-select,.db-input,.db-record-link,.db-loading) {color:#344252;background:white;border-color:#dae4ef}
+#radarDashboard .db-input::placeholder {color:#66788a}

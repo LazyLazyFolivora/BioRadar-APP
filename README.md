@@ -35,6 +35,6 @@ $env:ANDROID_HOME = 'E:\SDKs'
 .\gradlew.bat :app:assembleDebug
 ```
 
-界面 assets 随 APK 打包，通过安卓 WebView 本地加载。Java 宿主管理网络连接、系统返回和来源外链。发布 APK 默认连接 `http://124.222.208.39:18765`。连接设置支持 HTTPS 网关。HTTP 仅对当前服务器和本地联调地址开放。
+界面 assets 随 APK 打包，通过安卓 WebView 本地加载。Java 宿主管理网络连接、系统返回和来源外链。发布 APK 的默认后端固定为 `https://radar.jsbpia-ss.com`，地址在 `app/build.gradle` 配置，登录页默认使用中国药科大学统一身份认证，可切换到 BioRadar 账号。校园认证默认使用同一 HTTPS 地址，构建参数 `-PbioradarCampusAuthOrigin` 可指定独立的 HTTPS 服务。后端需要先执行 `alembic upgrade head`，在 `backend/.env` 设置 `RADAR_CAMPUS_LOGIN_ENABLED=true` 并重启。学校密码由 Android 直接提交给学校，服务器向学校核验门户会话后签发独立的设备会话。
 
 页面回归检查：安装 Python Playwright 后运行 `python scripts/check-mobile-ui.py --browser chrome`。检查使用隔离的合成数据，不调用真实接口；覆盖 320/360/412 宽度、标签边界、返回顺序、时间范围和表单提示，截图保存在 `backend/artifacts/mobile-layout/`。安卓打包与静态检查使用 `gradlew.bat :app:assembleDebug :app:lintDebug`。

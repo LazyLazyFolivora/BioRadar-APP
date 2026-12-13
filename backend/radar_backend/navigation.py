@@ -22,6 +22,16 @@ OFFICIAL_TOPICS = [
     )
 ]
 JUDGMENT_BANNER = {"topic_id": "fixed_risk_signals", "label": "关键研判与异动预警", "card_type": "judgment_card"}
+TOPIC_DESCRIPTIONS = {
+    "fixed_risk_signals": "行业趋势、重点事件与数据解读",
+    "multi_target": "新靶点、新机制与研发进展",
+    "glp1_metabolic": "GLP-1 相关药物研发、临床与市场动态",
+    "adc_global": "ADC 研发进展、临床数据与产业动态",
+    "jiangsu_pharma": "江苏医药产业动态与企业竞争力分析",
+}
+for entry in [JUDGMENT_BANNER, *OFFICIAL_TOPICS]:
+    entry["description"] = TOPIC_DESCRIPTIONS[entry["topic_id"]]
+
 TOPIC_NAVIGATION = {"official_topics": OFFICIAL_TOPICS, "judgment_banner": JUDGMENT_BANNER,
                     "personal_topics_label": "我的定制专题"}
 OFFICIAL_BY_ID = {item["topic_id"]: item for item in [*OFFICIAL_TOPICS, JUDGMENT_BANNER]}

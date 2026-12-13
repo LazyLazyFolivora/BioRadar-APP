@@ -3,7 +3,7 @@
 // Store routes, not detached DOM: returning refetches data with fresh request guards.
 let readerTrail = [], readerRoutePending = false;
 function readerRoute(key, render) {
-  if (readerTrail.at(-1)?.key !== key) readerTrail.push({ key, render });
+  if (readerTrail[readerTrail.length - 1]?.key !== key) readerTrail.push({ key, render });
   readerRoutePending = true;
 }
 function backContentPanel() {
@@ -84,7 +84,7 @@ function openResearchComposer(kind = 'brief', template = null, retry = null) {
       ...(template?.topic_id ? {template_id:template.topic_id} : {}),
       schedule:automatic.checked ? {enabled:true,frequency:frequency.value,weekday:Number(weekday.value),hour,minute,lookback_days:days} : null};
     const next=JSON.stringify(payload);
-    if(next!==fingerprint){fingerprint=next;requestId=crypto.randomUUID();}
+    if(next!==fingerprint){fingerprint=next;requestId=requestUuid();}
     submit.disabled=true;submit.classList.add('is-working');status.textContent='正在提交…';
     try{
       const response=await mobileApi.request('/research/start',{body:{...payload,request_id:requestId}});
@@ -104,7 +104,7 @@ function openResearchComposer(kind = 'brief', template = null, retry = null) {
   if (originalDates) { period.value = 'custom'; start.value = originalDates.start; end.value = originalDates.end; period.onchange(); }
   const options=node('details','reader-options',node('summary','','更多设置（选填）'),libraryField('名称',title,'researchTitle'),
     !retry && node('label','reader-auto-toggle',automatic,' 定时生成我的快讯'),!retry && recurring);
-  $('contentBody').replaceChildren(retry && notice(briefFailureText(retry)),
+  libraryBody($('contentBody'), retry && notice(briefFailureText(retry)),
     libraryField('你想了解什么？',prompt,prompt.id),libraryField('资料时间范围（北京时间）',period,period.id),dates,
     options,submit,summary,status);
 }
@@ -133,7 +133,7 @@ function openTopicComposer(template = null) {
       ...(template?.topic_id ? { template_id: template.topic_id } : {}),
       ...(start.value ? { date_range: { start: start.value, end: end.value } } : {}) };
     const next = JSON.stringify(payload);
-    if (next !== fingerprint) { fingerprint = next; requestId = crypto.randomUUID(); }
+    if (next !== fingerprint) { fingerprint = next; requestId = requestUuid(); }
     submit.disabled = true; submit.classList.add('is-working'); status.textContent = '正在提交…';
     try {
       const response = await mobileApi.request('/research/start', { body: { ...payload, request_id: requestId } });
@@ -153,10 +153,30 @@ function openTopicComposer(template = null) {
     node('p', 'inline-status', '提交后到“我的专题”查看进度。完成后可直接阅读，并收到应用内通知。'), submit, status);
 }
 
+function officialTopicRow(topic) {
+  const row = button('', () => openOfficialTopic(topic), 'official-row');
+  row.dataset.topic = topic.topic_id;
+  row.append(node('span','official-copy', node('strong','',topic.label),
+    node('small','',topic.description || list(topic.labels).join('、'))),
+    node('span','official-arrow','›'), node('span','official-art'));
+  return row;
+}
+
+function recommendedReport(report, read) {
+  const card = button('', read, 'recommended-report');
+  card.setAttribute('aria-label', '阅读专题');
+  card.append(node('span','recommended-head',node('strong','','推荐专题'),node('small','','可阅读 ›')),
+    node('strong','recommended-title',report.title),node('span','recommended-copy',report.lead || report.summary),
+    node('span','recommended-tags', ...list(report.tags).slice(0,4).map(tag => pill(tag))),
+    node('span','recommended-time',report.is_demo && pill('示例资讯'),readerTime(report.published_at)));
+  return card;
+}
+
 function readerTopicCard(item, mine) {
   const report = item.latest_report, job = item.latest_job;
   const pending = ['queued', 'running'].includes(job?.status), failed = job?.status === 'failed';
   const read = () => openGeneratedArticle(report.doc_id || report.id, true);
+  if (report && !mine && !report.withdrawn) return recommendedReport(report, read);
   const cover = report?.cover_media_sha256 ? node('div', 'article-cover') : null;
   if (cover) loadMedia(cover, report.cover_media_sha256, report.cover_media?.caption || '来源配图');
   const heading = report && !mine ? report.title : (item.title || item.label);
@@ -189,8 +209,20 @@ function readerTopicCard(item, mine) {
       mine && !pending && (failed || !report) && retry),
     mine && report && node('details','topic-publication-note',node('summary','','公开状态'),node('p','',publication)),
     mine && report && button('历史报告与设置', () => selectTopic(item.topic_id), 'text-button'));
+  if (report) card.addEventListener('click', event => {
+    if (!event.target.closest('button,details,a')) read();
+  });
   card.dataset.topicId = item.topic_id;
   return card;
+}
+
+function openSubscriptionManager() {
+  readerRoute('subscriptions', openSubscriptionManager);
+  openContentPanel('订阅管理');
+  $('contentBody').append(node('section', 'card settings-links',
+    button('快讯主题', () => openMySubscriptions('brief')),
+    button('专题', () => openMySubscriptions('topic_report')),
+    button('定时生成计划', () => openBriefChannels())));
 }
 
 async function openMySubscriptions(kind='brief', offset=0){
@@ -200,7 +232,9 @@ async function openMySubscriptions(kind='brief', offset=0){
     const followed=await mobileApi.request('/topic-library/following',{params:{kind,offset,limit:20}});
     if(!current('content',serial))return;
     const publicItems=list(followed.data.items);
-    libraryBody(body,node('p','inline-status','平台发布新文章时会在应用内通知你。'),
+    libraryBody(body,node('div','reader-tabs', ...[['brief','快讯主题'],['topic_report','专题']].map(
+      ([type,label]) => button(label, () => openMySubscriptions(type), kind === type ? 'active' : ''))),
+      node('p','inline-status','平台发布新文章时会在应用内通知你。'),
       ...publicItems.map(item=>node('article','card content-article',button(item.title,()=>openLibraryTopic(item.topic_id),'text-button content-title'))),
       !publicItems.length&&notice('还没有关注主题。'),button('发现主题',()=>openTopicLibrary(kind)),
       node('div','form-row content-actions',offset>0&&button('上一页',()=>openMySubscriptions(kind,Math.max(0,offset-20))),
@@ -357,7 +391,8 @@ function mountHostedTopics(target, serial) {
 
 async function renderReaderTopics(background = false, loaded = null){
   const serial=nextSerial('topics'),body=$('reportList'),id=state.topic;
-  const view=state.topicView||'recommended',offset=state.topicOffset,cursor=state.reportCursors.at(-1);
+  const view=state.topicView||'recommended',offset=state.topicOffset;
+  const cursor=state.reportCursors[state.reportCursors.length - 1];
   rootProgressCleanup?.(); rootProgressCleanup = null;
   if (!background) body.replaceChildren(notice('加载专题…'));
   try{
@@ -371,9 +406,8 @@ async function renderReaderTopics(background = false, loaded = null){
       const hosted = view === 'mine' && mobileApi.hostedTopics ? node('section', '', notice('正在加载定制专题…')) : null;
       libraryBody(body,readerTabs(view,key=>{state.topicView=key;state.topicOffset=0;renderReports();}, true,
         response.data.personal_topics_label),
-        view === 'recommended' && banner && button(banner.label, () => openOfficialTopic(banner), 'topic-directory-item'),
-        ...(view === 'recommended' ? official.map(topic => node('article','card content-article',
-          button(topic.label, () => openOfficialTopic(topic), 'text-button content-title'))) : []),
+        view === 'recommended' && !offset && (banner || official.length) &&
+          node('section','official-list', ...[banner, ...official].filter(Boolean).map(officialTopicRow)),
         hosted,
         ...items.map(item=>readerTopicCard(item,view==='mine')),
         !hosted&&!items.length&&(view==='mine'||!official.length)&&notice(view==='mine'?'还没有定制专题。点击右上角“定制专题”，告诉我们你想研究什么。':'暂无可阅读的推荐专题。'),

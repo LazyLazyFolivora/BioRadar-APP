@@ -62,7 +62,8 @@ async function openBriefChannel(id, cursors = [null]) {
   const serial = openContentPanel('定制快讯'), body = $('contentBody');
   body.replaceChildren(notice('加载定制快讯…'));
   try {
-    const response = await mobileApi.request('/brief-channels/' + encodeURIComponent(id), { params: cursors.at(-1) ? { cursor: cursors.at(-1) } : {} });
+    const cursor = cursors[cursors.length - 1];
+    const response = await mobileApi.request('/brief-channels/' + encodeURIComponent(id), { params: cursor ? { cursor } : {} });
     if (!current('content', serial)) return;
     const item = response.data;
     libraryBody(body, button('← 定时生成计划', () => openBriefChannels()), node('h2', '', item.title),
@@ -113,7 +114,8 @@ async function openLibraryTopic(id, cursors = [null]) {
   const serial = openContentPanel('推荐主题'), body = $('contentBody');
   body.replaceChildren(notice('加载主题内容…'));
   try {
-    const response = await mobileApi.request('/topics/' + encodeURIComponent(id), { params: { limit: 20, ...(cursors.at(-1) ? { cursor: cursors.at(-1) } : {}) } });
+    const cursor = cursors[cursors.length - 1];
+    const response = await mobileApi.request('/topics/' + encodeURIComponent(id), { params: { limit: 20, ...(cursor ? { cursor } : {}) } });
     if (!current('content', serial)) return;
     const item = response.data;
     if (item.source !== 'platform') { body.replaceChildren(notice('该主题不在推荐池中。')); return; }

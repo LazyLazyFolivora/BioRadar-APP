@@ -62,6 +62,16 @@ function button(text, action, css = 'text-button') {
   element.addEventListener('click', action);
   return element;
 }
+function lineIcon(path) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  const stroke = document.createElementNS(ns, 'path');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  stroke.setAttribute('d', path);
+  svg.append(stroke);
+  return svg;
+}
 function pill(text, tone = 'gray') { return node('span', 'pill pill-' + tone, text); }
 function checkBadge(value) { return checkStatuses[value] ? pill(checkStatuses[value], value === 'passed' ? 'fact' : 'gray') : null; }
 function nature(value) {
@@ -109,12 +119,14 @@ function overlapStatus(envelope, unknown = '暂未在本体库认准该对象。
 function statusHasDetails(envelope) { return ['normal', 'partial_coverage'].includes(envelope.status); }
 function fallbackEmpty(envelope, label = '暂无数据。') { return envelope.status === 'normal' ? notice(label) : null; }
 
-function switchTab(tab) {
+function switchTab(tab, board) {
   if (!$('tab-' + tab)) return;
   closeScopePanel();
   state.tab = tab;
   const slot = $('tab-' + tab).querySelector('[data-header-slot]');
   if (slot) slot.append($('headerActions'));
+  $('profileSettingsEntry').hidden = tab !== 'profile';
+  $('headerTasks').hidden = tab === 'pulse' || tab === 'profile';
   for (const item of document.querySelectorAll('.tab-view')) item.classList.toggle('active', item.id === 'tab-' + tab);
   for (const item of document.querySelectorAll('.nav-item')) {
     const selected = item.id === 'nav-' + tab;
@@ -127,15 +139,256 @@ function switchTab(tab) {
   $('appBody').scrollTop = 0;
   if (tab === 'pulse') renderPulse();
   if (tab === 'topics') renderReports();
-  if (tab === 'radar') renderRadar();
+  if (tab === 'radar') renderRadar(board);
   if (tab === 'calendar') loadCalendar();
   if (tab === 'profile') renderProfile();
 }
 
+function drawAvatar(target, pixels) {
+  target.replaceChildren();
+  if (!pixels) return;
+  const canvas = node('canvas');
+  canvas.width = canvas.height = 128;
+  const bytes = Uint8ClampedArray.from(atob(pixels), c => c.charCodeAt(0));
+  canvas.getContext('2d').putImageData(new ImageData(bytes, 128, 128), 0, 0);
+  target.append(canvas);
+}
+
+function avatarControls(serial) {
+  const preview = node('div','profile-avatar');
+  drawAvatar(preview, mobileApi.readLocal(profileKey('avatar'), ''));
+  if (!mobileApi.readerTools) return preview;
+  const picker = node('input');
+  picker.type = 'file';
+  picker.accept = 'image/*';
+  picker.hidden = true;
+  const choose = button('更换头像', () => picker.click());
+  const remove = button('恢复默认', () => upload(null));
+  async function upload(file) {
+    let pixels = '';
+    choose.disabled = remove.disabled = true;
+    try {
+      if (file) {
+        if (!file.type.startsWith('image/') || file.size > 10 * 1024 * 1024) throw Error('请选择 10 MB 以内的图片');
+        const image = await createImageBitmap(file, {resizeWidth:512, resizeQuality:'high'});
+        try {
+          const size = Math.min(image.width, image.height);
+          const canvas = node('canvas');
+          canvas.width = canvas.height = 128;
+          const context = canvas.getContext('2d');
+          context.drawImage(image, (image.width-size)/2, (image.height-size)/2, size, size, 0, 0, 128, 128);
+          const bytes = context.getImageData(0,0,128,128).data;
+          let binary = '';
+          for (let i=0;i<bytes.length;i+=4096) binary += String.fromCharCode(...bytes.subarray(i,i+4096));
+          pixels = btoa(binary);
+        } finally { image.close(); }
+      }
+      if (!current('content', serial)) return;
+      await mobileApi.request('/me/avatar', {body:{pixels}});
+      if (!current('content', serial)) return;
+      mobileApi.writeLocal(profileKey('avatar'), pixels);
+      drawAvatar(preview, pixels);
+      renderProfile();
+      toast('头像已更新');
+    } catch (error) { toast(message(error)); }
+    finally { choose.disabled = remove.disabled = false; picker.value = ''; }
+  }
+  picker.onchange = () => { if (picker.files[0]) upload(picker.files[0]); };
+  return node('div','avatar-controls',preview,picker,choose,remove);
+}
+
+function openTextFeedback(docId = null) {
+  readerRoute('feedback:' + docId, () => openTextFeedback(docId));
+  const serial = openContentPanel('意见反馈');
+  const input = node('textarea','form-field');
+  input.maxLength = 1500;
+  input.rows = 7;
+  input.placeholder = '请描述问题或建议，请勿填写密码等敏感信息';
+  input.setAttribute('aria-label','意见或建议');
+  const send = button('提交反馈', async () => {
+    if (!input.value.trim()) return toast('请填写反馈内容');
+    send.disabled = true;
+    try {
+      await mobileApi.request('/me/feedback',{body:{message:input.value.trim(),doc_id:docId}});
+      if (current('content',serial)) { backContentPanel(); toast('反馈已提交'); }
+    } catch (error) { toast(message(error)); send.disabled = false; }
+  },'primary-btn');
+  $('contentBody').append(node('section','card',node('h3','',docId?'文章反馈':'意见或建议'),input,send));
+}
+
+let profileRevision = 0;
+async function syncReaderProfile(body) {
+  const revision = ++profileRevision;
+  const id = mobileApi.accountId;
+  const {data} = await mobileApi.request('/me/profile', {body});
+  if (revision !== profileRevision || id !== mobileApi.accountId) return;
+  if (!body && mobileApi.readerTools) mobileApi.writeLocal(profileKey('avatar'), data.avatar || '');
+  mobileApi.writeLocal(profileKey('name'), data.nickname);
+  mobileApi.writeLocal(profileKey('searches'), data.searches);
+  renderProfile();
+}
+
 function renderProfile() {
+  $('feedbackEntry').hidden = !mobileApi.readerTools;
+  drawAvatar(document.querySelector('#tab-profile .profile-avatar'), mobileApi.readerTools && mobileApi.readLocal(profileKey('avatar'), ''));
+  $('myLikes').hidden = !mobileApi.readerActions;
   $('appVersionLabel').textContent = window.AndroidMobile?.versionName ? '当前版本 ' + AndroidMobile.versionName() : '安卓客户端版本更新';
-  $('profileName').textContent = mobileApi.connected ? mobileApi.account || '当前账号' : mobileApi.demo ? '演示体验' : '未登录';
+  $('profileName').textContent = mobileApi.connected ? mobileApi.readLocal(profileKey('name'), '') || mobileApi.account || '当前账号' : mobileApi.demo ? '演示体验' : '未登录';
   $('profileStatus').textContent = mobileApi.connected ? '个人账号' : mobileApi.demo ? '当前内容为演示样例' : '前往配置登录后查看个人内容';
+}
+
+function profileKey(name) {
+  return 'profile.' + (mobileApi.accountId || (mobileApi.demo ? 'demo' : 'guest')) + '.' + name;
+}
+
+function openProfileEditor() {
+  if (!mobileApi.connected) { openSettings(); return; }
+  const serial = openContentPanel('编辑资料');
+  const input = node('input', 'form-field');
+  input.id = 'profileDisplayName';
+  input.maxLength = 30;
+  input.value = mobileApi.readLocal(profileKey('name'), '');
+  input.placeholder = mobileApi.account || '当前账号';
+  const label = node('label', 'form-label', '显示昵称');
+  label.htmlFor = input.id;
+  $('contentBody').replaceChildren(node('section', 'card profile-editor',
+    avatarControls(serial), node('strong','', $('profileName').textContent), node('small','','个人账号')), label, input, node('p', 'inline-status', mobileApi.readerActions ? '昵称随账号同步。' : '昵称仅保存在本机。'),
+    button('保存', async event => {
+      const save = event.currentTarget;
+      save.disabled = true;
+      try {
+        if (mobileApi.readerActions) await syncReaderProfile({nickname:input.value.trim()});
+        else mobileApi.writeLocal(profileKey('name'), input.value.trim());
+        if (!current('content', serial)) return;
+        renderProfile(); closeContentPanel(); toast('已保存');
+      } catch (error) { toast(message(error)); }
+      finally { save.disabled = false; }
+    }, 'primary-btn'));
+}
+
+function openAccountSecurity() {
+  if (!mobileApi.connected) return openSettings();
+  const serial = openContentPanel('账号与安全');
+  $('contentBody').append(node('section', 'card account-details',
+    node('strong', '', mobileApi.account), node('p', '', mobileApi.campusActive ? '校园账号' : '个人账号')),
+    button('退出登录', async event => {
+      if (mobileApi.campusActive) return logoutCampus();
+      event.currentTarget.disabled = true;
+      const account = mobileApi.accountId;
+      if (mobileApi.readerTools) {
+        try { await mobileApi.request('/me/logout', {body:{}}); }
+        catch (_) { toast('本机已退出，服务端会话注销未确认'); }
+      }
+      if (account !== mobileApi.accountId) return;
+      mobileApi.disconnect();
+      refreshConnection('profile');
+    }, 'primary-btn'));
+  if (!mobileApi.readerTools) return;
+  const devices = node('section','card device-list',notice('加载登录设备…'));
+  $('contentBody').append(devices);
+  async function refresh() {
+    try {
+      const {data} = await mobileApi.request('/me/devices');
+      if (!current('content', serial)) return;
+      devices.replaceChildren(node('h3','','登录设备'), ...data.items.map(item => {
+        const revoke = button('下线', async () => {
+          if (revoke.dataset.confirm !== 'yes') {
+            revoke.dataset.confirm = 'yes'; revoke.textContent = '确认下线'; return;
+          }
+          revoke.disabled = true;
+          try {
+            await mobileApi.request('/me/devices/' + encodeURIComponent(item.id) + '/revoke', {body:{}});
+            if (current('content',serial)) await refresh();
+          } catch (error) { toast(message(error)); revoke.disabled = false; }
+        });
+        return node('div','device-row',node('div','',node('strong','',item.current?'当前设备':'其他设备'),
+          node('p','inline-status','登录于 ' + readerTime(item.created_at))), !item.current && revoke);
+      }));
+    } catch (error) { devices.replaceChildren(notice(message(error), '', refresh)); }
+  }
+  refresh();
+}
+
+function setupHomeSituation() {
+  const root = $('homeSituation');
+  const topics = [
+    ['cn1', '中国创新药获批', '创新版图 · 研发动态'],
+    ['cn2', '中国2类药品获批', '改良创新 · 获批动态'],
+    ['combo', '复方药物全景', '成分组合 · 研发全景'],
+    ['fda', 'FDA新药审评', '审评进展 · 全球视野']
+  ];
+  const track = node('div', 'situation-track', ...topics.map(([id, title, description], index) => {
+    const card = button('', () => switchTab('radar', id), 'situation-banner');
+    const photo = node('span', 'situation-photo');
+    photo.style.backgroundImage = `url(home-situation-${index + 1}.webp)`;
+    photo.setAttribute('aria-hidden', 'true');
+    card.append(photo, node('span', 'situation-banner-copy', node('strong', '', index ? title : '中国创新药'),
+      node('span', '', description), node('b', '', '查看全景 →')));
+    return card;
+  }));
+  let index = 0, lastTouch = 0;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  function move(position) {
+    track.scrollTo({ left: track.children[position].offsetLeft - track.children[0].offsetLeft,
+      behavior: reduced.matches ? 'instant' : 'smooth' });
+  }
+  const dots = topics.map(([, title], position) => {
+    const control = button('', () => { lastTouch = Date.now(); move(position); }, 'situation-dot');
+    control.setAttribute('aria-label', title);
+    control.setAttribute('aria-pressed', String(position === 0));
+    return control;
+  });
+  root.replaceChildren(track, node('div', 'situation-dots', ...dots));
+  track.addEventListener('scroll', () => {
+    const width = track.children[1].offsetLeft - track.children[0].offsetLeft;
+    if (!width) return;
+    index = Math.max(0, Math.min(topics.length - 1, Math.round(track.scrollLeft / width)));
+    dots.forEach((dot, position) => dot.setAttribute('aria-pressed', String(position === index)));
+  }, { passive: true });
+  track.addEventListener('touchstart', () => { lastTouch = Date.now(); }, { passive: true });
+  setInterval(() => {
+    if (state.tab === 'pulse' && !document.hidden && !reduced.matches && !root.contains(document.activeElement)
+        && !document.querySelector('.overlay-page.open') && Date.now() - lastTouch > 6500) move((index + 1) % topics.length);
+  }, 6500);
+}
+
+let pulseRefreshing = false;
+async function refreshPulse() {
+  if (pulseRefreshing || state.tab !== 'pulse') return;
+  pulseRefreshing = true;
+  const status = $('pullRefreshStatus');
+  $('pulseRefresh').disabled = true;
+  status.hidden = false;
+  status.textContent = '正在刷新…';
+  try { await renderPulse(); }
+  finally { pulseRefreshing = false; $('pulseRefresh').disabled = false; status.hidden = true; }
+}
+
+function setupPullRefresh() {
+  const scroll = $('appBody'), status = $('pullRefreshStatus');
+  let origin, distance = 0;
+  scroll.addEventListener('touchstart', event => {
+    origin = state.tab === 'pulse' && !pulseRefreshing && scroll.scrollTop <= 0 && event.touches.length === 1
+      ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
+    distance = 0;
+  }, { passive: true });
+  scroll.addEventListener('touchmove', event => {
+    if (!origin || event.touches.length !== 1) return;
+    const point = event.touches[0], dy = point.clientY - origin.y;
+    if (Math.abs(point.clientX - origin.x) > Math.abs(dy) || dy < 0) { origin = null; distance = 0; status.hidden = true; return; }
+    if (scroll.scrollTop > 0 || dy < 12) return;
+    if (event.cancelable) event.preventDefault();
+    distance = dy;
+    status.hidden = false;
+    status.textContent = dy >= 58 ? '松开立即刷新' : '下拉刷新';
+  }, { passive: false });
+  const finish = event => {
+    if (event.type === 'touchend' && origin && distance >= 58) void refreshPulse();
+    else if (!pulseRefreshing) status.hidden = true;
+    origin = null; distance = 0;
+  };
+  scroll.addEventListener('touchend', finish, { passive: true });
+  scroll.addEventListener('touchcancel', finish, { passive: true });
 }
 
 function openTaskEntry() {
@@ -282,10 +535,12 @@ function signalRow(signal) {
     signal.source_tier && pill(levels[signal.source_tier] || signal.source_tier),
     signal.version_id && button('看原件 ›', () => openProvenance(signal.version_id)));
   const clues = list(signal.cross_domain_clues).map(item => node('div', 'signal-ripple', '可能相关 · ' + (item.summary || '待核对')));
-  return node('article', 'signal-row',
+  const row = node('article', 'signal-row',
     node('div', Number(signal.rank) <= 3 ? 'signal-num top3' : 'signal-num', String(signal.rank || '').padStart(2, '0')),
     node('div', 'signal-content', title, factMeta,
       node('div', 'inline-status', [signal.company_group, signal.disclosed_date_cst, signal.late_arrival_note].filter(Boolean).join(' · ')), clues));
+  row.addEventListener('click', event => { if (!event.target.closest('button, a')) open(); });
+  return row;
 }
 async function renderPulse() {
   if (mobileApi.contentBackend) return renderGeneratedFeed();
@@ -355,7 +610,7 @@ async function legacyRenderReports() {
   const topicId = state.topic;
   const limit = 8;
   const offset = state.topicOffset;
-  const cursor = state.reportCursors.at(-1);
+  const cursor = state.reportCursors[state.reportCursors.length - 1];
   try {
     const response = topicId && mobileApi.contentBackend
       ? await mobileApi.request('/topics/' + encodeURIComponent(topicId), { params: { limit, ...(cursor ? { cursor } : {}) } })
@@ -365,7 +620,7 @@ async function legacyRenderReports() {
     const data = response.data || {};
     const topics = list(data.live_topics);
     if (!topicId) {
-      const paged = Object.hasOwn(data, 'next_offset');
+      const paged = Object.prototype.hasOwnProperty.call(data, 'next_offset');
       const entries = paged ? topics : topics.slice(offset, offset + limit);
       const next = paged ? data.next_offset : topics.length > offset + limit ? offset + limit : null;
       const recommended = !offset && (paged ? data.recommended_report : list(data.reports)[0]);
@@ -516,13 +771,19 @@ function cardSection(title, items, tag) {
   return node('section', 'card sec-card', node('div', 'sec-head',
     node('span', 'sec-title', title), tag && node('span', 'sec-tag', tag)), items);
 }
-function renderRadar() {
-  return BioDashboard.mount($('radarDashboard'));
+function renderRadar(board) {
+  return BioDashboard.mount($('radarDashboard'), board);
 }
 
 function localMonth() {
   const now = new Date();
   return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+}
+function showToday() {
+  const date = new Date();
+  state.month = localMonth();
+  state.calendarDay = state.month + '-' + String(date.getDate()).padStart(2, '0');
+  loadCalendar();
 }
 function moveMonth(delta) {
   const [year, month] = state.month.split('-').map(Number);
@@ -531,10 +792,9 @@ function moveMonth(delta) {
   state.calendarDay = 'all';
   loadCalendar();
 }
-function filterCal(category, element) {
+function filterCal(category) {
   state.calendarType = category;
   state.calendarDay = 'all';
-  selectButton(element);
   loadCalendar();
 }
 async function loadCalendar() {
@@ -547,7 +807,7 @@ async function loadCalendar() {
   try {
     const category = state.calendarType;
     const response = await mobileApi.request('/calendar', { params: {
-      ...state.scope, month, type: category,
+      ...state.scope, month, type: category, include_follows: mobileApi.calendarFollows,
       space_code: category === 'js' ? '320000' : state.scope.space_code
     } });
     if (!current('calendar', serial)) return;
@@ -563,35 +823,85 @@ async function loadCalendar() {
 }
 function renderCalendar() {
   const entries = state.calendarEntries;
-  const days = [...new Set(entries.map(item => item.date))].sort();
-  const makeDay = (id, label, number) => {
-    const item = button('', () => { state.calendarDay = id; renderCalendar(); },
-      'day-cell' + (state.calendarDay === id ? ' active' : ''));
-    item.append(node('span', 'day-wk', label), node('span', 'day-num', number), node('span', 'day-dot has'));
-    return item;
-  };
-  $('weekStrip').replaceChildren(makeDay('all', '全部', '本月'),
-    ...days.map(day => makeDay(day, '星期' + '日一二三四五六'[new Date(day + 'T12:00:00').getDay()], day.slice(-2))));
-  const filtered = entries.filter(item => state.calendarDay === 'all' || item.date === state.calendarDay);
+  const [year, month] = state.month.split('-').map(Number);
+  const first = (new Date(year, month - 1, 1).getDay() + 6) % 7;
+  const count = new Date(year, month, 0).getDate();
+  const dates = new Set(entries.filter(entry => entry.date_precision !== 'estimated_month').map(entry => entry.date));
+  const grid = $('weekStrip');
+  grid.replaceChildren(...Array.from('一二三四五六日', label => node('span', 'day-wk', label)));
+  for (let i = 0; i < first; i++) grid.append(node('span'));
+  for (let day = 1; day <= count; day++) {
+    const date = state.month + '-' + String(day).padStart(2, '0');
+    const active = state.calendarDay === date;
+    const cell = button(String(day), () => {
+      state.calendarDay = active ? 'all' : date;
+      renderCalendar();
+    }, 'day-cell' + (active ? ' active' : ''));
+    cell.setAttribute('aria-label', date + (dates.has(date) ? ' 有事件' : ''));
+    cell.setAttribute('aria-pressed', String(active));
+    if (dates.has(date)) cell.append(node('span', 'day-dot has'));
+    grid.append(cell);
+  }
+  const filtered = entries.filter(item => state.calendarDay === 'all' || (item.date === state.calendarDay && item.date_precision !== 'estimated_month'));
   const response = state.calendarNotice;
-  $('calList').replaceChildren(...[overlapStatus(response), ...filtered.map(milestoneCard),
-    !filtered.length && fallbackEmpty(response, '这个月没有匹配的节点。')].filter(Boolean));
+  const warning = overlapStatus(response);
+  const date = state.calendarDay;
+  const dayLabel = date === 'all' ? '本月全部' : date + '（周' + '日一二三四五六'[new Date(date + 'T12:00:00').getDay()] + '）';
+  $('calList').replaceChildren(...[warning && node('details','calendar-warning',
+    node('summary','','仅展示本次已取回的部分节点，点击查看详情。'), warning),
+    node('div','cal-heading', date === 'all' ? node('strong','',dayLabel) :
+      button(dayLabel, () => { state.calendarDay = 'all'; renderCalendar(); }),
+      node('span','', '共 ' + filtered.length + ' 个节点')),
+    ...filtered.slice(0, 30).map(milestoneCard),
+    !filtered.length && fallbackEmpty(response, '当前日期范围没有匹配的节点。')].filter(Boolean));
+  if (filtered.length > 30) {
+    let offset = 30;
+    const more = button('加载更多', () => {
+      more.before(...filtered.slice(offset, offset + 30).map(milestoneCard));
+      offset += 30;
+      if (offset >= filtered.length) more.remove();
+    });
+    $('calList').append(more);
+  }
 }
 function milestoneCard(item) {
-  const watchlist = mobileApi.readLocal('milestones', []);
-  const reminder = watchlist.includes(item.milestone_id);
-  const watch = button(reminder ? '✓ 已关注' : '关注此节点', () => {
+  const key = profileKey('milestones');
+  const local = () => list(mobileApi.readLocal(key, []));
+  const reminder = mobileApi.calendarFollows ? item.is_reminded : local().includes(item.milestone_id);
+  const watch = button(reminder ? '✓ 已关注' : '关注此节点', async () => {
+    watch.disabled = true;
     try {
-      const updated = reminder ? watchlist.filter(id => id !== item.milestone_id) : [...watchlist, item.milestone_id];
-      mobileApi.writeLocal('milestones', updated);
-      renderCalendar();
-      toast(reminder ? '已取消本机关注' : '已在本机标记关注');
+      if (mobileApi.calendarFollows) {
+        const {data} = await mobileApi.request('/calendar/follow', {body:{
+          month:state.month, milestone_id:item.milestone_id, enabled:!reminder
+        }});
+        item.is_reminded = data.is_reminded;
+        if (state.calendarEntries.includes(item) && item.date_precision === 'exact') {
+          window.AndroidMobile?.setCalendarAlert?.(item.milestone_id, item.date, item.is_reminded);
+        }
+      } else {
+        const ids = local().filter(id => id !== item.milestone_id);
+        mobileApi.writeLocal(key, reminder ? ids : [...ids, item.milestone_id]);
+      }
+      if (state.calendarEntries.includes(item)) {
+        renderCalendar();
+        toast((mobileApi.calendarFollows ? '' : '本机') + (reminder ? '已取消关注' : '已关注'));
+      }
     } catch (error) { toast(message(error)); }
+    finally { watch.disabled = false; }
   }, 'remind-btn' + (reminder ? ' on' : ''));
   const displayDate = item.date_precision === 'estimated_month' ? item.date.slice(0, 7) + '（预计月份）' : item.date;
   return node('article', 'card cal-card', node('div', 'cal-top',
     pill(item.badge_label || '关键节点', item.type === 'patent' ? 'indigo' : 'teal'), watch),
-    node('div', 'cal-title', item.title),
+    button(item.title, () => {
+      openContentPanel('日历事件');
+      $('contentBody').append(node('article', 'card event-detail', pill(item.badge_label || '关键节点'),
+        node('h2', '', item.title), node('p', '', displayDate), node('p','',item.org_name),
+        item.description && node('p', '', item.description),
+        item.date_precision === 'exact' && window.AndroidMobile?.addCalendarEvent &&
+          button('添加日历提醒', () => AndroidMobile.addCalendarEvent(item.title, item.date), 'primary-btn'),
+        item.version_id && button('查看原件', () => openProvenance(item.version_id))));
+    }, 'cal-title'),
     node('div', 'cal-meta', node('span', '', [displayDate, item.org_name].filter(Boolean).join(' · ')),
       item.version_id && button('原件 ›', () => openProvenance(item.version_id))));
 }
@@ -608,8 +918,8 @@ function resetChat() {
   state.conversation = null;
   state.chatTurn++;
   $('recommendBox').style.display = '';
-  $('chatFeed').replaceChildren(node('div', 'ai-greeting', node('h2', '', '有什么我能帮您的吗？'),
-    node('p', '', '输入问题，查看事实、线索与引用原件。')));
+  $('chatFeed').replaceChildren(node('div', 'ai-greeting', node('strong','','您好！'), node('h2', '', '有什么我能帮您的吗？'),
+    Object.assign(node('p', '', '输入问题，查看事实、线索与引用原件。'), {id:'aiModeHint'})));
   document.querySelector('.ai-send-btn').disabled = false;
 }
 function runDemoAsk(key) {
@@ -707,32 +1017,166 @@ window.addEventListener('pagehide', () => activeAsk?.abort());
 
 function openSearch() {
   openLayer('searchOverlay');
-  $('searchResults').replaceChildren(notice('输入对象名称、别名或登记号。'));
-  $('searchInput').focus();
+  if (!$('searchResults').hasChildNodes()) {
+    selectButton($('searchScopes').querySelector('[data-scope="cards"]'));
+    renderSearchLanding();
+  }
 }
-function closeSearch() { nextSerial('search'); closeLayer('searchOverlay'); }
-async function submitSearch(event) {
+
+let suggestionsStart = 0;
+let discovery;
+async function loadDiscovery() {
+  discovery = null;
+  const account = mobileApi.accountId;
+  if (!mobileApi.readerActions) return;
+  try {
+    const response = await mobileApi.request('/discovery');
+    if (account !== mobileApi.accountId) return;
+    discovery = response.data;
+    if ($('searchResults').querySelector('.search-landing')) renderSearchLanding();
+    if (generatedFeed.recent.length && !generatedFeed.mine) renderPulseHighlights(generatedFeed.recent);
+  } catch (_) { /* The feed and local suggestions remain usable without ranking. */ }
+}
+function renderSearchLanding() {
+  const defaults = ['中国创新药获批', '双抗研发进展', '2类药品申报', '复方制剂', '细胞治疗', '优先审评', 'GLP-1', 'ADC', 'FDA审评', 'NMPA受理', 'PD-1', '药品注册'];
+  const terms = [...new Set([...list(discovery?.terms), ...defaults])].slice(0,12);
+  const recent = list(mobileApi.readLocal(profileKey('searches'), []));
+  const search = value => { $('searchInput').value = value; submitSearch(null); };
+  const choices = (values, style) => node('div', 'search-suggestions ' + style, ...values.map(value => button(value, () => search(value))));
+  const suggestions = terms.slice(suggestionsStart, suggestionsStart + 6);
+  const recentArticles = discovery?.items.length ? discovery.items : list(generatedFeed.recent).slice(0, 5);
+  const clear = button('清空', async () => {
+    try {
+      if (mobileApi.readerActions) await syncReaderProfile({clear_searches:true});
+      else mobileApi.writeLocal(profileKey('searches'), []);
+      if (clear.isConnected) renderSearchLanding();
+    }
+    catch (error) { toast(message(error)); }
+  });
+  clear.prepend(lineIcon('M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7'));
+  const shuffle = button('换一批', () => {
+    suggestionsStart = (suggestionsStart + 6) % terms.length;
+    renderSearchLanding();
+  });
+  shuffle.prepend(lineIcon('M20 11a8 8 0 1 0 0 3m-5-3h5V6'));
+  $('searchScopes').hidden = true;
+  $('searchResults').replaceChildren(
+    node('section', 'card search-landing', node('div', 'search-landing-heading', node('strong', '', '搜索历史'),
+      recent.length > 0 && clear), recent.length ? choices(recent, 'search-history-chips') : node('p', 'inline-status', '暂无搜索历史')),
+    node('section', 'card search-landing', node('div', 'search-landing-heading', node('strong', '', '猜你想搜'),
+      shuffle), choices(suggestions, 'search-suggestion-grid')),
+    recentArticles.length ? node('section', 'card search-landing search-recent', node('div', 'search-landing-heading', node('strong', '', discovery?.items.length ? '近七天热门资讯' : '近期资讯')),
+      ...recentArticles.map((item, index) => generatedArticleCard(item, null, index + 1))) : '');
+}
+
+function closeSearch() {
+  nextSerial('search');
+  $('searchInput').value = '';
+  $('searchResults').replaceChildren();
+  closeLayer('searchOverlay');
+}
+
+function searchEntry(item) {
+  const heading = item.kind === 'brief' || item.kind === 'topic_report'
+    ? button(item.title, () => openGeneratedArticle(item.id, item.kind === 'topic_report'), 'content-title')
+    : node('strong', 'content-title', item.title);
+  const meta = [item.source_id, item.published_at && String(item.published_at).slice(0, 10)].filter(Boolean).join(' · ');
+  const link = item.source_url && node('a', 'text-button', '查看原件 ↗');
+  if (link) link.href = item.source_url;
+  return node('article', 'card search-entry', heading, item.summary && node('p', '', item.summary),
+    meta && node('div', 'inline-status', meta), link);
+}
+
+function submitSearch(event, scope = $('searchScopes').querySelector('.active')?.dataset.scope || 'cards') {
   event?.preventDefault();
+  selectButton($('searchScopes').querySelector('[data-scope="' + scope + '"]'));
   const q = $('searchInput').value.trim();
-  if (!q) return;
+  if (!q) { nextSerial('search'); renderSearchLanding(); return; }
+  $('searchScopes').hidden = !mobileApi.contentBackend;
+  try {
+    const recent = list(mobileApi.readLocal(profileKey('searches'), []));
+    mobileApi.writeLocal(profileKey('searches'), [q, ...recent.filter(term => term !== q)].slice(0, 8));
+  } catch (_) { /* Search still works when local storage is unavailable. */ }
+  if (mobileApi.readerActions) syncReaderProfile({search:q}).catch(() => toast('搜索历史未同步'));
   $('searchInput').blur();
   const serial = nextSerial('search');
   const target = $('searchResults');
-  target.replaceChildren(notice('搜索中…'));
-  try {
-    const response = await mobileApi.request('/objects/search', { params: { ...state.scope, q, limit: 20 } });
-    if (!current('search', serial)) return;
-    const candidates = list(response.data?.items || response.data?.candidates);
-    const rows = candidates.map(item => {
-      const detail = button(item.name || item.object_id, () => openObjectPage(item.object_id), 'card result-button');
-      detail.append(node('div', 'inline-status', [item.object_layer, ...list(item.aliases)].filter(Boolean).join(' · ')));
-      return detail;
+  const objects = node('section', 'search-section');
+  const local = node('section', 'search-section');
+  const remote = node('section', 'search-section');
+  const ask = button('带着这个关键词去问雷达', () => {
+    closeSearch();
+    switchTab('ask');
+    $('aiInput').value = q;
+    $('aiInput').focus();
+  }, 'text-button search-ask');
+  const contentBackend = mobileApi.contentBackend;
+  target.replaceChildren(...(contentBackend ? [objects, local, remote, ask] : [objects]));
+  if (scope === 'cards' || !contentBackend) {
+    objects.append(notice('正在搜索对象…'));
+    mobileApi.request('/objects/search', {params: {...state.scope, q, limit: 5}}).then(response => {
+      if (!current('search', serial)) return;
+      const rows = list(response.data?.items || response.data?.candidates).map(item => {
+        const detail = button(item.name || item.object_id, () => {
+          if (item.tag_id) return openTagPage(item.tag_id);
+          return openObjectPage(item.object_id);
+        }, 'card result-button');
+        detail.append(node('div', 'inline-status', [item.object_layer, ...list(item.aliases)].filter(Boolean).join(' · ')));
+        return detail;
+      });
+      objects.replaceChildren(...(rows.length ? [node('h2', '', '直达对象'), ...rows]
+        : contentBackend ? [] : [overlapStatus(response) || notice('没有匹配的对象。')]));
+    }).catch(error => {
+      if (current('search', serial)) objects.replaceChildren(
+        notice(contentBackend ? '对象直达暂不可用。' : message(error), '', () => submitSearch(null, scope)));
     });
-    target.replaceChildren(...[overlapStatus(response), ...rows,
-      !rows.length && fallbackEmpty(response, '没有匹配的对象。')].filter(Boolean));
-  } catch (error) {
-    if (current('search', serial)) target.replaceChildren(notice(message(error), '', submitSearch));
   }
+  if (!contentBackend) return;
+
+  const upstreamRows = new Map();
+  const localCards = new Set();
+  const remoteTitle = scope === 'archive' ? '历史原件' : '上游卡片';
+  const remoteBody = node('div');
+  remote.append(node('h2', '', remoteTitle), remoteBody);
+  let hasMore = false;
+  let nextOffset = 0;
+  let remoteFailure = false;
+  function renderRemote() {
+    const rows = [...upstreamRows.values()].filter(item => !localCards.has(item.id)).map(searchEntry);
+    remoteBody.replaceChildren(...rows);
+    if (remoteFailure) remoteBody.append(notice('上游搜索暂不可用。', '', () => loadRemote(nextOffset)));
+    else if (hasMore) remoteBody.append(button('查看更多', () => loadRemote(nextOffset)));
+    else if (!rows.length) remoteBody.append(notice('没有更多匹配结果。'));
+  }
+  async function loadRemote(offset) {
+    remoteBody.querySelectorAll('button').forEach(control => { control.disabled = true; });
+    remoteBody.append(notice('正在搜索' + remoteTitle + '…'));
+    try {
+      const response = await mobileApi.request('/search', {params:{q, scope, offset, limit:20}});
+      if (!current('search', serial)) return;
+      list(response.data?.items).forEach(item => upstreamRows.set(item.id, item));
+      hasMore = response.data?.has_more === true;
+      nextOffset = offset + 20;
+      remoteFailure = false;
+    } catch {
+      if (!current('search', serial)) return;
+      remoteFailure = true;
+    }
+    renderRemote();
+  }
+
+  const remoteWork = loadRemote(0);
+  if (scope === 'archive') return remoteWork;
+  local.append(node('h2', '', '应用内内容'), notice('正在搜索应用内内容…'));
+  mobileApi.request('/search', {params:{q, scope:'local', limit:20}}).then(response => {
+    if (!current('search', serial)) return;
+    const items = list(response.data?.items);
+    items.filter(item => item.kind === 'card').forEach(item => localCards.add(item.id));
+    local.replaceChildren(node('h2', '', '应用内内容'), ...(items.length ? items.map(searchEntry) : [notice('应用内没有匹配内容。')]));
+    if (upstreamRows.size) renderRemote();
+  }).catch(() => {
+    if (current('search', serial)) local.replaceChildren(notice('应用内搜索暂不可用。', '', () => submitSearch(null, scope)));
+  });
 }
 async function openObjectPage(id) {
   if (!id) return;
@@ -941,20 +1385,92 @@ function setupTouchFeedback() {
   reducedMotion.addEventListener('change', () => feedback.replaceChildren());
 }
 
+function togglePassword(show = $('password').type === 'password') {
+  $('password').type = show ? 'text' : 'password';
+  $('revealPassword').setAttribute('aria-pressed', String(show));
+  $('revealPassword').setAttribute('aria-label', show ? '隐藏密码' : '显示密码');
+}
 function openSettings() {
-  $('apiAddress').value = mobileApi.readLocal('lastOrigin', mobileApi.defaultOrigin) || mobileApi.defaultOrigin;
+  $('settingsHeading').textContent = mobileApi.connected ? '配置' : '登录';
+  togglePassword(false);
   $('connectStatus').textContent = '';
+  setLoginMode(Boolean(mobileApi.campusAvailable));
   openLayer('settingsOverlay');
 }
-function closeSettings() { $('password').value = ''; closeLayer('settingsOverlay'); }
+function closeSettings() {
+  togglePassword(false);
+  $('password').value = '';
+  resetCampusChallenge();
+  closeLayer('settingsOverlay');
+}
+let schoolLogin = false;
+function resetCampusChallenge() {
+  $('campusChallenge').hidden = true;
+  $('campusChallengeImage').removeAttribute('src');
+  $('campusCode').value = '';
+  $('campusCode').required = false;
+  $('campusCode').disabled = true;
+}
+function setLoginMode(campus) {
+  resetCampusChallenge();
+  schoolLogin = campus;
+  $('username').placeholder = campus ? '请输入学工号' : '请输入账号';
+  $('loginAccountLabel').textContent = campus ? '学工号' : '账号';
+  $('connectButton').textContent = campus ? '校园账号登录' : '登录并连接';
+  $('loginInstructions').textContent = campus ? '使用中国药科大学学工号和统一身份认证密码登录。'
+    : '使用移动端账号登录。也可以手动切换到离线演示。';
+  $('switchLoginMode').hidden = !mobileApi.campusAvailable;
+  $('switchLoginMode').textContent = campus ? '使用 BioRadar 账号' : '使用校园账号';
+  $('campusLoginHelp').hidden = !campus;
+  $('logoutCampusButton').hidden = !mobileApi.campusActive;
+}
+function toggleLoginMode() {
+  togglePassword(false);
+  $('password').value = '';
+  $('connectStatus').textContent = '';
+  setLoginMode(!schoolLogin);
+}
+async function logoutCampus() {
+  const control = $('logoutCampusButton');
+  control.disabled = true;
+  try {
+    await mobileApi.logoutCampus();
+    toast('已退出校园账号');
+  } catch (error) {
+    toast('已清除此设备的登录，服务端注销暂未确认');
+  } finally {
+    control.disabled = false;
+    refreshConnection('profile');
+    openSettings();
+  }
+}
 async function connectApi(event) {
   event.preventDefault();
   const status = $('connectStatus');
   const submit = $('connectButton');
   status.textContent = '正在连接…';
   submit.disabled = true;
+  $('switchLoginMode').disabled = true;
   try {
-    const user = await mobileApi.connect($('apiAddress').value, $('username').value.trim(), $('password').value);
+    const username = $('username').value.trim();
+    const password = $('password').value;
+    $('password').value = '';
+    const code = $('campusCode').value.trim();
+    resetCampusChallenge();
+    const user = schoolLogin ? await mobileApi.connectCampus(username, password, code)
+      : await mobileApi.connect(username, password);
+    if (user?.captcha) {
+      if (!/^data:image\/(png|jpeg|gif);base64,[A-Za-z0-9+/=]+$/.test(user.captcha)) {
+        throw new Error('学校验证码暂时无法显示。');
+      }
+      $('campusChallengeImage').src = user.captcha;
+      $('campusChallenge').hidden = false;
+      $('campusCode').disabled = false;
+      $('campusCode').required = true;
+      status.textContent = '学校要求验证码。请重新输入密码并填写图中的验证码。';
+      $('password').focus();
+      return;
+    }
     $('password').value = '';
     state.scope = { ...fallbackScope, space_code: user?.default_space || fallbackScope.space_code };
     refreshConnection(state.tab);
@@ -964,6 +1480,7 @@ async function connectApi(event) {
     status.textContent = message(error);
   } finally {
     submit.disabled = false;
+    $('switchLoginMode').disabled = false;
   }
 }
 function setDemoMode() {
@@ -975,8 +1492,11 @@ function setDemoMode() {
 }
 function refreshConnection(targetTab = 'pulse') {
   checkAppUpdate(false);
+  profileRevision++;
+  loadDiscovery();
+  if (mobileApi.readerActions) syncReaderProfile().catch(() => toast('个人资料同步失败，暂时显示本机记录'));
   resetInAppNotifications();
-  for (const channel of ['scope', 'pulse', 'topics', 'calendar', 'radar', 'search', 'object', 'provenance', 'recipe']) {
+  for (const channel of ['scope', 'pulse', 'generated-feed', 'topics', 'calendar', 'radar', 'search', 'object', 'provenance', 'recipe']) {
     nextSerial(channel);
   }
   state.scopeOptions = null;
@@ -985,6 +1505,17 @@ function refreshConnection(targetTab = 'pulse') {
   state.topicOffset = 0;
   state.reportCursors = [null];
   state.pulsePage = 1;
+  generatedFeed.recent = [];
+  $('pulseColumns').replaceChildren();
+  renderPulseHighlights([]);
+  state.calendarEntries = [];
+  const lastAccount = mobileApi.readLocal('alertOwner','');
+  if (mobileApi.accountId && lastAccount !== mobileApi.accountId) {
+    window.AndroidMobile?.clearCalendarAlerts?.();
+    mobileApi.writeLocal('alertOwner', mobileApi.accountId);
+  }
+  state.calendarType = 'all';
+  $('calendarFilter').value = 'all';
   state.month = mobileApi.connected ? localMonth() : demoMonth;
   state.calendarDay = 'all';
   $('environmentBadge').textContent = mobileApi.connected ? '已登录 · ' + mobileApi.account
@@ -992,8 +1523,6 @@ function refreshConnection(targetTab = 'pulse') {
   if (mobileApi.backendDemo) $('environmentBadge').textContent += ' · 合成测试数据';
   document.body.classList.toggle('content-backend', mobileApi.contentBackend);
   $('newBriefEntry').hidden = !mobileApi.canGenerate;
-  document.querySelector('.digest-title').firstChild.textContent = mobileApi.contentBackend ? '📡 快讯 ' : '📡 今日重要事件 ';
-  document.querySelector('.digest-sub').textContent = mobileApi.contentBackend ? '引用可查' : '原件可查';
   nextSerial('content');
   nextSerial('generated-feed');
   if ($('contentOverlay')) closeContentPanel();
@@ -1045,7 +1574,29 @@ document.addEventListener('keydown', event => {
 });
 refreshConnection();
 setupTouchFeedback();
-if (!mobileApi.demo) openSettings();
+setupHomeSituation();
+setupPullRefresh();
+if (!mobileApi.demo) {
+  if (mobileApi.campusAvailable) {
+    mobileApi.restoreCampus(true).then(user => {
+      if (user) refreshConnection();
+      else if (!mobileApi.connected && !mobileApi.demo) openSettings();
+    }).catch(() => {
+      openSettings();
+      $('connectStatus').textContent = '校园登录暂未恢复，请重新登录或稍后再试。';
+    });
+  } else openSettings();
+}
+window.bioResumeCampus = () => {
+  if (!mobileApi.campusActive) return;
+  mobileApi.restoreCampus().catch(error => {
+    if (error.httpStatus === 401) {
+      refreshConnection(state.tab);
+      openSettings();
+      $('connectStatus').textContent = '校园登录已过期，请重新登录。';
+    }
+  });
+};
 
 function checkAppUpdate(manual = true) {
   if (!window.AndroidMobile?.checkForUpdate) {

@@ -362,6 +362,74 @@ class LibraryTests(unittest.TestCase):
         with self.db.session() as session:
             self.assertEqual(local_official_topic(session, canonical).id, curated["topic_id"])
 
+    def test_keyword_search_mobile_routes(self):
+        self.source()
+        prefix = "/api/v1/mobile"
+        with TestClient(create_app(self.settings, self.db)) as client:
+            self.assertEqual(client.get(prefix + "/search", params={"q": "标题"}).status_code, 401)
+            with patch("radar_backend.auth.Auth.user", return_value="A"):
+                local = client.get(prefix + "/search", params={"q": "标题", "scope": "local"})
+                self.assertEqual(local.status_code, 200, local.text)
+                self.assertEqual(local.json()["data"]["items"][0]["title"], "原文标题")
+                objects = client.get(prefix + "/objects/search", params={"q": "ADC", "limit": 5})
+                self.assertEqual(objects.status_code, 200, objects.text)
+                self.assertEqual(objects.json()["data"]["items"], [])
+                with patch("radar_backend.keyword_search.upstream_search", return_value={"items": []}) as search:
+                    for scope in ("cards", "archive"):
+                        result = client.get(prefix + "/search", params={"q": "ADC", "scope": scope})
+                        self.assertEqual(result.status_code, 200, result.text)
+                        self.assertEqual(search.await_args.args[1:3], ("ADC", scope))
+
+    def test_keyword_search_preserves_privacy_and_matches_literal_keywords(self):
+        from radar_backend.keyword_search import local_objects, local_search
+        from radar_backend.storage import UpstreamCardState
+        from radar_backend.sync import upstream_namespace
+
+        private = self.source()
+        with self.db.session.begin() as session:
+            article = session.get(ContentRevision, (private.id, 1))
+            article.body = "ADC response 33%"
+            article.document_json = {"entity_tags": [{"tag_id": "drug:adc", "label": "ADC", "kind": "drug"}]}
+            namespace = upstream_namespace(self.settings)
+            shared = {
+                "is_preview": False, "card_type": "fact_card", "verify": {"allow_auto_publish": True},
+                "headline_template": "监管快讯", "entity_tags": [{"tag_id": "drug:adc", "label": "ADC"}],
+            }
+            session.add_all([
+                UpstreamCardState(namespace=namespace, card_id="published", last_seq=1, blocked=False,
+                                  payload={**shared, "card_id": "published"}),
+                UpstreamCardState(namespace=namespace, card_id="blocked", last_seq=2, blocked=True,
+                                  payload={**shared, "card_id": "blocked"}),
+            ])
+        self.assertEqual([item["id"] for item in local_search(self.db, self.settings, "A", "adc", None, None, 20)],
+                         [private.id, "published"])
+        self.assertEqual([item["id"] for item in local_search(self.db, self.settings, "B", "adc", None, None, 20)],
+                         ["published"])
+        self.assertEqual([item["id"] for item in local_search(self.db, self.settings, "A", "%", None, None, 20)],
+                         [private.id])
+        self.assertEqual(local_objects(self.db, self.settings, "A", "adc", 5)[0]["tag_id"], "drug:adc")
+        self.assertEqual(local_objects(self.db, self.settings, "B", "adc", 5), [])
+
+    def test_keyword_search_upstream_uses_student_auth_and_normalizes_archive_links(self):
+        import httpx
+        from pydantic import SecretStr
+        from radar_backend.keyword_search import upstream_search
+
+        settings = self.settings.model_copy(update={"mcp_student_token": SecretStr("test-student")})
+        def answer(request):
+            self.assertEqual(request.url.path, "/api/v1/upstream/search")
+            self.assertEqual(request.headers["Authorization"], "Bearer test-student")
+            self.assertEqual(dict(request.url.params),
+                             {"q": "恒瑞 GLP-1", "scope": "archive", "limit": "20", "offset": "0"})
+            return httpx.Response(200, json={"status": "ok", "scope": "archive", "total": 2, "has_more": False,
+                "items": [{"version_id": "a", "source_url": "https://example.test/paper"},
+                          {"version_id": "b", "source_url": "javascript:alert(1)"}]})
+        client = httpx.AsyncClient(base_url=settings.hosted_upstream_url,
+            headers=settings.effective_mcp_headers(), transport=httpx.MockTransport(answer))
+        with patch("radar_backend.keyword_search.httpx.AsyncClient", return_value=client):
+            result = asyncio.run(upstream_search(settings, "恒瑞 GLP-1", "archive", None, None, 20, 0))
+        self.assertEqual([item["source_url"] for item in result["items"]], ["https://example.test/paper", None])
+
     def test_curate_copies_reviewed_version_no_model_or_owner_change(self):
         source = self.source()
         payload = CurateRequest(title="公开主题", prompt="公开研究需求", expected_revision=1, expected_moderation_revision=1)
@@ -451,6 +519,144 @@ class LibraryTests(unittest.TestCase):
         result = self.library.curate(source.id, payload.model_copy(update={"target_topic_id":public.id}), "editor")
         self.assertEqual(result["topic_id"], public.id)
         self.assertEqual(self.topics.get(public.id, "B").title, "已有主题")
+
+    def test_calendar_follows(self):
+        base = "/api/v1/mobile/calendar"
+        item = {"milestone_id": "schedule:" + "a" * 64, "date": "2026-12-03", "title": "节点", "type": "trial"}
+        params = {"month": "2026-12", "include_follows": True}
+        payload = {"month": "2026-12", "milestone_id": item["milestone_id"], "enabled": True}
+        with TestClient(create_app(self.settings, self.db)) as client:
+            self.assertEqual(client.post(base + "/follow", json=payload).status_code, 401)
+            with patch("radar_backend.auth.Auth.user", return_value="A") as auth, patch(
+                "radar_backend.calendar.read_month", return_value={"trial": {"entries": [item]}}
+            ):
+                def selected():
+                    return client.get(base, params=params).json()["data"]["milestones"][0]["is_reminded"]
+
+                for _ in range(2):
+                    self.assertEqual(client.post(base + "/follow", json=payload).status_code, 200)
+                self.assertTrue(selected())
+                self.assertNotIn("is_reminded", item)
+                from radar_backend.calendar import send_due_notices
+                item["date_precision"] = "exact"
+                when = datetime(2026, 12, 3, 9)
+                self.assertEqual(send_due_notices(self.db, self.settings, when), 1)
+                self.assertEqual(send_due_notices(self.db, self.settings, when), 0)
+                notices = client.get("/api/v1/mobile/notifications").json()["data"]["items"]
+                self.assertEqual(notices[0]["calendar_date"], "2026-12-03")
+                auth.return_value = "B"
+                self.assertFalse(selected())
+                auth.return_value = "A"
+                client.post(base + "/follow", json={**payload, "enabled": False})
+                self.assertFalse(selected())
+                invalid = {**payload, "milestone_id": "schedule:" + "b" * 64}
+                self.assertEqual(client.post(base + "/follow", json=invalid).status_code, 404)
+
+    def test_local_sessions(self):
+        from radar_backend.auth import password_hash
+
+        settings = self.settings.model_copy(update={"auth_users": {
+            "reader": {"user_id": "A", "password_hash": password_hash("test-only")}
+        }})
+        base = "/api/v1/mobile"
+        with TestClient(create_app(settings, self.db)) as client:
+            def login():
+                response = client.post(base + "/auth/login", json={"username":"reader", "password":"test-only"})
+                return {"Authorization": "Bearer " + response.json()["data"]["token"]}
+
+            first, second = login(), login()
+            sessions = client.get(base + "/me/devices", headers=first).json()["data"]["items"]
+            other = next(s for s in sessions if not s["current"])
+            client.post(base + "/me/devices/" + other["id"] + "/revoke", headers=first).raise_for_status()
+            self.assertEqual(client.get(base + "/me/profile", headers=second).status_code, 401)
+            client.post(base + "/me/logout", headers=first).raise_for_status()
+            self.assertEqual(client.get(base + "/me/profile", headers=first).status_code, 401)
+
+    def test_reader_tools(self):
+        import base64
+        base = "/api/v1/mobile"
+        article = self.source()
+        with TestClient(create_app(self.settings, self.db)) as client:
+            with patch("radar_backend.auth.Auth.user", return_value="A") as auth:
+                avatar = base64.b64encode(bytes(65536)).decode()
+                self.assertEqual(client.post(base + "/me/avatar", json={"pixels": "xyz"}).status_code, 422)
+                client.post(base + "/me/avatar", json={"pixels": avatar}).raise_for_status()
+                self.assertEqual(client.get(base + "/me/profile").json()["data"]["avatar"], avatar)
+                url = base + "/docs/" + article.id + "/share"
+                self.assertEqual(client.post(url).status_code, 404)
+                auth.return_value = "B"
+                self.assertNotIn("avatar", client.get(base + "/me/profile").json()["data"])
+                feedback = {"message": "核对标题", "doc_id": article.id}
+                self.assertEqual(client.post(base + "/me/feedback", json=feedback).status_code, 404)
+                auth.return_value = "A"
+                client.post(base + "/me/avatar", json={"pixels": ""}).raise_for_status()
+                self.assertNotIn("avatar", client.get(base + "/me/profile").json()["data"])
+                client.post(base + "/me/feedback", json=feedback).raise_for_status()
+                self.assertEqual(client.get("/api/v1/admin/feedback").status_code, 401)
+                with patch("radar_backend.admin.AdminAuth.authenticate", return_value=object()):
+                    inbox = "/api/v1/admin/feedback"
+                    submitted = client.get(inbox).json()["data"]["items"][0]
+                    self.assertEqual(submitted["message"], feedback["message"])
+                    client.post(inbox + "/" + submitted["id"] + "/resolve").raise_for_status()
+                    self.assertFalse(client.get(inbox).json()["data"]["items"])
+                    self.assertTrue(client.get(inbox + "?resolved=true").json()["data"]["items"])
+                with self.db.session.begin() as session:
+                    row = session.get(Content, article.id)
+                    row.source, row.owner_user_id = "platform", None
+                    session.get(ContentRevision, (article.id, 1)).body = "<script>unsafe</script>"
+                link = client.post(url).json()["data"]["path"]
+            self.assertIn("&lt;script&gt;", client.get(link).text)
+            self.assertEqual(client.get(link+"invalid").status_code, 404)
+            with self.db.session.begin() as session:
+                session.get(Content, article.id).status = "withdrawn"
+            self.assertEqual(client.get(link).status_code, 410)
+
+    def test_reader_actions(self):
+        article = self.source()
+        base = "/api/v1/mobile"
+        with TestClient(create_app(self.settings, self.db)) as client:
+            self.assertEqual(client.get(base + "/me/reading/favorites").status_code, 401)
+            with patch("radar_backend.auth.Auth.user", return_value="A") as auth:
+                for kind in ("favorites", "likes"):
+                    url = base + f"/docs/{article.id}/{kind}/state"
+                    for _ in range(2):
+                        response = client.post(url, json={"enabled": True})
+                        self.assertEqual(response.status_code, 200, response.text)
+                    listing = base + "/me/reading/" + kind
+                    self.assertEqual(len(client.get(listing).json()["data"]["items"]), 1)
+                    self.assertFalse(client.get(listing + "?page=2").json()["data"]["items"])
+                    auth.return_value = "B"
+                    self.assertFalse(client.get(listing).json()["data"]["items"])
+                    self.assertEqual(client.post(url, json={"enabled": True}).status_code, 404)
+                    auth.return_value = "A"
+                imported = client.post(base + "/me/favorites/import", json={"ids": [article.id, article.id, str(uuid4())]})
+                self.assertEqual(imported.json()["data"]["ids"], [article.id])
+                detail = base + "/articles/" + article.id
+                doc = client.get(detail).json()["data"]
+                self.assertTrue(doc["liked"] and doc["favorited"])
+                self.assertIsNone(doc["my_mark"])
+                self.assertTrue(client.get(base + "/me/reading/history").json()["data"]["items"])
+                client.post(base + "/me/history/clear")
+                self.assertFalse(client.get(base + "/me/reading/history").json()["data"]["items"])
+                client.post(url, json={"enabled": False})
+                doc = client.get(detail).json()["data"]
+                self.assertTrue(doc["favorited"])
+                self.assertFalse(doc["liked"])
+                self.assertFalse(client.get(base + "/discovery").json()["data"]["items"])
+                self.assertFalse(client.get(base + f"/docs/{article.id}/related").json()["data"]["items"])
+                with self.db.session.begin() as session:
+                    row = session.get(Content, article.id)
+                    row.source, row.owner_user_id = "platform", None
+                    session.get(ContentRevision, (article.id, 1)).document_json = {"column_code": "clinical"}
+                discovery = client.get(base + "/discovery").json()["data"]
+                self.assertEqual(discovery["weekly_counts"], {"clinical": 1})
+                self.assertEqual(discovery["items"][0]["doc_id"], article.id)
+                self.assertFalse(client.get(base + f"/docs/{article.id}/related").json()["data"]["items"])
+                profile = base + "/me/profile"
+                client.post(profile, json={"nickname": "用户", "search": "ADC"})
+                self.assertEqual(client.get(profile).json()["data"], {"nickname": "用户", "searches": ["ADC"]})
+                auth.return_value = "B"
+                self.assertFalse(client.get(profile).json()["data"]["searches"])
 
     def test_api_auth_kind_and_private_boundaries(self):
         import jwt

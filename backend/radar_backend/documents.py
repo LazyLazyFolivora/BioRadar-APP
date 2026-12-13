@@ -18,6 +18,7 @@ from .storage import (
     DocumentChange,
     DocumentFeedback,
     DocumentReceipt,
+    ReaderAction,
     Notification,
     TopicSubscription,
     now,
@@ -125,6 +126,12 @@ def receive(session, owner, content_id, *, read=False):
     else:
         statement = statement.on_conflict_do_nothing()
     session.execute(statement)
+    if read:
+        session.execute(
+            insert(ReaderAction).values(user_id=owner, action="history", content_id=content_id)
+            .on_conflict_do_update(index_elements=["user_id", "action", "content_id"],
+                                   set_={"updated_at": now()})
+        )
     # A first delivery after a change must also expose the correction notice.
     for change in session.scalars(select(DocumentChange).where(DocumentChange.content_id == content_id)):
         add_notice(session, owner, content, change.kind, change.summary, str(change.id), change.details)
@@ -262,6 +269,9 @@ def record_change(session, content, kind, reason, details=None):
 
 def document_v11(session, article, owner):
     doc = summary_v11(article)
+    actions = set(session.scalars(select(ReaderAction.action).where(
+        ReaderAction.user_id == owner, ReaderAction.content_id == article.id)))
+    doc.update(liked="likes" in actions, favorited="favorites" in actions)
     content = session.get(Content, article.id)
     revision = session.get(ContentRevision, (article.id, article.revision))
     additions = revision.document_json or {}

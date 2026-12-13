@@ -25,12 +25,25 @@ import java.io.IOException;
 import java.util.Map;
 
 public final class MainActivity extends Activity {
+    private android.webkit.ValueCallback<Uri[]> avatarCallback;
+    private static final int PICK_AVATAR = 710;
     private static final String ASSET_HOST = "appassets.androidplatform.net";
     private static final String START_URL = "https://" + ASSET_HOST + "/index.html";
     private static final Map<String, String> ASSETS = Map.ofEntries(
         Map.entry("/index.html", "text/html"),
         Map.entry("/bioradar-logo.svg", "image/svg+xml"),
         Map.entry("/bioradar-radar.webp", "image/webp"),
+        Map.entry("/home-situation-1.webp", "image/webp"),
+        Map.entry("/home-situation-2.webp", "image/webp"),
+        Map.entry("/home-situation-3.webp", "image/webp"),
+        Map.entry("/home-situation-4.webp", "image/webp"),
+        Map.entry("/login-art.webp", "image/webp"),
+        Map.entry("/topic-0.webp", "image/webp"),
+        Map.entry("/topic-1.webp", "image/webp"),
+        Map.entry("/topic-2.webp", "image/webp"),
+        Map.entry("/topic-3.webp", "image/webp"),
+        Map.entry("/topic-4.webp", "image/webp"),
+        Map.entry("/profile-lake.png", "image/png"),
         Map.entry("/styles.css", "text/css"),
         Map.entry("/app.js", "application/javascript"),
         Map.entry("/api.js", "application/javascript"),
@@ -58,12 +71,13 @@ public final class MainActivity extends Activity {
         var window = getWindow();
         window.setStatusBarColor(Color.TRANSPARENT);
         window.setNavigationBarColor(Color.TRANSPARENT);
-        window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        window.getDecorView().setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
 
         FrameLayout root = new FrameLayout(this);
-        int navy = Color.rgb(15, 61, 110);
+        int header = Color.rgb(248, 249, 252);
         root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[] { navy, navy, Color.WHITE, Color.WHITE }));
+            new int[] { header, header, Color.WHITE, Color.WHITE }));
         webView = new WebView(this);
         webView.setBackgroundColor(Color.rgb(245, 247, 250));
         root.addView(webView, new FrameLayout.LayoutParams(-1, -1));
@@ -87,6 +101,22 @@ public final class MainActivity extends Activity {
         bridge = new MobileApi(webView, updater);
         webView.addJavascriptInterface(bridge, "AndroidMobile");
         webView.setWebViewClient(new LocalClient());
+        webView.setWebChromeClient(new android.webkit.WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, android.webkit.ValueCallback<Uri[]> callback,
+                                             FileChooserParams params) {
+                if (avatarCallback != null || !START_URL.equals(view.getUrl())) return false;
+                avatarCallback = callback;
+                try {
+                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PICK_AVATAR);
+                } catch (ActivityNotFoundException error) {
+                    avatarCallback = null;
+                    callback.onReceiveValue(null);
+                }
+                return true;
+            }
+        });
         if (Build.VERSION.SDK_INT >= 33) {
             systemBack = this::navigateBack;
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
@@ -96,6 +126,16 @@ public final class MainActivity extends Activity {
             WebView.setWebContentsDebuggingEnabled(true);
         }
         webView.loadUrl(START_URL);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent result) {
+        super.onActivityResult(requestCode, resultCode, result);
+        if (requestCode != PICK_AVATAR || avatarCallback == null) return;
+        Uri uri = resultCode == RESULT_OK && result != null ? result.getData() : null;
+        avatarCallback.onReceiveValue(uri != null && "content".equals(uri.getScheme())
+            && !getPackageName().equals(uri.getAuthority()) ? new Uri[]{uri} : null);
+        avatarCallback = null;
     }
 
     private final class LocalClient extends WebViewClient {
@@ -154,7 +194,8 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (updater != null) updater.onResume();
-        if (webView != null) webView.evaluateJavascript("window.checkAppUpdate && window.checkAppUpdate(false)", null);
+        if (webView != null) webView.evaluateJavascript(
+            "window.checkAppUpdate && window.checkAppUpdate(false); window.bioResumeCampus && window.bioResumeCampus()", null);
     }
 
     @Override
@@ -164,6 +205,8 @@ public final class MainActivity extends Activity {
         }
         updater.close();
         bridge.close();
+        if (avatarCallback != null) avatarCallback.onReceiveValue(null);
+        avatarCallback = null;
         webView.removeJavascriptInterface("AndroidMobile");
         webView.destroy();
         super.onDestroy();

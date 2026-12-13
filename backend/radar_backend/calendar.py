@@ -354,3 +354,33 @@ def mobile_calendar(db, settings, month, kind):
         data={"event_dates": sorted({row["date"] for row in rows}), "milestones": rows,
               "synced_at": min(timestamps.values(), default=None), "earliest_month": earliest},
     )
+
+
+def send_due_notices(db, settings, clock=None):
+    """Send one account notice per confirmed event, even with multiple workers."""
+    from .storage import CalendarFollow, Notification
+
+    clock = clock or datetime.now(BEIJING)
+    if clock.hour < 9:
+        return 0
+    today = clock.date().isoformat()
+    month = today[:7]
+    snapshot = read_month(db, settings, month)
+    due = {item["milestone_id"]: item["title"] for source in snapshot.values()
+           for item in source.get("entries", []) if item.get("date_precision") == "exact" and item["date"] == today}
+    if not due:
+        return 0
+    with db.session.begin() as session:
+        key = "calendar:" + CalendarFollow.milestone_id
+        pending = select(CalendarFollow.user_id, CalendarFollow.milestone_id).where(
+            CalendarFollow.month == month, CalendarFollow.milestone_id.in_(due),
+            ~select(Notification.id).where(Notification.user_id == CalendarFollow.user_id,
+                                           Notification.event_key == key).exists()
+        ).limit(500)
+        values = [dict(user_id=user, event_key="calendar:" + event, kind="calendar_due",
+                       title="今日关注节点", summary=due[event], details={"date": today})
+                  for user, event in session.execute(pending)]
+        if values:
+            session.execute(insert(Notification).values(values).on_conflict_do_nothing(
+                constraint="uq_notice_event_user"))
+        return len(values)
