@@ -164,6 +164,9 @@ class Jobs:
                     **job.result_json, **close_progress(job.result_json, job.error_message, "error", job.finished_at),
                 }
                 return None
+            previous = job.result_json.get("progress") or {}
+            job.result_json = {**job.result_json, "progress": {
+                **previous, "budget_started_at": previous.get("budget_started_at") or now().timestamp()}}
             job.status = "running"
             user = job.owner_user_id or "platform"
             session.execute(insert(SchedulerUser).values(principal=user, last_served=now())
@@ -181,7 +184,9 @@ class Jobs:
         cache = cache_for(self.config.settings)
         if cache:
             cache.put(cache.key(["progress", job.id, job.lease_token]), progress, 120)
-            if time.monotonic() - self._progress_saved.get(job.id, 0) < 5:
+            # Persist a model reservation before the request even if the worker dies mid-call.
+            reserve = (progress.get("active_call") or {}).get("channel") == "model"
+            if not reserve and time.monotonic() - self._progress_saved.get(job.id, 0) < 5:
                 return
         try:
             with self.db.session.begin() as session:
@@ -366,12 +371,16 @@ async def run_one(jobs: Jobs, pipeline: Pipeline, job_id: str | None = None) -> 
             await asyncio.to_thread(jobs.record_progress, job, deepcopy(progress))
 
         progress = JobProgress(job.id, job.attempt_count, save)
+        previous = (getattr(job, "result_json", None) or {}).get("progress") or {}
+        deadline = progress.resume_budget(previous, deadline, now().timestamp())
         token = current_progress.set(progress)
         store = (TaskStore(jobs.config.settings.research_store_dir, job.id, job.input_json)
                  if hasattr(jobs, "config") else None)
         store_token = research_store.set(store)
         try:
-            async with asyncio.timeout(deadline or None):
+            if deadline <= 0:
+                raise PipelineError("task_timeout", "任务累计时限已用尽")
+            async with asyncio.timeout(deadline):
                 progress.log("job_claimed")
                 await progress.event("worker 已领取任务")
                 payload = job.input_json
@@ -406,7 +415,7 @@ async def run_one(jobs: Jobs, pipeline: Pipeline, job_id: str | None = None) -> 
     except PipelineError as exc:
         await asyncio.to_thread(jobs.fail, job, exc)
     except TimeoutError:
-        await asyncio.to_thread(jobs.fail, job, PipelineError("task_timeout", "生成任务超时", retryable=True))
+        await asyncio.to_thread(jobs.fail, job, PipelineError("task_timeout", "任务累计时限已用尽，保留已完成阶段"))
     except TRANSIENT_DATABASE_ERRORS:
         # A transient database failure is not a bad generation result. Keep the
         # lease-fenced task recoverable instead of recording a terminal internal_error.

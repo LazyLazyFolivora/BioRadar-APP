@@ -554,6 +554,7 @@ class Pipeline:
         model.call_limit = policy.get("model_call_limit") or defaults[5]
         model.prices = (policy.get("input_price_per_million", 0), policy.get("output_price_per_million", 0))
         if progress := current_progress.get():
+            model.calls_made = progress.state["calls"]["model"]
             progress.state.update(question=task["prompt"][:500], model_limit=model.call_limit,
                                   research_limits=budget.model_dump())
         task["publication_requirements"] = {

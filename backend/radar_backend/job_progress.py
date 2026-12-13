@@ -33,6 +33,15 @@ class JobProgress:
             "calls": {"mcp": 0, "model": 0},
         }
 
+    def resume_budget(self, previous, limit, current_time):
+        from copy import deepcopy
+        for field in ("calls", "duration_ms", "reading", "tokens"):
+            if field in previous:
+                self.state[field] = deepcopy(previous[field])
+        started = previous.get("budget_started_at", current_time)
+        self.state.update(budget_started_at=started, task_limit_seconds=limit)
+        return max(0, limit - max(0, current_time - started))
+
     def log(self, event, **fields):
         logger.info(
             "job_id=%s attempt=%s stage=%s event=%s %s",
@@ -132,4 +141,4 @@ def close_progress(result, message, outcome, at):
     entry = {"at": moment, "message": message, "channel": "stage", "outcome": outcome, "duration_ms": None}
     return {"progress": {**progress, "active_call": None, "stage_finished_at": moment,
                          "last_progress_at": moment, "last_progress": message,
-                         "events": [*progress["events"], entry][-MAX_EVENTS:]}}
+                         "events": [*progress.get("events", []), entry][-MAX_EVENTS:]}}

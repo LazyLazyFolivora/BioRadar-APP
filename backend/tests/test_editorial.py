@@ -14,6 +14,17 @@ from radar_backend.schemas import Draft
 
 
 class EditorialTests(IsolatedAsyncioTestCase):
+    def test_retry_cannot_reset_time_or_token_budget(self):
+        from radar_backend.job_progress import JobProgress
+        progress = JobProgress("id", 2, None)
+        previous = {"budget_started_at": 100, "calls": {"model": 23, "mcp": 4},
+                    "tokens": {"input": 4500, "output": 500}}
+        self.assertEqual(progress.resume_budget(previous, 900, 999), 1)
+        self.assertEqual(progress.state["calls"]["model"], 23)
+        self.assertEqual(progress.state["tokens"]["input"], 4500)
+        self.assertEqual(progress.resume_budget(previous, 900, 1050), 0)
+        self.assertEqual(JobProgress("new", 1, None).resume_budget({}, 900, 100), 900)
+
     def test_default_profiles_and_explicit_limit(self):
         for kind in ("brief", "topic_report", "compile"):
             budget = editorial.limits(Budget(max_seconds=999), editorial.profile(kind))

@@ -97,7 +97,7 @@ class Model:
             ) as client:
                 while True:
                     if self.call_limit and self.calls_made >= self.call_limit:
-                        raise PipelineError("model_call_limit", "本次执行达到模型调用上限，保留已完成阶段")
+                        raise PipelineError("model_call_limit", "任务累计达到模型调用上限，保留已完成阶段")
                     self.calls_made += 1
                     async with model_permit(self.settings), observe_call("model", "completion"):
                         response = await client.post(
