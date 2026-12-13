@@ -163,7 +163,7 @@ class Settings(BaseSettings):
 
 class Budget(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    # Zero disables the corresponding operator limit. No arbitrary upper ceiling.
+    # Zero selects the task profile in the production pipeline.
     max_calls: int = Field(default=0, ge=0)
     max_seconds: int = Field(default=0, ge=0)
     max_cards: int = Field(default=0, ge=0)
@@ -189,7 +189,11 @@ class Policy(BaseModel):
     require_verified_platform: bool = Field(
         default=False, exclude=True
     )  # Legacy config input; no longer a gate.
-    draft_attempts: int = Field(default=6, ge=0)  # 0 permits continued editorial revision.
+    draft_attempts: int = Field(default=6, ge=0)  # 0 uses the profile fallback.
+    review_medical_phrases: bool = False
+    model_call_limit: int = Field(default=0, ge=0)
+    input_price_per_million: float = Field(default=0, ge=0)
+    output_price_per_million: float = Field(default=0, ge=0)
     task_timeout_seconds: int = Field(default=0, ge=0)
 
 

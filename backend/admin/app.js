@@ -245,16 +245,86 @@ function filterbar(kindFilter=false) {
   return form;
 }
 async function contents() {
-  const query=new URLSearchParams({...filters,offset});
-  const data=await api("/contents?"+query);
-  const rows=data.items.map(item=>[
-    el("div",{},button(item.title,()=>showContent(item.id),"row-title"),el("div",{class:"sub"},item.summary)),
-    kind(item.kind),el("div",{},badge(item.status),item.is_demo?badge("demo"):null),
-    date(item.published_at||item.requested_at),button("查看与审核",()=>showContent(item.id),"text-button")
-  ]);
+  const session=token, version=pageVersion;
+  const active=()=>session===token && version===pageVersion;
+  const load=pageOffset=>api("/contents?"+new URLSearchParams({...filters,offset:pageOffset}));
+  const initial=await load(offset);
+  const list=el("div"), result=el("div",{role:"status"});
+  const count=el("span",{class:"muted"});
+  const publish=el("button",{type:"button",class:"primary"},"一键发布");
+
+  function showRows(data, retry=new Set()) {
+    const choices=[];
+    const all=el("input",{type:"checkbox","aria-label":"全选本页待审核稿件"});
+    let busy=false;
+    function updateSelection() {
+      const selected=choices.filter(({checkbox})=>checkbox.checked).length;
+      count.textContent=selected?`已选 ${selected} 篇`:"可勾选本页待审核稿件";
+      all.checked=selected>0 && selected===choices.length;
+      all.indeterminate=selected>0 && selected<choices.length;
+      all.disabled=busy || choices.length===0;
+      publish.disabled=busy || selected===0;
+      choices.forEach(({checkbox})=>{checkbox.disabled=busy;});
+    }
+    all.onchange=()=>{
+      choices.forEach(({checkbox})=>{checkbox.checked=all.checked;});
+      updateSelection();
+    };
+    const rows=data.items.map(item=>{
+      const checkbox=item.status==="draft"?el("input",{type:"checkbox",checked:retry.has(item.id),
+        "aria-label":"选择稿件 "+item.title,onchange:updateSelection}):null;
+      if(checkbox)choices.push({item,checkbox});
+      return [checkbox,
+        el("div",{},button(item.title,()=>showContent(item.id),"row-title"),el("div",{class:"sub"},item.summary)),
+        kind(item.kind),el("div",{},badge(item.status),item.is_demo?badge("demo"):null),
+        date(item.published_at||item.requested_at),button("查看与审核",()=>showContent(item.id),"text-button")];
+    });
+    updateSelection();
+    publish.onclick=async()=>{
+      const batch=choices.filter(({checkbox})=>checkbox.checked).map(({item})=>item);
+      if(!active() || busy || !batch.length)return;
+      busy=true;
+      updateSelection();
+      const failures=[];
+      let published=0;
+      for(const [index,item] of batch.entries()) {
+        if(session!==token)return;
+        result.textContent=`正在发布第 ${index+1} 篇，共 ${batch.length} 篇…`;
+        try {
+          await submitModeration(item,"publish","管理员批量发布");
+          published++;
+        } catch(error) {
+          failures.push({item,message:error.message});
+        }
+      }
+      if(session!==token)return;
+      const summary=`已发布 ${published} 篇，${failures.length} 篇未发布。`;
+      if(!active()) {toast(summary,failures.length>0);return;}
+      clear(result,el("div",{class:"notice info"},summary,
+        failures.length?el("ul",{},failures.map(({item,message})=>el("li",{},el("strong",{},item.title)," · ",message))):null));
+      try {
+        let refreshed=await load(offset);
+        if(!active())return;
+        if(offset>0 && offset>=refreshed.total) {
+          const previousOffset=Math.max(0,Math.floor((refreshed.total-1)/20)*20);
+          refreshed=await load(previousOffset);
+          if(!active())return;
+          offset=previousOffset;
+        }
+        showRows(refreshed,new Set(failures.map(({item})=>item.id)));
+      } catch(error) {
+        if(active())result.append(el("p",{class:"inline-error"},"列表刷新失败。请点击「刷新数据」后继续。", " ",error.message));
+      }
+    };
+    const grid=rows.length?table([all,"标题 / 摘要","类型","状态","发布时间 / 生成时间","操作"],rows)
+      :empty("当前没有匹配的内容","可以调整筛选条件，或从研究规则生成一篇草稿。");
+    grid.classList.add("review-table");
+    clear(list,grid,pagination(data.total));
+  }
+
+  showRows(initial);
   return panel("平台内容库","只有平台内容进入此列表。用户的私人定制内容保持独立。",el("div",{},filterbar(true),
-    rows.length?table(["标题 / 摘要","类型","状态","发布时间 / 生成时间","操作"],rows):empty("当前没有匹配的内容","可以调整筛选条件，或从研究规则生成一篇草稿。"),
-    pagination(data.total)),el("a",{href:"#presets"},"生成内容 →"));
+    el("div",{class:"review-actions"},publish,count),result,list),el("a",{href:"#presets"},"生成内容 →"));
 }
 function modal(title,body) {$("#modal-title").textContent=title;clear($("#modal-content"),body);if(!$("#modal").open)$("#modal").showModal();}
 async function showContent(id) {
@@ -269,6 +339,11 @@ async function showContent(id) {
   const body=el("div",{},
     el("div",{},badge(item.status)," ",badge(kind(item.kind)),item.is_demo?badge("demo"):null),
     item.is_demo?el("p",{class:"notice"},"这是一篇演示稿件，包含合成数据，仅用于验证流程。"):null,
+    item.moderation?.hits?.length?panel("内容检查 · "+item.moderation.version,
+      "命中 "+item.moderation.total+" 组词项，按风险排序，最多展示 100 组。",
+      table(["处置","字段","命中词","所在语境","词库"],item.moderation.hits.map(hit=>[
+        ({block:"禁止发布",review:"人工复核",observe:"观察",medical:"医药语境"})[hit.level],
+        hit.field,hit.word+" × "+hit.count,hit.context,hit.category]))):null,
     el("h2",{class:"article-title"},item.title),el("p",{class:"article-summary"},item.summary),
     adminImages(item.media),
     el("div",{class:"muted"},"生成时间 "+date(item.requested_at)+" · 内容版本 "+item.revision),
@@ -341,6 +416,9 @@ async function curateDialog(id) {
   modal('预览并收录为公共内容',form);
 }
 
+function submitModeration(item,action,reason) {
+  return post("/contents/"+item.id+"/moderation",{action,expected_revision:item.moderation_revision,reason});
+}
 function moderate(item,action) {
   const words={publish:"发布内容",reject:"退回稿件",withdraw:"下架内容"};
   const form=el("form",{},el("p",{},item.title),
@@ -348,7 +426,7 @@ function moderate(item,action) {
     field("审核说明"+(action==="publish"?"（选填）":"（必填）"),"reason","", {textarea:true,required:action!=="publish",maxlength:2000}),
     el("p",{class:"inline-error",role:"alert"}),el("div",{class:"form-actions"},button("返回预览",()=>showContent(item.id)),el("button",{type:"submit",class:action==="publish"?"primary":"danger"},words[action])));
   form.onsubmit=event=>{event.preventDefault();submitForm(form,async()=>{
-    await post("/contents/"+item.id+"/moderation",{action,expected_revision:item.moderation_revision,reason:form.elements.reason.value});
+    await submitModeration(item,action,form.elements.reason.value);
     $("#modal").close();toast("已"+({publish:"发布",reject:"退回",withdraw:"下架"}[action]));await renderPage();
   });};
   modal(words[action],form);
@@ -484,6 +562,14 @@ function jobProgressView(job) {
     keyline("进展时间",date(progress.last_progress_at)),
     currentCall?keyline("当前调用",currentCall):null,
     progress.calls?keyline("本次调用数",`MCP ${progress.calls.mcp||0} 次 · 模型 ${progress.calls.model||0} 次`):null,
+    progress.question?keyline("研究问题",progress.question):null,
+    progress.research_step?keyline("最近查询",progress.research_step+" · 已取得 "+(progress.evidence_count||0)+" 份证据"):null,
+    progress.duration_ms?keyline("累计调用耗时","MCP "+duration(progress.duration_ms.mcp||0)+" · 模型 "+duration(progress.duration_ms.model||0)):null,
+    progress.model_limit?keyline("本次模型调用上限",progress.model_limit+" 次"):null,
+    progress.tokens?keyline("Token","输入 "+progress.tokens.input+" · 输出 "+progress.tokens.output+(progress.tokens.partial?"（部分用量缺失）":"")):null,
+    progress.tokens?keyline("本次模型费用估算",progress.tokens.cost==null?"未配置单价":"¥"+progress.tokens.cost+(progress.tokens.partial?"（不完整）":"")):null,
+    progress.reading?keyline("重复回读",Math.round(100*progress.reading.repeated/Math.max(1,progress.reading.chars))+"%"):null,
+    progress.evidence_stats?evidenceStats(progress.evidence_stats):null,
     progress.lease_expired?el("p",{class:"notice"},"上一次执行租约已到期，正在等待空闲 worker 接管。"):null,
     events.length?el("details",{},el("summary",{},"最近调用和阶段记录"),
       table(["时间","事件","耗时"],events.map(event=>[date(event.at),event.message,
@@ -493,10 +579,23 @@ function jobProgressView(job) {
 async function showJob(id) {
   renderJob(await api("/jobs/"+id));
 }
+function evidenceStats(s) {
+  return el("div",{},keyline("证据筛选",s.evidence_count+" 份 → "+s.selected_count+" 份 · 重复卡号 "+s.duplicates+"/"+s.hits),
+    keyline("材料规模",s.source_chars+" 字符 → "+s.selected_chars+" 字符"),
+    keyline("检索停止原因",s.stop_reason),details("来源分布",s.sources));
+}
 function renderJob(j) {
   const id=j.job_id, result=j.result||{}, query=result.query||{};
   const live=el("div",{},jobProgressView(j));
   const actions=el("div",{class:"dialog-actions"},button("刷新状态",()=>showJob(id)));
+  if(["running","queued"].includes(j.status))actions.append(button("停止任务",async()=>{
+    if(!confirm("停止当前任务？已完成的阶段会保留，正在执行的请求可能仍会计费。"))return;
+    await post("/jobs/"+id+"/cancel");await showJob(id);
+  },"danger"));
+  if(j.status==="failed")actions.append(button("从已保存阶段恢复",async()=>{
+    const next=await post("/jobs/"+id+"/retry?resume=true",null,{"Idempotency-Key":requestKey()});
+    await showJob(next.job_id);
+  }));
   if(j.result_id)actions.append(button("预览成稿",()=>showContent(j.result_id),"primary"));
   if(j.status==="failed")actions.append(button("按当前配置重试",async()=>{
     const next=await post("/jobs/"+id+"/retry",null,{"Idempotency-Key":requestKey()});toast("已创建新任务，原失败记录保留");await showJob(next.job_id);
@@ -508,6 +607,8 @@ function renderJob(j) {
     keyline("执行尝试",j.attempt_count),keyline("发布策略",j.input.publication_mode==="auto"?"自动发布":"人工审核"),
     j.error_message?el("div",{class:"notice"},j.error_code+" · "+j.error_message):null,
     live,
+    result.outline?.length?details("研究提纲及候选证据",result.outline):null,
+    query.cards?.length?details("证据目录",query.cards.map(c=>({id:c.card_id,title:c.title,source:c.source_name,date:c.event_date}))):null,
     el("h3",{},"查询路径"),
     (query.trace||[]).length?query.trace.map((step,index)=>el("div",{class:"trace"},
       el("strong",{},(index+1)+". "+step.tool),details("调用参数与返回信息",step))):
@@ -567,7 +668,7 @@ function skillEditor(id) {
 }
 async function settings() {
   const {document,credentials}=await loadConfig();const c=document.connections,p=document.policy;
-  const budgetFields={max_calls:"调用次数（0=不限）",max_seconds:"查询时限秒数（0=不限）",max_cards:"材料数量（0=不限）",max_tool_chars:"结果分页字符数（0=自动，不丢弃原文）",no_progress_limit:"无进展停止阈值（0=关闭）"};
+  const budgetFields={max_calls:"工具调用次数（0=按类型）",max_seconds:"查询时限秒数（0=按类型）",max_cards:"材料数量（0=按类型）",max_tool_chars:"结果分页字符数（0=自动，不丢弃原文）",no_progress_limit:"无进展停止阈值（0=按类型）"};
   const numberField=(title,name,value,min,max)=>field(title,name,value,{type:"number",min,...(max===undefined?{}:{max}),required:true});
   const form=el("form",{},
     el("div",{class:"notice info"},"配置存入 PostgreSQL，对后续任务生效。正在执行的任务保留提交时的配置。连接或凭据改变后，旧排队任务会失败并提示重试。"),
@@ -590,12 +691,16 @@ async function settings() {
       numberField("单次输出初始额度（不足时自动扩展）","llm_output_tokens",c.llm_output_tokens,256),
       numberField("模型请求读取超时秒数（0=不限）","llm_timeout_seconds",c.llm_timeout_seconds,0),
       selectField("结构化输出方式","llm_json_mode",[["json_schema","JSON Schema"],["json_object","JSON Object"]],c.llm_json_mode))),
-    ...["brief","topic","compile"].map(b=>panel(({brief:"快讯",topic:"专题",compile:"专题配方编译"}[b])+"研究预算","默认不按次数、时长或材料数停止。接近上下文容量时整理工作记忆；完整结果仍可回读。",
+    ...["brief","topic","compile"].map(b=>panel(({brief:"快讯",topic:"专题",compile:"专题配方编译"}[b])+"研究预算","填 0 使用任务默认值。快讯 6 次、普通专题 10 次、深度研报 16 次工具调用。",
       el("div",{class:"form-grid"},Object.entries(budgetFields).map(([key,title])=>numberField(title,b+"_"+key,p[b][key]??0,0))))),
     panel("推荐、缓存与重试","推荐分数结合新鲜度与关注标签；平台稿件在数据库中去重后分页。",
       el("div",{class:"form-grid"},
-        numberField("整个任务时限秒数（0=不限）","task_timeout_seconds",p.task_timeout_seconds??0,0),
-        numberField("写作与复核轮数（0=不限）","draft_attempts",p.draft_attempts??6,0),
+        selectField("医药语境词处理","review_medical_phrases",[["false","记录明确的医药用法，歧义转人工"],["true","医药用法也转人工"]],String(p.review_medical_phrases??false)),
+        numberField("每次执行模型调用上限（0=按类型）","model_call_limit",p.model_call_limit??0,0),
+        field("输入单价（元/百万 Token）","input_price_per_million",p.input_price_per_million??0,{type:"number",min:0,step:"any",required:true}),
+        field("输出单价（元/百万 Token）","output_price_per_million",p.output_price_per_million??0,{type:"number",min:0,step:"any",required:true}),
+        numberField("每次执行时限秒数（0=按类型）","task_timeout_seconds",p.task_timeout_seconds??0,0),
+        numberField("写作与复核轮数（0=3）","draft_attempts",p.draft_attempts??6,0),
         numberField("推荐时间范围（天）","feed_days",p.feed_days,1,365),
         field("关注标签权重","interest_weight",p.interest_weight,{type:"number",min:0,max:100,step:0.1,required:true}),
         field("新鲜度权重","freshness_weight",p.freshness_weight,{type:"number",min:0,max:100,step:0.1,required:true}),
@@ -610,7 +715,8 @@ async function settings() {
     const f=form.elements,doc=structuredClone(document),secrets={};
     for(const key of Object.keys(doc.connections))doc.connections[key]=typeof c[key]==="number"?Number(f[key].value):f[key].value.trim();
     for(const b of ["brief","topic","compile"])for(const key of Object.keys(budgetFields))doc.policy[b][key]=Number(f[b+"_"+key].value);
-    for(const key of ["feed_days","interest_weight","freshness_weight","max_attempts","retry_delay_seconds","max_pending_per_user","task_timeout_seconds","draft_attempts"])doc.policy[key]=Number(f[key].value);
+    doc.policy.review_medical_phrases=f.review_medical_phrases.value==="true";
+    for(const key of ["model_call_limit","input_price_per_million","output_price_per_million","feed_days","interest_weight","freshness_weight","max_attempts","retry_delay_seconds","max_pending_per_user","task_timeout_seconds","draft_attempts"])doc.policy[key]=Number(f[key].value);
     doc.policy.cache_ttl_seconds=parseObject(f.cache_ttl_seconds.value,"缓存有效期");
     if(f.mcp_headers.value.trim())secrets.mcp_headers=parseObject(f.mcp_headers.value,"认证头");
     if(f.llm_api_key.value)secrets.llm_api_key=f.llm_api_key.value;
@@ -621,7 +727,7 @@ async function settings() {
 }
 async function audit() {
   const data=await api("/audit?"+new URLSearchParams({offset}));
-  const actions={"auth.login":"管理员登录","auth.logout":"退出所有会话","auth.password":"修改密码","auth.create":"创建管理员","configuration.save":"保存配置","preset.run":"生成平台内容","job.retry":"重试失败任务","content.publish":"发布内容","content.reject":"退回稿件","content.withdraw":"下架内容"};
+  const actions={"auth.login":"管理员登录","auth.logout":"退出所有会话","auth.password":"修改密码","auth.create":"创建管理员","configuration.save":"保存配置","preset.run":"生成平台内容","job.cancel":"停止任务","job.retry":"重试失败任务","content.publish":"发布内容","content.reject":"退回稿件","content.withdraw":"下架内容"};
   Object.assign(actions,{"publication.rule":"修改发布白名单","publication.held":"自动发布转人工审核","user_content.approve":"通过用户内容","user_content.reject":"退回用户内容","library.curate":"收录公共副本","library.archive":"停止主题推荐"});
   const rows=data.items.map(r=>[date(r.created_at),r.actor,actions[r.action]||r.action,
     el("span",{class:"skill-id"},r.object_id.length>30?r.object_id.slice(0,12)+"…":r.object_id),

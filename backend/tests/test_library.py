@@ -517,6 +517,33 @@ class LibraryTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             self.library.curate(source.id, payload.model_copy(update={"expected_revision":1}), "editor")
 
+    def test_operator_stop_fences_worker_and_preserves_private_jobs(self):
+        import jwt
+        import time
+        from radar_backend.storage import Administrator
+        with self.db.session.begin() as session:
+            account = Administrator(username="editor", password_hash="unused")
+            session.add(account)
+            session.flush()
+        token = jwt.encode({"sub": account.id, "ver": 1, "iat": int(time.time()), "exp": int(time.time())+3600,
+                            "iss": "bioradar-mobile", "aud": "bioradar-admin"},
+                           self.settings.auth_secret, algorithm="HS256")
+        headers = {"Authorization": "Bearer "+token}
+        submitted = self.jobs.submit(kind="brief", owner=None, prompt="监管快讯", scope={}, key="stop")
+        worker = self.jobs.claim(submitted.id)
+        private = self.jobs.submit(kind="brief", owner="private", prompt="监管快讯", scope={}, key="stop")
+        with TestClient(create_app(self.settings, self.db)) as client:
+            def stop(job):
+                return client.post(f"/api/v1/admin/jobs/{job.id}/cancel", headers=headers)
+            self.assertEqual(stop(private).status_code, 404)
+            self.assertEqual(stop(submitted).status_code, 200)
+            self.assertFalse(self.jobs.renew(worker))
+            self.assertFalse(self.jobs.finish(worker, {}))
+            self.assertEqual(stop(submitted).status_code, 409)
+            with self.db.session() as session:
+                self.assertEqual(session.get(GenerationJob, submitted.id).error_code, "operator_cancelled")
+                self.assertEqual(session.get(GenerationJob, private.id).status, "queued")
+
     def test_real_fixture_generation_curate_publish_and_withdraw(self):
         import jwt
         import time

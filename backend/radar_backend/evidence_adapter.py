@@ -138,6 +138,34 @@ def publication_blocked(card: dict) -> bool:
     )
 
 
+def result_excerpt(body, limit=2400):
+    """Retain complete scalar values and their paths rather than cutting an assertion mid-word."""
+    encoded = json.dumps(body, ensure_ascii=False)
+    if len(encoded) <= limit:
+        return encoded
+    lines = ["结构化结果节选，未展示内容不可据此否定。"]
+    remaining = limit - len(lines[0])
+
+    def visit(value, path):
+        nonlocal remaining
+        if remaining < 12:
+            return
+        if isinstance(value, dict):
+            for key, child in value.items():
+                visit(child, f"{path}.{key}" if path else key)
+        elif isinstance(value, list):
+            for i, child in enumerate(value[:8]):
+                visit(child, f"{path}[{i}]")
+        elif value is not None and value != "":
+            line = f"{path}={value}"
+            if len(line) < remaining:
+                lines.append(line)
+                remaining -= len(line) + 1
+
+    visit(body, "")
+    return "\n".join(lines)
+
+
 def structured_evidence(tool: str, arguments: dict, payload: dict) -> list[dict]:
     """Preserve a trusted MCP result as a citation snapshot, not a fabricated event card."""
     if tool not in {"facts_fetch", "facts_aggregate", "scope_slice", "graph_hop", "evidence_search"}:
@@ -178,7 +206,7 @@ def structured_evidence(tool: str, arguments: dict, payload: dict) -> list[dict]
             "result_nature": {"fact": "fact", "judgment": "judgment"}.get(env.get("result_nature"), "clue"),
             "verification_status": "provided_by_upstream",
             "source_name": "MCP · " + tool,
-            "summary": json.dumps(body, ensure_ascii=False),
+            "summary": result_excerpt(body),
             "support_note": "MCP 结构化查询结果；陈述范围以本次查询参数、截止日期和覆盖说明为限。",
             "as_of_date": env.get("as_of"),
             "is_preview": bool(payload.get("is_preview") or env.get("is_preview")),
@@ -209,8 +237,14 @@ def brief_writing_material(card: dict) -> dict:
     )
     material = {name: card[name] for name in fields if card.get(name)}
     if card.get("schema_version") == CARD_V13:
-        material["excerpt"] = (card.get("summary") or "")[:2400]
-        if card.get("summary_zh") and card["summary_zh"] != card.get("summary"):
+        fact = card.get("fact") or {}
+        point = card.get("key_point")
+        fact_point = fact.get("key_point")
+        points = [value for value in (point, fact_point) if value and value != "库内暂无"]
+        material["excerpt"] = (points[0] if points else card.get("summary") or "")[:2400]
+        if len(points) == 2 and points[1] != points[0]:
+            material["fact_key_point"] = points[1][:2400]
+        if card.get("summary_zh") and card["summary_zh"] != material["excerpt"]:
             material["source_summary"] = card["summary_zh"][:800]
         for key in ("entities", "key_point_provenance"):
             if card.get(key):

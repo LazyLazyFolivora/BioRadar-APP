@@ -25,6 +25,7 @@ class JobProgress:
         self.attempt = attempt
         self.save = save
         self.call_id = 0
+        self.inflight = {}
         self.stage_clock = time.monotonic()
         self.state = {
             "stage": "starting", "stage_started_at": timestamp(), "active_call": None,
@@ -91,6 +92,7 @@ async def observe_call(channel, operation, *, track=True):
         progress.state["active_call"] = {
             "channel": channel, "operation": operation, "activity": activity, "started_at": timestamp(),
         }
+        progress.inflight[call_id] = progress.state["active_call"]
         await progress.save(progress.state)
     outcome = "ok"
     error_type = "-"
@@ -105,9 +107,13 @@ async def observe_call(channel, operation, *, track=True):
         raise
     finally:
         elapsed_ms = round((time.monotonic() - started) * 1000)
+        if track:
+            totals = progress.state.setdefault("duration_ms", {})
+            totals[channel] = totals.get(channel, 0) + elapsed_ms
         progress.log("call_finished", **fields, outcome=outcome, duration_ms=elapsed_ms, error_type=error_type)
         if track:
-            progress.state["active_call"] = None
+            progress.inflight.pop(call_id, None)
+            progress.state["active_call"] = next(iter(progress.inflight.values()), None)
             label = "MCP" if channel == "mcp" else "模型"
             name = {"initialize": "建立连接", "list_tools": "加载工具", "completion": "生成"}.get(operation, operation)
             context = {"research_decision": "研究决策", "reading_material": "回读材料", "context_compaction": "整理上下文"}

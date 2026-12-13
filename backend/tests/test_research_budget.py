@@ -206,6 +206,18 @@ class ResearchExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rejected.exception.code, "material_read_limit")
         self.assertEqual(model.complete.await_count, 3)
 
+    async def test_v13_brief_keeps_both_clinical_key_points_and_summary(self):
+        from radar_backend.card_contract import CARD_V13
+
+        material = brief_writing_material({
+            "schema_version": CARD_V13, "key_point": "总生存期 HR 0.75",
+            "fact": {"key_point": "客观缓解率 ORR 40%，P=0.02"},
+            "summary_zh": "A randomized trial of…",
+        })
+        self.assertEqual(material["excerpt"], "总生存期 HR 0.75")
+        self.assertEqual(material["fact_key_point"], "客观缓解率 ORR 40%，P=0.02")
+        self.assertEqual(material["source_summary"], "A randomized trial of…")
+
     async def test_fixture_model_writes_from_projected_brief_material(self):
         card = brief_writing_material({
             "card_id": "demo-regulatory",
@@ -331,13 +343,17 @@ class ResearchExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(result["content"])["answer"], "read")
         self.assertEqual(rounds, 6)
 
-    async def test_long_pipeline_reaches_writing_and_review_with_all_materials(self):
+    async def test_long_pipeline_retains_all_evidence_and_projects_only_citations(self):
         base = Configuration(settings(llm_mode="openai"))
         model, mcp = SequenceModel(75), MCP()
         stages = []
 
-        async def write_or_review(system, data, schema):
-            self.assertEqual(len(data["cards"]), 150)
+        async def write_or_review(system, data, schema, **options):
+            if "material_catalog" in data:
+                stages.append("coverage")
+                self.assertEqual(len(data["material_catalog"]), 28)
+                return {"supported": True, "issues": []}
+            self.assertEqual(len(data["cards"]), 15 if "draft" in data else 28)
             if "supported" in schema["properties"]:
                 stages.append("review")
                 return {"supported": True, "issues": []}
@@ -371,11 +387,13 @@ class ResearchExecutionTests(unittest.IsolatedAsyncioTestCase):
                     "kind": "topic_report",
                     "source": "custom",
                     "prompt": "复杂研究",
-                    "config": base.snapshot("topic_report", "复杂研究"),
+                    "config": {**base.snapshot("topic_report", "复杂研究"),
+                               "budget": {"max_calls": 80, "max_cards": 160}},
                 },
                 "test-user",
             )
-        self.assertEqual(stages, ["write", "review"])
+        self.assertEqual(stages, ["write", "review", "coverage"])
+        self.assertEqual(len(result["query"]["cards"]), 150)
         self.assertEqual(len(result["draft"]["sections"]), 15)
         self.assertTrue(result["review"]["supported"])
 
@@ -617,7 +635,7 @@ class ResearchExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(method, "estimated")
         self.assertLess(count, 2200)
 
-    async def test_worker_total_deadline_is_independent_and_zero_disables_it(self):
+    async def test_worker_total_deadline_defaults_to_profile(self):
         for limit in (0, 18000):
             job = SimpleNamespace(
                 id="job",
@@ -644,7 +662,7 @@ class ResearchExecutionTests(unittest.IsolatedAsyncioTestCase):
 
             with patch("radar_backend.jobs.asyncio.timeout", deadline):
                 self.assertTrue(await run_one(jobs, pipeline))
-            self.assertEqual(observed, [limit or None])
+            self.assertEqual(observed, [limit or 900])
 
 
 if __name__ == "__main__":

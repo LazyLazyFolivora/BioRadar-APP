@@ -51,6 +51,35 @@ class ResearchMemory:
         self.page_chars = max(64, min(page_chars or model.input_limit // 2, model.input_limit // 2))
         self.compactions = 0
         self.reads = 0
+        self.ranges = {}
+        self.repeated_chars = self.total_chars = 0
+
+    def track_read(self, page):
+        """Track overlapping reads even when the model changes the page size."""
+        if not page.get("content"):
+            return 0
+        start = page["offset"]
+        length = len(page["content"])
+        end = start + length
+        ranges = self.ranges.setdefault(page["result_id"], [])
+        repeated = sum(max(0, min(b, end) - max(a, start)) for a, b in ranges)
+        merged = []
+        for a, b in sorted([*ranges, (start, end)]):
+            if merged and a <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+            else:
+                merged.append((a, b))
+        ranges[:] = merged
+        self.total_chars += length
+        self.repeated_chars += repeated
+        if progress := current_progress.get():
+            stats = progress.state.setdefault("reading", {"chars": 0, "repeated": 0})
+            stats["chars"] += length
+            stats["repeated"] += repeated
+        if repeated == length:
+            page.pop("content")
+            page.update(already_read=True, covered=ranges[:12])
+        return length - repeated
 
     def add(self, value, label="材料"):
         text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
@@ -176,6 +205,7 @@ class ResearchMemory:
         """Read arbitrarily large writing/review inputs through tools instead of dropping cards."""
         identity = self.add(data, "本次写作或复核的完整输入")
         input_read = False
+        stalled = 0
         rounds = 0
 
         def before_completion():
@@ -238,6 +268,10 @@ class ResearchMemory:
                     if call.get("function", {}).get("name") != READ_RESULT:
                         raise PipelineError("tool_not_allowed", "本阶段仅能读取本任务资料")
                     payload = self.read(json.loads(call["function"]["arguments"]))
+                    fresh = self.track_read(payload)
+                    stalled = 0 if fresh else stalled + 1
+                    if stalled >= 3:
+                        raise PipelineError("material_read_limit", "连续回读未获得新内容，已停止")
                     if progress := current_progress.get():
                         progress.log("material_read", material=payload["result_id"], offset=payload.get("offset"),
                                      next_offset=payload.get("next_offset"), total_chars=payload["total_chars"],
@@ -245,6 +279,8 @@ class ResearchMemory:
                     if payload.get("result_id") == identity and payload.get("content"):
                         input_read = True
                 except (ValueError, TypeError, PipelineError) as exc:
+                    if isinstance(exc, PipelineError) and exc.code == "material_read_limit":
+                        raise
                     payload = {"error": str(exc)}
                 messages.append(
                     {

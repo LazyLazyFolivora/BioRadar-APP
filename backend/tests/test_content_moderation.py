@@ -58,3 +58,24 @@ class ContentModerationTests(unittest.TestCase):
         self.assertGreater(len(automaton), 50_000)
         self.assertEqual(len(version), 12)
         moderation.check_content_moderation("乳腺癌 ADC 治疗的进展与证据缺口", "", "", automatic=True)
+
+    def test_high_confidence_requires_all_citations_and_draft_review(self):
+        from radar_backend.publication import check_platform_brief_auto_approval
+
+        card = {
+            "card_type": "fact_card", "result_nature": "fact", "is_preview": False, "evidence_version_id": "version",
+            "verify": {"mode": "biocheck_live", "biocheck_status": "supported", "allow_auto_publish": True,
+                       "receipt": {"hard_fact_passed": True}},
+            "confidence_parts": {"fact_verification": {"status": "present"}},
+        }
+        check_platform_brief_auto_approval([card], {"supported": True}, is_demo=False)
+        veto = {**card, "verify": {**card["verify"], "allow_auto_publish": False}}
+        missing_fact_check = {**card, "confidence_parts": {}}
+        for citations, review, is_demo in (
+            ([card, veto], {"supported": True}, False),
+            ([missing_fact_check], {"supported": True}, False),
+            ([card], {"supported": False}, False),
+            ([card], {"supported": True}, True),
+        ):
+            with self.assertRaises(moderation.ModerationHold):
+                check_platform_brief_auto_approval(citations, review, is_demo=is_demo)

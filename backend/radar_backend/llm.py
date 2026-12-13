@@ -7,7 +7,7 @@ from jsonschema import ValidationError, validate
 
 from .config import Settings
 from .errors import PipelineError
-from .job_progress import observe_call
+from .job_progress import current_progress, observe_call
 from .model_admission import model_permit
 
 
@@ -16,6 +16,9 @@ class Model:
         self.settings = settings
         self.usage: list[dict] = []
         self.context_events: list[dict] = []
+        self.call_limit = 0
+        self.calls_made = 0
+        self.prices = (0, 0)
         self._estimate_scale = 1.0
 
     @property
@@ -93,6 +96,9 @@ class Model:
                 timeout=httpx.Timeout(self.settings.llm_timeout_seconds or None, connect=30), trust_env=False
             ) as client:
                 while True:
+                    if self.call_limit and self.calls_made >= self.call_limit:
+                        raise PipelineError("model_call_limit", "本次执行达到模型调用上限，保留已完成阶段")
+                    self.calls_made += 1
                     async with model_permit(self.settings), observe_call("model", "completion"):
                         response = await client.post(
                             self.settings.llm_base_url.rstrip("/") + "/chat/completions",
@@ -110,6 +116,16 @@ class Model:
                             **result.get("usage", {}),
                         }
                     )
+                    if progress := current_progress.get():
+                        record = self.usage[-1]
+                        stats = progress.state.setdefault("tokens", {"input": 0, "output": 0})
+                        stats["input"] += record.get("prompt_tokens") or count
+                        stats["output"] += record.get("completion_tokens") or 0
+                        if not record.get("completion_tokens"):
+                            stats["partial"] = True
+                        a, b = self.prices
+                        if a or b:
+                            stats["cost"] = round((a * stats["input"] + b * stats["output"]) / 1e6, 6)
                     if choice.get("finish_reason") != "length":
                         return choice["message"]
                     if payload["max_tokens"] >= remaining:
@@ -164,7 +180,7 @@ class Model:
                 memory = ResearchMemory(self)
                 message = await memory.answer(
                     system, {"task": data.get("task", {}), "input": data, "json_repair": messages[2:]}, schema,
-                    read_limit=read_limit,
+                    read_limit=read_limit or 8,
                 )
                 self.context_events.append(
                     {"event": "paged_model_input", "reads": memory.reads, "compactions": memory.compactions}

@@ -57,6 +57,7 @@ class Jobs:
         date_range: dict | None = None,
         publication_mode: str = "manual",
         retry_of: str | None = None,
+        resume: bool = False,
         _session=None,
         _config=None,
     ) -> GenerationJob:
@@ -78,6 +79,8 @@ class Jobs:
             "publication_mode": publication_mode,
             "retry_of": retry_of,
         }
+        if resume:
+            request["resume"] = True
         fingerprint = digest(request)
         with contextlib.nullcontext(_session) if _session is not None else self.db.session.begin() as session:
             # Serialize submissions by principal so the pending-job cap is effective under concurrency.
@@ -226,7 +229,13 @@ class Jobs:
                 hold = None
                 if not job.owner_user_id and job.input_json.get("publication_mode") == "auto":
                     try:
-                        check_content_moderation(draft["title"], draft["summary"], body, automatic=True)
+                        check_content_moderation(
+                            draft["title"], draft["summary"], body, automatic=True,
+                            review_medical=job.input_json["config"]["policy"].get("review_medical_phrases", False))
+                        if job.kind == "brief":
+                            from .publication import check_platform_brief_auto_approval
+
+                            check_platform_brief_auto_approval(cards, output["review"], is_demo=output["is_demo"])
                         published = True
                     except ModerationHold as exc:
                         hold = exc.detail
@@ -295,7 +304,7 @@ class Jobs:
                 notify_publication(session, content)
             current.status, current.finished_at = "succeeded", now()
             current.result_json = {
-                **output, **close_progress(current.result_json, "结果已保存", "ok", current.finished_at),
+                **output, **close_progress(getattr(job, "_last_progress", current.result_json), "结果已保存", "ok", current.finished_at),
             }
             current.lease_token = current.lease_until = None
             if job.owner_user_id and job.kind != "compile":
@@ -318,7 +327,7 @@ class Jobs:
             current.error_code, current.error_message = exc.code, exc.message
             stopped_at = now()
             message = "本次尝试失败，等待重试" if retry else "生成失败"
-            current.result_json = {**exc.details, **close_progress(current.result_json, message, "error", stopped_at)}
+            current.result_json = {**exc.details, **close_progress(getattr(job, "_last_progress", current.result_json), message, "error", stopped_at)}
             current.available_at = stopped_at + timedelta(
                 seconds=policy["retry_delay_seconds"] * current.attempt_count
             )
@@ -345,6 +354,13 @@ async def run_one(jobs: Jobs, pipeline: Pipeline, job_id: str | None = None) -> 
                                                 "brief" if getattr(job, "kind", None) == "brief" else "topic"))
         # Overall execution is independent of search and individual request timeouts.
         deadline = job.input_json["config"]["policy"].get("task_timeout_seconds", 0)
+
+        if not deadline:
+            from .editorial import profile
+            data = job.input_json
+            deep = any(t in data.get("prompt", "") for t in ("深度报告", "深度研报")) or len(
+                (data.get("recipe") or {}).get("questions", [])) >= 5
+            deadline = profile(data.get("kind"), deep)[6]
 
         async def save(progress):
             await asyncio.to_thread(jobs.record_progress, job, deepcopy(progress))
@@ -373,6 +389,7 @@ async def run_one(jobs: Jobs, pipeline: Pipeline, job_id: str | None = None) -> 
                 await report_stage("persist", "正在保存生成结果和引用")
                 return output
         finally:
+            job._last_progress = {"progress": deepcopy(progress.state)}
             current_progress.reset(token)
             research_identity.reset(identity_token)
             research_store.reset(store_token)

@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, func, select
 
+from .content_moderation import moderation_report
 from . import featured
 from .auth import password_hash, password_valid
 from .runtime_config import ConfigUpdate, RuntimeConfigService, configuration_snapshot
@@ -454,6 +455,10 @@ def make_admin_router(db, config, jobs, dashboards=None, releases=None):
             job = session.scalar(select(GenerationJob).where(GenerationJob.result_content_id == content.id))
             data = {
                 **content_row(content, revision),
+                "moderation": moderation_report(
+                    revision.title, revision.summary, revision.body,
+                    review_medical=bool(job and job.input_json.get("config", {}).get("policy", {}).get(
+                        "review_medical_phrases", False))),
                 "body": revision.body,
                 "sections": revision.sections_json,
                 "coverage": revision.coverage_json,
@@ -576,8 +581,27 @@ def make_admin_router(db, config, jobs, dashboards=None, releases=None):
                 "progress": admin_job_progress(job, include_events=True),
             })
 
+    @router.post("/jobs/{job_id}/cancel", response_model=Envelope[dict])
+    def cancel_job(job_id: UUID, admin: Admin):
+        from .job_progress import close_progress
+
+        with db.session.begin() as session:
+            job = session.get(GenerationJob, str(job_id), with_for_update=True)
+            if not job or job.owner_user_id is not None:
+                raise HTTPException(404, "平台任务不存在")
+            if job.status not in ("running", "queued"):
+                raise HTTPException(409, "任务已经结束")
+            job.status, job.error_code = "failed", "operator_cancelled"
+            job.error_message = "管理员已停止任务"
+            job.finished_at = now()
+            job.lease_token = job.lease_until = None
+            job.result_json = {**job.result_json, **close_progress(
+                job.result_json, job.error_message, "cancelled", job.finished_at)}
+            session.add(AdminAudit(actor=admin.username, action="job.cancel", object_id=job.id, details={}))
+            return Envelope(data={"job_id": job.id, "status": job.status})
+
     @router.post("/jobs/{job_id}/retry", response_model=Envelope[dict], status_code=202)
-    def retry(job_id: UUID, admin: Admin, request_key: Key):
+    def retry(job_id: UUID, admin: Admin, request_key: Key, resume: bool = False):
         with configuration_snapshot(config, db) as (effective, session):
             old = session.get(GenerationJob, str(job_id), with_for_update=True)
             if not old or old.owner_user_id is not None:
@@ -585,6 +609,9 @@ def make_admin_router(db, config, jobs, dashboards=None, releases=None):
             if old.status != "failed":
                 raise HTTPException(409, "只能重试已失败的任务")
             values = old.input_json
+            if resume and (values["config"].get("connection_fingerprint") != effective.connection_fingerprint
+                           or not effective.connection_fingerprint):
+                raise HTTPException(409, "数据源已改变，需从头重试")
             skill_id = values["config"]["skill"]["id"]
             if skill_id not in effective.skills:
                 raise HTTPException(409, "原任务 Skill 已移除，请从现有规则重新生成")
@@ -602,18 +629,34 @@ def make_admin_router(db, config, jobs, dashboards=None, releases=None):
                 window=values.get("window"),
                 publication_mode="manual",
                 _config=effective,
-                retry_of=old.id,
+                retry_of=old.id, resume=resume,
                 _session=session,
             )
             if not session.scalar(
                 select(AdminAudit.id).where(AdminAudit.action == "job.retry", AdminAudit.object_id == job.id)
             ):
+                if resume:
+                    from .research_store import TaskStore
+                    root = config.settings.research_store_dir
+                    origin = TaskStore(root, old.id, old.input_json)
+                    evidence = origin.read("evidence")
+                    if not evidence or not evidence.get("cards"):
+                        raise HTTPException(409, "没有已完成的证据阶段，请从头重试")
+                    session.flush()
+                    session.refresh(job)
+                    target = TaskStore(root, job.id, job.input_json)
+                    target.write("evidence", evidence)
+                    if plan := origin.read("plan"):
+                        target.write("plan", plan)
+                    if values["config"]["skill"] == job.input_json["config"]["skill"]:
+                        if draft := origin.read("draft"):
+                            target.write("draft", draft)
                 session.add(
                     AdminAudit(
                         actor=admin.username,
                         action="job.retry",
                         object_id=job.id,
-                        details={"retry_of": old.id},
+                        details={"retry_of": old.id, "resume": resume},
                     )
                 )
         return Envelope(data=job_view(job).model_dump())

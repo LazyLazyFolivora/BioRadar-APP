@@ -3,9 +3,32 @@
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from .content_moderation import check_content_moderation
+from .content_moderation import ModerationHold, check_content_moderation
+from .evidence_adapter import publication_blocked
 from .storage import ContentCitation, ContentReuse, ContentRevision, GenerationJob
 from .sync import assert_current_materials
+
+
+def check_platform_brief_auto_approval(cards, review, *, is_demo):
+    if is_demo or review.get("supported") is not True or review.get("mode") == "fixture" or not cards:
+        raise ModerationHold(409, "快讯缺少正式成稿核对或引用证据，请人工审核")
+    for card in cards:
+        verify = card.get("verify") or {}
+        receipt = verify.get("receipt") or {}
+        fact_check = (card.get("confidence_parts") or {}).get("fact_verification") or {}
+        if (
+            card.get("card_type") != "fact_card"
+            or card.get("result_nature") != "fact"
+            or card.get("is_preview") is not False
+            or publication_blocked(card)
+            or not card.get("evidence_version_id")
+            or verify.get("allow_auto_publish") is not True
+            or verify.get("mode") != "biocheck_live"
+            or verify.get("biocheck_status") not in {"supported", "verified_biocheck", "verified"}
+            or receipt.get("hard_fact_passed") is not True
+            or fact_check.get("status") != "present"
+        ):
+            raise ModerationHold(409, "有引用未满足上游自动放行和事实核查条件，请人工审核")
 
 
 def check_publication(session, content, settings, *, automatic=False):
@@ -31,7 +54,13 @@ def check_publication(session, content, settings, *, automatic=False):
         raise HTTPException(409, "生成或证据核验未完成，不能发布")
     if settings.environment == "production" and content.is_demo:
         raise HTTPException(409, "演示内容不能在生产环境发布")
-    check_content_moderation(revision.title, revision.summary, revision.body, automatic=automatic)
+    check_content_moderation(
+        revision.title, revision.summary, revision.body, automatic=automatic,
+        review_medical=job.input_json.get("config", {}).get("policy", {}).get("review_medical_phrases", False))
+    # The platform preset gate is separate from the user editorial allowlist.
+    if automatic and job.owner_user_id is None and content.source == "platform" and content.kind == "brief":
+        check_platform_brief_auto_approval([c.snapshot_json for c in citations],
+                                           job.result_json.get("review") or {}, is_demo=content.is_demo)
     from pydantic import ValidationError
 
     from .config import Skill
