@@ -415,7 +415,7 @@ function openUsageGuide() {
     ['进度和完成通知', '主页面右上角的清单图标是任务记录，铃铛是通知。铃铛红点表示有未读消息。', '提交成功后可以先浏览，任务会在后台继续。生成完成后在 App 内提醒，点击通知可查看结果。', '关闭 App 后不会发送手机通知栏推送；重新登录同一账号仍可查看未读通知。任务失败原因请到任务记录查看。'],
     ['阅读与导出', '阅读文章时可查看参考来源。专题报告出现导出按钮时，导出文件保存在手机的下载目录。'],
     ['资料不足怎么办？', '先检查任务记录中的原因，核对对象名称和日期范围，必要时缩小问题或扩大查询日期。没有查到不代表没有发生。'],
-    ['账号与数据说明', '我的 → 配置：管理服务器地址和登录连接，也可以切换到内置演示。', '我的 → 数据说明：查看当前来源及覆盖范围。演示数据不代表真实业务结果。']
+    ['账号与数据说明', '我的 → 配置：切换校园账号或 BioRadar 账号。', '我的 → 数据说明：查看当前来源及覆盖范围。']
   ];
   $('contentBody').replaceChildren(...sections.map(([title, ...paragraphs]) => node('section', 'card usage-section',
     node('h3', '', title), ...paragraphs.map(text => node('p', '', text)))));
@@ -923,7 +923,7 @@ function resetChat() {
   document.querySelector('.ai-send-btn').disabled = false;
 }
 function runDemoAsk(key) {
-  if (key === 'mech_glp1') return evaluateMechanism(sampleQuestions[key]);
+  if (mobileApi.demo && key === 'mech_glp1') return evaluateMechanism(sampleQuestions[key]);
   return askRadar(sampleQuestions[key]);
 }
 async function evaluateMechanism(question) {
@@ -965,12 +965,13 @@ function sendCustomAsk() {
 }
 async function askRadar(query) {
   if (!query) return;
+  if (state.mode === 'deep_synthesis' && query.length > 5950) { $('aiInput').value = query; toast('深度研判问题请控制在 5950 字以内'); return; }
   activeAsk?.abort();
   const controller = new AbortController();
   activeAsk = controller;
   const turn = ++state.chatTurn;
   const feed = $('chatFeed');
-  if (!state.conversation) feed.replaceChildren();
+  if (feed.querySelector('.ai-greeting')) feed.replaceChildren();
   $('recommendBox').style.display = 'none';
   const send = document.querySelector('.ai-send-btn');
   send.disabled = true;
@@ -979,27 +980,31 @@ async function askRadar(query) {
   feed.append(node('div', 'bubble-user', query), output);
   output.scrollIntoView({ block: 'nearest' });
   try {
-    const response = await mobileApi.request('/ask', { body: {
+    const body = mobileApi.demo ? {
       query, mode: state.mode, conversation_id: state.conversation, space_code: state.scope.space_code
-    }, signal: controller.signal });
+    } : {query: state.mode === 'deep_synthesis'
+      ? '请综合证据进行研判，区分事实与推断，说明来源及覆盖局限。\n' + query : query};
+    const response = await mobileApi.request('/ask', {body, signal: controller.signal});
     if (turn !== state.chatTurn) return;
     const answer = response.data || {};
     state.conversation = answer.conversation_id || null;
-    const citations = new Map(list(answer.citations).map(item => [item.id, item]));
+    const citations = new Map(list(answer.citations).map(item => [item.id || item.citation_id, item]));
     const citationButton = (id, label) => {
       const citation = citations.get(id);
-      return citation?.version_id ? button(label || citation.label || '查看原件', () => openProvenance(citation.version_id), 'cite-btn') : null;
+      return citation?.version_id ? button(label || citation.label || '查看原件', () => openProvenance(citation.version_id, citation.provenance_proof), 'cite-btn') : null;
     };
     const passages = values => node('ul', 'ai-list', list(values).map(part =>
       node('li', '', part.text, list(part.citation_ids).map(id => citationButton(id)))));
-    const facts = list(answer.facts);
-    const clues = list(answer.clues);
     const blocks = list(answer.answer_blocks).length ? hostedResultBlocks(answer, false) : [];
+    const facts = blocks.length ? [] : list(answer.facts);
+    const clues = blocks.length ? [] : list(answer.clues);
+    const coverage = answer.coverage_statement || response.coverage_statement;
     output.replaceChildren(...[overlapStatus(response), answer.routed_engine && node('div', 'ai-trust-head',
       answer.routed_engine, checkBadge(answer.biocheck_status)),
       facts.length && nature('fact'), facts.length && passages(facts),
       clues.length && nature('clue'), clues.length && passages(clues),
       ...blocks,
+      coverage && response.status === 'normal' && notice(coverage, 'coverage'),
       !facts.length && !clues.length && !blocks.length && fallbackEmpty(response, '暂未找到可展示的结论。'),
       citations.size && !blocks.length && node('div', 'source-carousel', [...citations.keys()].map(id => citationButton(id))),
       (facts.length || clues.length || blocks.length) && button('把此问题转为活专题', () =>
@@ -1418,7 +1423,7 @@ function setLoginMode(campus) {
   $('loginAccountLabel').textContent = campus ? '学工号' : '账号';
   $('connectButton').textContent = campus ? '校园账号登录' : '登录并连接';
   $('loginInstructions').textContent = campus ? '使用中国药科大学学工号和统一身份认证密码登录。'
-    : '使用移动端账号登录。也可以手动切换到离线演示。';
+    : '使用 BioRadar 账号登录。';
   $('switchLoginMode').hidden = !mobileApi.campusAvailable;
   $('switchLoginMode').textContent = campus ? '使用 BioRadar 账号' : '使用校园账号';
   $('campusLoginHelp').hidden = !campus;
@@ -1482,13 +1487,6 @@ async function connectApi(event) {
     submit.disabled = false;
     $('switchLoginMode').disabled = false;
   }
-}
-function setDemoMode() {
-  mobileApi.enableDemo();
-  state.scope = { ...fallbackScope, ...mobileApi.readLocal('scope', {}) };
-  refreshConnection(state.tab);
-  closeSettings();
-  toast('已切回内置演示');
 }
 function refreshConnection(targetTab = 'pulse') {
   checkAppUpdate(false);
@@ -1576,25 +1574,32 @@ refreshConnection();
 setupTouchFeedback();
 setupHomeSituation();
 setupPullRefresh();
-if (!mobileApi.demo) {
-  if (mobileApi.campusAvailable) {
-    mobileApi.restoreCampus(true).then(user => {
-      if (user) refreshConnection();
-      else if (!mobileApi.connected && !mobileApi.demo) openSettings();
-    }).catch(() => {
-      openSettings();
-      $('connectStatus').textContent = '校园登录暂未恢复，请重新登录或稍后再试。';
-    });
-  } else openSettings();
-}
-window.bioResumeCampus = () => {
-  if (!mobileApi.campusActive) return;
-  mobileApi.restoreCampus().catch(error => {
+window.addEventListener('bio-session-expired', () => {
+  refreshConnection(state.tab);
+  openSettings();
+  $('connectStatus').textContent = '登录已过期，请重新登录。';
+});
+async function restoreLogin() {
+  try {
+    const user = await mobileApi.restoreCampus(true);
+    if (user) {
+      state.scope = { ...fallbackScope, space_code: user.default_space || fallbackScope.space_code };
+      refreshConnection();
+    } else if (!mobileApi.connected && !mobileApi.demo) openSettings();
+  } catch (error) {
+    if (mobileApi.connected) return;
     if (error.httpStatus === 401) {
-      refreshConnection(state.tab);
       openSettings();
-      $('connectStatus').textContent = '校园登录已过期，请重新登录。';
+      $('connectStatus').textContent = '登录已过期，请重新登录。';
+    } else {
+      $('pulseSignalList').replaceChildren(notice('暂时无法恢复登录，请检查网络后重试。', '', restoreLogin));
     }
+  }
+}
+if (!mobileApi.demo) restoreLogin();
+window.bioResumeCampus = () => {
+  if (mobileApi.campusActive) mobileApi.restoreCampus().catch(error => {
+    if (error.httpStatus !== 401) toast('暂时无法续期，请检查网络后重试。');
   });
 };
 

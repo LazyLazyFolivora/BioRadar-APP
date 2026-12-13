@@ -7,7 +7,7 @@ from .services import article_summary, topic_view, visible
 from .storage import Content, ContentReuse, ContentRevision, GenerationJob, Topic, UserContentReview
 
 
-def reader_directory(db, config, owner, *, view, scope=None, limit=8, offset=0, pinned_only=False):
+def reader_directory(db, config, owner, *, view, scope=None, limit=8, offset=0, pinned_only=False, excluded=()):
     with db.session.begin() as session:
         # A completion must not appear between the report and job reads, otherwise
         # a client could see succeeded + no report and stop watching too early.
@@ -21,6 +21,8 @@ def reader_directory(db, config, owner, *, view, scope=None, limit=8, offset=0, 
             readable.append(Content.status.in_(["published", "withdrawn"]))
         query = select(Topic).where(Topic.kind == "topic_report", Topic.status == "active", visible(Topic, owner))
         if view == "recommended":
+            if excluded:
+                query = query.where(Topic.id.not_in(excluded))
             query = query.where(Topic.source == "platform", select(Content.id).where(
                 Content.topic_id == Topic.id, *readable).exists())
         elif view == "mine":

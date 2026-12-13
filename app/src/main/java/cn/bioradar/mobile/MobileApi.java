@@ -119,6 +119,9 @@ final class MobileApi {
     public void campusRestore(String id) { executeCampus(id, campus::restore); }
 
     @JavascriptInterface
+    public void clearSavedSession() { campus.forget(); }
+
+    @JavascriptInterface
     public void campusLogout(String id) { executeCampus(id, campus::logout); }
 
     private synchronized void executeCampus(String id, java.util.concurrent.Callable<JSONObject> action) {
@@ -315,7 +318,12 @@ final class MobileApi {
             } else if (IMAGE_TYPES.contains(mime)) {
                 reply.put("image", "data:" + mime + ";base64," + Base64.encodeToString(payload, Base64.NO_WRAP));
             } else {
-                reply.put("body", new String(payload, StandardCharsets.UTF_8));
+                String responseBody = new String(payload, StandardCharsets.UTF_8);
+                if (status == 200 && method.equals("POST") && route.equals("/api/v1/mobile/auth/login")
+                        && apiOrigin.equals(base) && requests.get(id) == pending) {
+                    campus.rememberLocal(responseBody);
+                }
+                reply.put("body", responseBody);
             }
             deliver(id, reply);
         } catch (Exception error) {

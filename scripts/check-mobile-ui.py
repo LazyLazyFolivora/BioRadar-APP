@@ -179,8 +179,14 @@ def verify_keyword_search(page, output):
       const request = mobileApi.request;
       mobileApi.request = async (path, options = {}) => {
         const params = options.params || {};
-        if(path === '/objects/search') return {data:{items:[{tag_id:'target:glp1',name:'GLP-1 靶点'}]}};
+        if(path === '/objects/search') return {data:{items:params.q === '百利天恒'
+          ? [{tag_id:'company:test',name:'百利天恒'}] : [{tag_id:'target:glp1',name:'GLP-1 靶点'}]}};
         if(path !== '/search') return request(path, options);
+        if(params.q === '百利天恒') return {data:{items:params.scope === 'local' ? [
+          {kind:'brief',id:'layout-test',title:'百利天恒发布研发进展',summary:'测试快讯摘要'},
+          {kind:'topic_report',id:'report-test',title:'百利天恒研发管线与临床进展专题报告：多项研究的最新动态'},
+          {kind:'card',id:'card-test',title:'百利天恒相关资料'}
+        ] : []}};
         if(params.scope === 'local') return {data:{items:[{kind:'card',id:'local-1',title:'GLP-1 本地卡片'}]}};
         if(params.scope === 'archive') return {data:{items:[{kind:'archive',id:'version-1',
           title:'GLP-1 历史原件',source_url:'https://example.test/original'}]}};
@@ -208,7 +214,56 @@ def verify_keyword_search(page, output):
     page.get_by_role("button", name="FDA审评", exact=True).wait_for()
     page.locator(".search-landing").first.get_by_role("button", name="清空", exact=True).click()
     page.get_by_text("暂无搜索历史", exact=True).wait_for()
-    page.evaluate("closeSearch()")
+    page.locator('#searchInput').fill('百利天恒')
+    page.locator('#searchInput').press('Enter')
+    titles = page.locator('.search-entry button.content-title')
+    titles.first.wait_for()
+    assert titles.count() == 2
+    page.locator('.tap-ripple').first.wait_for(state='detached')
+    page.screenshot(path=str(output / 'search-results.png'))
+    assert titles.evaluate_all('''els => els.every(el => {
+      const style = getComputedStyle(el);
+      return style.appearance === 'none' && style.borderTopWidth === '0px'
+        && style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.textAlign === 'left'
+        && el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1;
+    })''')
+    page.evaluate('window.originalOpen = openGeneratedArticle; window.openGeneratedArticle = (id, report) => {window.openedResult = [id, report]}')
+    try:
+        for index, expected in enumerate([['layout-test', False], ['report-test', True]]):
+            titles.nth(index).click()
+            assert page.evaluate('window.openedResult') == expected
+    finally:
+        page.evaluate('window.openGeneratedArticle = window.originalOpen; delete window.originalOpen; delete window.openedResult; closeSearch()')
+
+
+def verify_hosted_ask(page):
+    page.evaluate(FIXTURES)
+    page.evaluate("""() => {
+      const request = mobileApi.request;
+      Object.defineProperty(mobileApi,'demo',{get:()=>false,configurable:true});
+      mobileApi.request = async (path, options={}) => {
+        if(path!=='/ask') return request(path,options);
+        window.askBody = options.body;
+        if(options.body.query==='停止测试') return new Promise((resolve,reject) =>
+          options.signal.addEventListener('abort',()=>reject(new DOMException('aborted','AbortError'))));
+        return {status:'normal',data:{coverage_statement:'仅覆盖已公开公告',
+          answer_blocks:[{type:'paragraph',text:'公告摘要',citation_ids:['c1']}],
+          citations:[{id:'c1',label:'测试出处',version_id:'v1',provenance_proof:'proof'}]}};
+      };
+      resetChat();switchTab('ask');
+    }""")
+    page.locator('#aiInput').fill('百利天恒公告')
+    page.locator('#aiInput').press('Enter')
+    page.get_by_text('仅覆盖已公开公告',exact=True).wait_for()
+    assert page.evaluate('window.askBody') == {'query':'百利天恒公告'}
+    assert '公告摘要' in page.locator('#chatFeed').inner_text()
+    page.locator('#chatFeed .cite-btn').first.wait_for()
+    page.locator('#aiInput').fill('停止测试')
+    page.locator('#aiInput').press('Enter')
+    page.get_by_role('button',name='停止问答').click()
+    page.get_by_text('问答已停止。',exact=True).wait_for()
+    assert '公告摘要' in page.locator('#chatFeed').inner_text()
+    page.reload()
 
 
 def verify_notifications(page):
@@ -612,7 +667,7 @@ def verify_reader_topics(page, width, output):
       window.readerReport=report;
       const original=mobileApi.request;
       mobileApi.request=async(path,options={})=>{
-        if(path==='/topics') return {data:{official_topics:[{topic_id:'adc_global',label:'测试专题',description:'专题简介'}],live_topics: options.params?.view==='mine' ?
+        if(path==='/topics') return {data:{official_topics:[{topic_id:'new_watch',label:'测试专题',description:'专题简介',cover:3}],live_topics: options.params?.view==='mine' ?
           (topicSubmitted?[{topic_id:'mine-topic',title:'我的测试研究',source:'user',prompt:'测试研究问题',schedule:{},
             latest_job:{job_id:'new-report',status:topicStage},latest_report:topicStage==='succeeded'?report:null,
             publication_status:'pending'}]:[]) :
@@ -631,6 +686,7 @@ def verify_reader_topics(page, width, output):
       };
       state.topicView='recommended';state.topic='';switchTab('topics');
     }""")
+    assert "topic-3.webp" in page.locator('.official-art').evaluate('e=>getComputedStyle(e).backgroundImage')
     page.locator('.official-art').click()
     page.locator('#contentTitle').get_by_text('测试专题', exact=True).wait_for()
     page.evaluate('closeContentPanel()')
@@ -856,6 +912,46 @@ def verify_legacy_webview_login(page, origin):
     assert all(re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}', value) for value in ids)
 
 
+def verify_saved_login(browser, origin):
+    for kind in ("local", "campus"):
+        page = browser.new_page()
+        try:
+            page.add_init_script("""(() => {
+              const reply = (id, status, data) => queueMicrotask(() =>
+                window.bioNativeReply(id, {status, body:JSON.stringify({status:'normal',data})}));
+              const local = location.search === '?local';
+              window.AndroidMobile = {
+                apiOrigin: ()=>'https://radar.jsbpia-ss.com',
+                campusOrigin: ()=>'https://campus-app.test',
+                campusRestore: id => reply(id,200,{local_session:local, token:'saved-fixture',
+                  expires_at:Math.floor(Date.now()/1000)+600, user:{user_id:'test',name:'已保存用户'},
+                  capabilities:{generated_content:true}}),
+                clearSavedSession: ()=>{window.cleared = true;},
+                request(id,base,route) {
+                  if(route.endsWith('/expired')) return reply(id,401,{});
+                  if(route.endsWith('/denied')) return reply(id,403,{});
+                  window.restoredOrigin=base;
+                  reply(id,200,{items:[]});
+                }
+              };
+            })();""")
+            page.goto(origin + "/?" + kind)
+            page.wait_for_function("mobileApi.connected && window.restoredOrigin")
+            assert page.evaluate("mobileApi.campusActive") == (kind == "campus")
+            assert page.evaluate("window.restoredOrigin") == (
+                "https://campus-app.test" if kind == "campus" else "https://radar.jsbpia-ss.com")
+            assert not page.locator("#settingsOverlay").is_visible()
+            assert not page.evaluate("JSON.stringify(localStorage).includes('saved-fixture')")
+            page.evaluate("mobileApi.request('/denied').catch(()=>{})")
+            assert page.evaluate("mobileApi.connected && !window.cleared")
+            page.evaluate("mobileApi.request('/expired').catch(()=>{})")
+            page.locator('#connectButton').wait_for()
+            assert page.evaluate("!mobileApi.connected && window.cleared")
+            assert "演示" not in page.locator('#settingsOverlay').inner_text()
+        finally:
+            page.close()
+
+
 def verify_campus_login(browser, origin):
     page = browser.new_page()
     try:
@@ -934,11 +1030,16 @@ def verify_progress_errors(page):
           catch(e) { return {status:e.httpStatus,retryable:e.retryable}; }
         }""")
         assert error == {'status': code, 'retryable': False}, error
+        if code == 401:
+            page.locator('#connectButton').wait_for()
+            assert not page.evaluate("mobileApi.connected")
+            page.evaluate("async()=>{await mobileApi.connect('test','test');closeSettings();}")
+            continue
         page.evaluate("openContentPanel('任务进度');showTaskSubmitted({job_id:'error-test'});")
         page.get_by_text('无法查询任务进度', exact=True).wait_for()
         assert page.locator('.processing-spinner').count() == 0
-        if code in (401, 403):
-            assert page.get_by_role('button', name='前往配置', exact=True).is_visible()
+        if code == 403:
+            assert page.locator('#contentBody').get_by_role('button', name='前往配置', exact=True).is_visible()
         page.evaluate('closeContentPanel();openContentJobs()')
         page.get_by_role('button', name='重试', exact=True).wait_for()
         page.evaluate("closeContentPanel();openMcpBuilder('测试生成研究提纲');compileTopic()")
@@ -974,6 +1075,7 @@ def main():
             context = browser.new_context(locale="en-US", timezone_id="America/Los_Angeles", reduced_motion="reduce")
             context.add_init_script("delete Object.hasOwn; delete Array.prototype.at; delete Crypto.prototype.randomUUID;")
             origin = f"http://127.0.0.1:{server.server_port}"
+            verify_saved_login(browser, origin)
             verify_campus_login(browser, origin)
             errors = []
             legacy_page = context.new_page()
@@ -990,6 +1092,7 @@ def main():
                 verify_library(page, width, output)
                 verify_reader_topics(page, width, output)
             verify_brief_reader_flow(page, output)
+            verify_hosted_ask(page)
             verify_keyword_search(page, output)
             verify_notifications(page)
             verify_schedule(page)

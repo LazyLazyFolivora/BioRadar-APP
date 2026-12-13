@@ -387,7 +387,9 @@ def mobile_router(db, config, contents, topics):
     def subscribe(topic_id: str, payload: SubscriptionRequest, owner: User):
         from .services import topic_view
 
-        canonical = TOPIC_ALIASES.get(topic_id)
+        from .featured import resolve
+        entry = resolve(db, topic_id)
+        canonical = entry.topic_id if entry and entry.source == "upstream" else TOPIC_ALIASES.get(topic_id)
         with db.session.begin() as session:
             if canonical:
                 topic = local_official_topic(session, canonical)

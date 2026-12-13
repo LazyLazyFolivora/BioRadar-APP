@@ -263,6 +263,7 @@ class RuntimeConfigService:
                     "llm_api_key_set": bool(secrets["llm_api_key"]),
                     "mcp_headers_set": bool(secrets["mcp_headers"]),
                     "mcp_headers": secrets["mcp_headers"],
+                    "app_service_token_set": bool(self.base.settings.app_service_token.get_secret_value().strip()),
                     "mcp_student_token_set": bool(
                         self.base.settings.mcp_student_token.get_secret_value().strip()
                     ),

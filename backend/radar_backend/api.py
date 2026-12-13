@@ -20,7 +20,8 @@ from .documents import BEIJING, decorate_summaries, document_v11, receive, summa
 from .dashboard import DashboardStore, dashboard_router
 from .jobs import Jobs
 from .insight_reports import insight_reports_router
-from .navigation import OFFICIAL_BY_ID, TOPIC_ALIASES, TOPIC_NAVIGATION, local_official_topic
+from . import featured
+from .navigation import OFFICIAL_BY_ID, TOPIC_ALIASES, local_official_topic
 from .schemas import (
     ArticlePage,
     BriefChannelRequest,
@@ -293,7 +294,8 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
         filters.update({k: v for k, v in {"category": category, "track": track}.items() if v != "all"})
         if topic_id == "news_home":
             topic_id = None
-        upstream_topic = TOPIC_ALIASES.get(topic_id)
+        entry = featured.resolve(db, topic_id)
+        upstream_topic = entry.topic_id if entry and entry.source == "upstream" else TOPIC_ALIASES.get(topic_id)
         if topic_id and not upstream_topic:
             try:
                 topic_id = str(UUID(topic_id))
@@ -307,11 +309,11 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
             interests=interests,
             topic_id=None if upstream_topic else topic_id,
             upstream_topic=upstream_topic,
-            include_withdrawn=True,
+            include_withdrawn=entry is None,
             page_number=page or (None if cursor else 1),
             since=since_date,
             document_kind=kind,
-            brief_only=not upstream_topic,
+            brief_only=not (upstream_topic or entry),
             column=column,
             label=label,
         )
@@ -425,17 +427,21 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
         view: Literal["all", "recommended", "mine"] = "all",
     ):
         scope = scope_filter(space_code)
+        selection, navigation = featured.navigation(db)
         if directory:
             from .topic_directory import reader_directory
+            if view == "recommended" and not selection.automatic:
+                return Envelope(data={**navigation, "live_topics": [], "next_offset": None, "recommended_report": None})
             result = reader_directory(db, config, owner, view=view, scope=scope, limit=limit,
-                                      offset=offset, pinned_only=pinned_only)
-            return Envelope(data={**result, **TOPIC_NAVIGATION}, mock=any(
+                                      offset=offset, pinned_only=pinned_only, excluded=selection.local_ids())
+            return Envelope(data={**result, **navigation}, mock=any(
                 (item["latest_report"] or {}).get("is_demo") for item in result["live_topics"]))
 
         available = topics.list(owner, scope)
         reports = []
         if topic_id and topic_id != "all":
-            canonical = TOPIC_ALIASES.get(topic_id)
+            entry = featured.resolve(db, topic_id)
+            canonical = entry.topic_id if entry and entry.source == "upstream" else TOPIC_ALIASES.get(topic_id)
             if canonical:
                 reports = contents.page(owner, upstream_topic=canonical, include_withdrawn=True).items
             else:
@@ -458,7 +464,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
             mock=any(r.is_demo for r in reports),
             data={
                 "live_topics": available,
-                **TOPIC_NAVIGATION,
+                **navigation,
                 "reports": [
                     {
                         **r,
@@ -477,9 +483,11 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
         topic_id: str, owner: User, cursor: str | None = Query(None, max_length=2000),
         limit: int = Query(20, ge=1, le=100)
     ):
-        canonical = TOPIC_ALIASES.get(str(topic_id))
+        entry = featured.resolve(db, topic_id)
+        canonical = entry.topic_id if entry and entry.source == "upstream" else TOPIC_ALIASES.get(topic_id)
         if canonical:
-            topic_info = OFFICIAL_BY_ID[canonical]
+            topic_info = {**OFFICIAL_BY_ID.get(canonical, {}),
+                          **(entry.model_dump(exclude={"enabled", "pinned"}) if entry else {})}
             page = contents.page(owner, upstream_topic=canonical, limit=limit, cursor=cursor)
             with db.session() as session:
                 local = local_official_topic(session, canonical)
@@ -585,6 +593,10 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     def admin_script():
         # Windows registry MIME mappings can incorrectly label .js as text/plain.
         return FileResponse(ROOT / "admin/app.js", media_type="application/javascript")
+
+    @app.get("/admin/featured.js", include_in_schema=False)
+    def featured_script():
+        return FileResponse(ROOT / "admin/featured.js", media_type="application/javascript")
 
     @app.get("/admin/dashboard.js", include_in_schema=False)
     def admin_dashboard_script():

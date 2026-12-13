@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, func, select
 
+from . import featured
 from .auth import password_hash, password_valid
 from .runtime_config import ConfigUpdate, RuntimeConfigService, configuration_snapshot
 from .schemas import Envelope, LoginRequest, TimeRangeRequest
@@ -146,6 +147,14 @@ def make_admin_router(db, config, jobs, dashboards=None, releases=None):
         return auth.authenticate(authorization)
 
     Admin = Annotated[Administrator, Depends(administrator)]
+
+    @router.get("/featured", response_model=Envelope[dict])
+    def featured_topics(admin: Admin):
+        return Envelope(data=featured.inspect(db, config.settings.environment == "production"))
+
+    @router.put("/featured", response_model=Envelope[dict])
+    def update_featured(payload: featured.Featured, admin: Admin):
+        return Envelope(data=featured.publish(db, payload, admin.username))
 
     @router.get("/feedback", response_model=Envelope[dict])
     def feedback_list(admin: Admin, offset: int = Query(0, ge=0), resolved: bool = False):

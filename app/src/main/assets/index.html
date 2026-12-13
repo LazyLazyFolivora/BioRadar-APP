@@ -204,7 +204,7 @@
       <!-- Pinned AI Input Bar (Tab 3 only) -->
       <div id="aiInputDock" class="ai-input-dock" style="display:none;">
         <div class="ai-input-box">
-          <input id="aiInput" type="text" aria-label="输入问题" placeholder="输入问题，如：对比苏沪 ADC" onkeydown="if(event.key==='Enter'&&!event.isComposing) sendCustomAsk()" />
+          <input id="aiInput" maxlength="6000" type="text" aria-label="输入问题" placeholder="输入问题，如：对比苏沪 ADC" onkeydown="if(event.key==='Enter'&&!event.isComposing) sendCustomAsk()" />
         </div>
         <button class="ai-send-btn" aria-label="发送" onclick="sendCustomAsk()">↑</button>
       </div>
@@ -325,7 +325,7 @@
             <div><h1>欢迎使用药研雷达</h1><p>医药情报与专题研究平台</p></div>
           </div>
           <section class="login-card">
-          <div class="notice" id="loginInstructions">使用移动端账号登录。也可以手动切换到离线演示。</div>
+          <div class="notice" id="loginInstructions">使用 BioRadar 账号登录。</div>
           <form onsubmit="connectApi(event)">
             <label class="form-label" for="username" id="loginAccountLabel">账号</label>
             <input id="username" placeholder="请输入账号" class="form-field" autocomplete="username" required />
@@ -344,7 +344,6 @@
           <button class="text-button" id="switchLoginMode" type="button" onclick="toggleLoginMode()" hidden>切换登录方式</button>
           <a class="text-button" id="campusLoginHelp" href="https://id.cpu.edu.cn/sso/login" hidden>学校认证页面 ↗</a>
           <button class="text-button" id="logoutCampusButton" type="button" onclick="logoutCampus()" hidden>退出校园登录</button>
-          <button class="text-button" onclick="setDemoMode()">切回内置演示</button>
           </section>
           <div class="inline-status" id="environmentBadge">尚未登录</div>
           <div class="inline-status" role="status" id="connectStatus"></div>

@@ -156,6 +156,7 @@ function openTopicComposer(template = null) {
 function officialTopicRow(topic) {
   const row = button('', () => openOfficialTopic(topic), 'official-row');
   row.dataset.topic = topic.topic_id;
+  if (Number.isInteger(topic.cover)) row.dataset.cover = String(topic.cover);
   row.append(node('span','official-copy', node('strong','',topic.label),
     node('small','',topic.description || list(topic.labels).join('、'))),
     node('span','official-arrow','›'), node('span','official-art'));
@@ -410,7 +411,7 @@ async function renderReaderTopics(background = false, loaded = null){
           node('section','official-list', ...[banner, ...official].filter(Boolean).map(officialTopicRow)),
         hosted,
         ...items.map(item=>readerTopicCard(item,view==='mine')),
-        !hosted&&!items.length&&(view==='mine'||!official.length)&&notice(view==='mine'?'还没有定制专题。点击右上角“定制专题”，告诉我们你想研究什么。':'暂无可阅读的推荐专题。'),
+        !hosted&&!items.length&&(view==='mine'||(!banner&&!official.length))&&notice(view==='mine'?'还没有定制专题。点击右上角“定制专题”，告诉我们你想研究什么。':'暂无可阅读的推荐专题。'),
         node('div','form-row content-actions',offset>0&&button('上一页',()=>{state.topicOffset=Math.max(0,offset-8);renderReports();}),
           response.data.next_offset!=null&&button('下一页',()=>{state.topicOffset=response.data.next_offset;renderReports();})));
       const stopHosted = hosted ? mountHostedTopics(hosted, serial) : null;

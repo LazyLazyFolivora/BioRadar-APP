@@ -138,6 +138,19 @@ def compile_view(job: GenerationJob) -> dict:
     }
 
 
+def upstream_membership(key):
+    aliases = topic_aliases(key)
+    return or_(
+        ContentRevision.document_json.contains({"upstream_topics": [key]}),
+        select(ContentCitation.content_id).where(
+            ContentCitation.content_id == Content.id,
+            ContentCitation.revision == Content.current_revision,
+            or_(ContentCitation.snapshot_json["topic_id"].as_string().in_(aliases),
+                ContentCitation.snapshot_json["watchlist_ids"].contains([key])),
+        ).correlate(Content).exists(),
+    )
+
+
 class ContentService:
     def __init__(self, db: Database, config: Configuration):
         self.db, self.config = db, config
@@ -316,15 +329,7 @@ class ContentService:
                 ContentRevision.document_json.contains({"entity_tags": [{"tag_id": entity_tag}]})
             )
         if upstream_topic:
-            aliases = topic_aliases(upstream_topic)
-            base = base.where(Content.source == "platform", or_(
-                ContentRevision.document_json.contains({"upstream_topics": [upstream_topic]}),
-                select(ContentCitation.content_id).where(
-                    ContentCitation.content_id == Content.id,
-                    ContentCitation.revision == Content.current_revision,
-                    ContentCitation.snapshot_json["topic_id"].as_string().in_(aliases),
-                ).exists(),
-            ))
+            base = base.where(Content.source == "platform", upstream_membership(upstream_topic))
         elif entity_tag is not None:
             base = base.where(visible(Content, owner))
         elif topic_id:
@@ -588,12 +593,14 @@ class TopicService:
     def import_presets(self):
         from .runtime_config import ConfigDocument, sync_topics
         from .storage import AdminConfiguration
+        from .featured import seed
 
         with self.db.session.begin() as session:
             session.execute(text("SELECT pg_advisory_xact_lock(48131620)"))
             stored = session.get(AdminConfiguration, 1)
             presets = ConfigDocument.model_validate(stored.data).presets if stored else self.config.presets
             sync_topics(session, presets)
+            seed(session)
         return len(presets)
 
     def schedule(self, *, force: bool = False) -> list[str]:

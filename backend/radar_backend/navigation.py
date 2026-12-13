@@ -49,7 +49,7 @@ for canonical, aliases in (
 
 
 def topic_aliases(canonical):
-    return [name for name, target in TOPIC_ALIASES.items() if target == canonical]
+    return [name for name, target in TOPIC_ALIASES.items() if target == canonical] or [canonical]
 
 
 def local_official_topic(session, canonical):

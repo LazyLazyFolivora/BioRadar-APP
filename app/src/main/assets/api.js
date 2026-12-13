@@ -139,12 +139,13 @@ const mobileApi = (() => {
     });
   }
 
-  function useCampus(data) {
+  function useSession(data) {
     if (!data?.token || !data.user?.user_id) throw new Error('校园认证服务未返回有效会话。');
-    const origin = window.AndroidMobile.campusOrigin();
+    const campus = !data.local_session;
+    const origin = campus ? window.AndroidMobile.campusOrigin() : defaultOrigin;
     connection = {
-      origin, token: data.token, user: data.user.name, accountId: data.user.user_id,
-      campus: true, expiresAt: data.expires_at, capabilities: {...data.capabilities, document_contract: true},
+      origin, token: data.token, user: data.user.display_name || data.user.name, accountId: data.user.user_id,
+      campus, expiresAt: data.expires_at, capabilities: {...data.capabilities, document_contract: true},
       mediaSession: window.AndroidMobile.setMediaSession?.(origin, data.token)
     };
     demoMode = false;
@@ -161,15 +162,22 @@ const mobileApi = (() => {
     if (campusRefresh) return campusRefresh;
     const epoch = connectionEpoch;
     campusRefresh = campusCall('campusRestore').then(data => {
-      return data && epoch === connectionEpoch ? useCampus(data) : null;
+      if (epoch !== connectionEpoch) return null;
+      if (!data && connection?.campus) throw requestError('校园登录已过期', 401);
+      return data ? useSession(data) : null;
     }).catch(error => {
       if (error.httpStatus === 401 && epoch === connectionEpoch && connection?.campus) {
-        connection = null;
-        window.AndroidMobile.setMediaSession?.('', '');
+        expireSession(connection);
       }
       throw error;
     }).finally(() => { campusRefresh = null; });
     return campusRefresh;
+  }
+
+  function expireSession(session) {
+    if (!session || session !== connection) return;
+    mobileApi.disconnect();
+    window.dispatchEvent(new Event('bio-session-expired'));
   }
 
   async function remote(base, token, path, params, body, signal) {
@@ -415,26 +423,19 @@ const mobileApi = (() => {
       const data = await campusCall('campusLogin', username, password, captcha);
       if (epoch !== connectionEpoch) throw new Error('连接已切换，请重试。');
       if (data?.captcha) return data;
-      return useCampus(data);
+      return useSession(data);
     },
     restoreCampus,
-    disconnect() {
+    disconnect(clearSaved = true) {
+      if (clearSaved) window.AndroidMobile?.clearSavedSession?.();
       window.AndroidMobile?.clearCalendarAlerts?.();
       ++connectionEpoch;
       connection = null;
       window.AndroidMobile?.setMediaSession?.('', '');
     },
     async logoutCampus() {
-      this.disconnect();
+      this.disconnect(false);
       await campusCall('campusLogout');
-    },
-    enableDemo() {
-      window.AndroidMobile?.clearCalendarAlerts?.();
-      ++connectionEpoch;
-      if (window.AndroidMobile?.campusOrigin?.()) campusCall('campusLogout').catch(() => {});
-      connection = null;
-      demoMode = true;
-      window.AndroidMobile?.setMediaSession?.('', '');
     },
     linkedImageUrl(handle) {
       if (connection?.mediaSession && /^(?:[0-9a-f]{64}|m-[0-9]{1,18})$/.test(handle)) {
@@ -448,9 +449,16 @@ const mobileApi = (() => {
       const demo = demoMode;
       if (body && (session || demo)) await checkSubmittedContent(path, body);
       if (session !== connection || demo !== demoMode) throw new Error('连接已切换，请重试。');
-      if (connection) return remote(connection.origin, connection.token, path, params, body, signal);
+      if (session) {
+        try {
+          return await remote(session.origin, session.token, path, params, body, signal);
+        } catch (error) {
+          if (error.httpStatus === 401) expireSession(session);
+          throw error;
+        }
+      }
       if (demoMode) return offline(path, params, body);
-      throw new Error('请在我的 → 配置中登录，或开启离线演示。');
+      throw new Error('请在我的 → 配置中登录。');
     },
     readLocal, writeLocal
   };

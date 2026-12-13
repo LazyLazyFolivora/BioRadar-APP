@@ -362,6 +362,54 @@ class LibraryTests(unittest.TestCase):
         with self.db.session() as session:
             self.assertEqual(local_official_topic(session, canonical).id, curated["topic_id"])
 
+    def test_featured_directory_and_membership(self):
+        from types import SimpleNamespace
+
+        self.topics.import_presets()
+        with self.db.session.begin() as session:
+            local = Topic(source="platform", title="本地专题", prompt="研究")
+            private = Topic(source="user", owner_user_id="A", title="私人专题", prompt="研究")
+            session.add_all([local, private])
+            session.flush()
+            report = Content(kind="topic_report", source="platform", topic_id=local.id,
+                             requested_at=now(), published_at=now(), dedupe_key="new-report")
+            session.add(report)
+            session.flush()
+            session.add(ContentRevision(content_id=report.id, revision=1, title="示例报告", summary="摘要",
+                body="正文", sections_json=[], coverage_json={}, document_json={"upstream_topics": ["new_watch"]}))
+        route = "/api/v1/admin/featured"
+        prefix = "/api/v1/mobile"
+        with TestClient(create_app(self.settings, self.db)) as client:
+            self.assertEqual(client.get(route).status_code, 401)
+            with patch("radar_backend.admin.AdminAuth.authenticate", return_value=SimpleNamespace(username="editor")), \
+                    patch("radar_backend.auth.Auth.user", return_value="A"):
+                initial = client.get(route).json()["data"]
+                self.assertEqual(len(initial["items"]), 5)
+                self.assertNotIn(private.id, [x["topic_id"] for x in initial["choices"]])
+                payload = {"revision":initial["revision"], "automatic":True, "items":[
+                    {"source":"local", "topic_id":private.id, "label":"平台报告"},
+                    {"source":"upstream", "topic_id":"new_watch", "label":"新精选", "cover":3, "pinned":True},
+                    {**initial["items"][0], "enabled":False}]}
+                self.assertEqual(client.put(route, json=payload).status_code, 422)
+                payload["items"][0]["topic_id"] = local.id
+                client.put(route, json=payload).raise_for_status()
+                self.assertEqual(client.put(route, json=payload).status_code, 409)
+                self.topics.import_presets()
+                stats = client.get(route).json()["data"]["stats"]
+                for key in ("new_watch",local.id):
+                    self.assertEqual(stats[key]["count"], 1)
+                    result = client.get(prefix+"/feed", params={"topic_id":key,"page":1})
+                    self.assertEqual(result.json()["data"]["items"][0]["title"], "示例报告")
+                directory = prefix + "/topics?directory=true&view=recommended"
+                result = client.get(directory).json()["data"]
+                self.assertIsNone(result["judgment_banner"])
+                self.assertEqual([item["topic_id"] for item in result["official_topics"]], ["new_watch",local.id])
+                self.assertEqual(result["live_topics"], [])
+                self.assertEqual(client.get(prefix+"/topics/new_watch").json()["data"]["title"], "新精选")
+                client.put(route, json={"revision":1, "automatic":False, "items":[]}).raise_for_status()
+                result = client.get(directory).json()["data"]
+                self.assertFalse(result["official_topics"] or result["live_topics"] or result["judgment_banner"])
+
     def test_keyword_search_mobile_routes(self):
         self.source()
         prefix = "/api/v1/mobile"

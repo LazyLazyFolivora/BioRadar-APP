@@ -23,11 +23,13 @@ final class CampusDevice {
     private static final String ALIAS = "bioradar.campus.device.v1";
     private final SharedPreferences storage;
     private final String origin;
+    private final String apiOrigin;
     private CampusSso pendingLogin;
     private String pendingUser;
     private long pendingUntil;
 
     CampusDevice(Context context) {
+        apiOrigin = context.getString(R.string.api_origin);
         origin = context.getString(R.string.campus_auth_origin);
         storage = context.getSharedPreferences("campus-device", Context.MODE_PRIVATE);
     }
@@ -55,11 +57,36 @@ final class CampusDevice {
         return exchange("/auth/school", new JSONObject().put("portal_token", portalToken));
     }
 
+    synchronized void rememberLocal(String body) throws Exception {
+        JSONObject envelope = new JSONObject(body);
+        JSONObject data = envelope.getJSONObject("data");
+        if (!"normal".equals(envelope.optString("status")) || data.getString("token").isEmpty()
+                || data.getJSONObject("user").getString("user_id").isEmpty()) {
+            throw new IOException("登录信息不完整");
+        }
+        long ttl = data.getLong("expires_in");
+        if (ttl <= 0) throw new IOException("登录会话已过期");
+        data.put("expires_at", System.currentTimeMillis() / 1000 + ttl);
+        saveSession(new JSONObject().put("local", true).put("origin", apiOrigin).put("data", data));
+    }
+
     synchronized JSONObject restore() throws Exception {
-        if (origin.isEmpty()) return new JSONObject().put("status", 204);
-        String saved = readRefresh();
-        if (saved.isEmpty()) return new JSONObject().put("status", 204);
-        JSONObject result = exchange("/auth/refresh", new JSONObject().put("refresh_token", saved));
+        JSONObject saved = readSession();
+        JSONObject data = saved.optJSONObject("data");
+        boolean local = saved.optBoolean("local");
+        long now = System.currentTimeMillis() / 1000;
+        if (data != null && data.optLong("expires_at") > now + (local ? 0 : 60)
+                && (!local || apiOrigin.equals(saved.optString("origin")))) {
+            data.put("local_session", local);
+            JSONObject envelope = new JSONObject().put("status", "normal").put("data", data);
+            return new JSONObject().put("status", 200).put("body", envelope.toString());
+        }
+        String refresh = saved.optString("refresh");
+        if (local || origin.isEmpty() || refresh.isEmpty()) {
+            if (saved.length() > 0) forget();
+            return new JSONObject().put("status", 204);
+        }
+        JSONObject result = exchange("/auth/refresh", new JSONObject().put("refresh_token", refresh));
         if (result.getInt("status") == 401) forget();
         return result;
     }
@@ -67,7 +94,7 @@ final class CampusDevice {
     synchronized JSONObject logout() throws Exception {
         pendingLogin = null;
         pendingUser = null;
-        String saved = readRefresh();
+        String saved = readSession().optString("refresh");
         forget();
         if (origin.isEmpty() || saved.isEmpty()) return new JSONObject().put("status", 204);
         return exchange("/auth/logout", new JSONObject().put("refresh_token", saved));
@@ -104,8 +131,8 @@ final class CampusDevice {
                 }
                 String refresh = data.getString("refresh_token");
                 if (!refresh.matches("[A-Za-z0-9_-]{30,100}")) throw new IOException("设备会话格式无效");
-                saveRefresh(refresh);
                 data.remove("refresh_token");
+                saveSession(new JSONObject().put("refresh", refresh).put("data", data));
             }
             return new JSONObject().put("status", 200).put("body", envelope.toString());
         } finally {
@@ -124,30 +151,33 @@ final class CampusDevice {
         return generator.generateKey();
     }
 
-    private void saveRefresh(String refresh) throws Exception {
+    private void saveSession(JSONObject session) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key());
         cipher.updateAAD(origin.getBytes(StandardCharsets.UTF_8));
         String iv = Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP);
-        String data = Base64.encodeToString(cipher.doFinal(refresh.getBytes(StandardCharsets.UTF_8)), Base64.NO_WRAP);
+        String data = Base64.encodeToString(cipher.doFinal(session.toString().getBytes(StandardCharsets.UTF_8)), Base64.NO_WRAP);
         if (!storage.edit().putString("session", iv + "." + data).commit()) {
             throw new IOException("未能保存此设备的登录会话");
         }
     }
 
-    private String readRefresh() {
+    private JSONObject readSession() {
         String[] saved = storage.getString("session", "").split("\\.", 2);
-        if (saved.length != 2) return "";
+        if (saved.length != 2) return new JSONObject();
         try {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, Base64.decode(saved[0], Base64.NO_WRAP)));
             cipher.updateAAD(origin.getBytes(StandardCharsets.UTF_8));
-            return new String(cipher.doFinal(Base64.decode(saved[1], Base64.NO_WRAP)), StandardCharsets.UTF_8);
+            String plain = new String(cipher.doFinal(Base64.decode(saved[1], Base64.NO_WRAP)), StandardCharsets.UTF_8);
+            // Earlier builds stored only the encrypted campus refresh token.
+            if (plain.matches("[A-Za-z0-9_-]{30,100}")) return new JSONObject().put("refresh", plain);
+            return new JSONObject(plain);
         } catch (Exception invalidStorage) {
             forget();
-            return "";
+            return new JSONObject();
         }
     }
 
-    private void forget() { storage.edit().remove("session").commit(); }
+    synchronized void forget() { storage.edit().remove("session").commit(); }
 }

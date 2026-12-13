@@ -23,11 +23,11 @@ const descriptions = {
 };
 const labels = {draft:"待审核",published:"已发布",rejected:"已退回",withdrawn:"已下架",queued:"排队中",running:"生成中",succeeded:"已完成",failed:"失败",brief:"快讯",topic:"专题",topic_report:"专题报告",compile:"配方编译",demo:"演示数据"};
 Object.assign(names,{usercontents:'用户内容',publicationrules:'发布白名单'});
-Object.assign(names,{dashboard:'态势看板'});
+Object.assign(names,{featured:'官方精选',dashboard:'态势看板'});
 Object.assign(names,{feedback:'用户反馈',calendar:'日历同步'});
 Object.assign(names,{appupdates:'安卓版本'});
 Object.assign(descriptions,{appupdates:'上传 APK、配置当前发布版本与更新说明。'});
-Object.assign(descriptions,{dashboard:'维护看板数据与展示属性，发布到内存缓存供 App 获取。'});
+Object.assign(descriptions,{featured:'管理 App 专题页的推荐入口、展示顺序和内容来源。',dashboard:'维护看板数据与展示属性，发布到内存缓存供 App 获取。'});
 Object.assign(descriptions,{feedback:'查看移动端提交的意见和文章问题。',calendar:'查看历史月份回填进度、各数据源的同步时间与覆盖范围。'});
 Object.assign(descriptions,{usercontents:'查看用户原稿，审核是否公开。审核不影响本人阅读自己的结果。',publicationrules:'按用户和内容类型配置免人工审核；仅对启用后提交的新任务生效。'});
 labels.pending='待审核';
@@ -131,10 +131,10 @@ async function renderPage() {
     }
   }
   $("#page-title").textContent=names[page];$("#breadcrumb").textContent=names[page];$("#page-description").textContent=descriptions[page];
-  $("#page-eyebrow").textContent={overview:"WORKSPACE",contents:"EDITORIAL REVIEW",usercontents:"USER CONTENT",publicationrules:"PUBLICATION RULES",presets:"RESEARCH PROGRAMS",library:"TOPIC LIBRARY",jobs:"GENERATION TASKS",skills:"RESEARCH METHODS",settings:"CONFIGURATION",audit:"AUDIT LOG",feedback:"FEEDBACK",calendar:"CALENDAR"}[page];
+  $("#page-eyebrow").textContent={overview:"WORKSPACE",contents:"EDITORIAL REVIEW",usercontents:"USER CONTENT",publicationrules:"PUBLICATION RULES",presets:"RESEARCH PROGRAMS",library:"TOPIC LIBRARY",jobs:"GENERATION TASKS",skills:"RESEARCH METHODS",settings:"CONFIGURATION",audit:"AUDIT LOG",featured:"FEATURED TOPICS",feedback:"FEEDBACK",calendar:"CALENDAR"}[page];
   const host=$("#page-content");clear(host,el("div",{class:"loading"},"正在加载…"));
   try{
-    const view=await ({overview:overview,contents:contents,usercontents:userContents,publicationrules:publicationRules,presets:presets,library:library,jobs:jobs,skills:skills,settings:settings,audit:audit,dashboard:()=>DashboardEditor.render(),appupdates:()=>AppReleases.render(),feedback:readerFeedback,calendar:calendarStatus}[page])();
+    const view=await ({overview:overview,contents:contents,usercontents:userContents,publicationrules:publicationRules,presets:presets,library:library,jobs:jobs,skills:skills,settings:settings,audit:audit,featured:()=>featuredEditor(),dashboard:()=>DashboardEditor.render(),appupdates:()=>AppReleases.render(),feedback:readerFeedback,calendar:calendarStatus}[page])();
     if(version===pageVersion)clear(host,view);
   }catch(error){
     if(version===pageVersion)clear(host,el("div",{class:"error-panel",role:"alert"},el("strong",{},"加载失败"),el("p",{},error.message),button("重新加载",()=>renderPage())));
@@ -572,6 +572,8 @@ async function settings() {
   const form=el("form",{},
     el("div",{class:"notice info"},"配置存入 PostgreSQL，对后续任务生效。正在执行的任务保留提交时的配置。连接或凭据改变后，旧排队任务会失败并提示重试。"),
     panel("上游数据连接","所有业务数据从 MCP 获取。演示模式只用于验证流程。",el("div",{class:"form-grid"},
+      el("div",{class:"wide"},el("strong",{},"问雷达与托管专题 · "),
+        credentials.app_service_token_set ? "已配置服务凭据" : "尚未配置。请在服务器设置 BIORADAR_APP_SERVICE_TOKEN 并重启后端。"),
       selectField("MCP 模式","mcp_mode",[["fixture","演示数据"],["http","真实 MCP / Streamable HTTP"]],c.mcp_mode),
       field("MCP 服务地址","mcp_url",c.mcp_url,{placeholder:"https://upstream.example/mcp"}),
       el("div",{class:"wide"},field("当前生效的 MCP 认证头","effective_mcp_headers",credentials.mcp_headers||{},{textarea:true,readonly:true,hint:credentials.mcp_student_token_set?"Authorization 优先使用服务器的 BIORADAR_MCP_STUDENT_TOKEN；修改变量后重启后端生效。":"未设置 BIORADAR_MCP_STUDENT_TOKEN，使用已有认证头配置。"})),

@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 import httpx
 import jwt
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from .auth import Auth
 from .schemas import Envelope
@@ -26,6 +26,7 @@ MAX_SSE_BYTES = 4 * 1024 * 1024
 
 
 class HostedQuery(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     query: str = Field(min_length=1, max_length=6000)
 
 
@@ -131,6 +132,9 @@ async def ask(client, owner, query):
         async with client.stream("POST", "/api/v1/upstream/ask", json={"user_id": owner, "query": query},
                                  headers={"Accept": "text/event-stream"},
                                  timeout=httpx.Timeout(ASK_TIMEOUT, connect=10)) as response:
+            if response.status_code in (401, 403):
+                logger.warning("hosted_ask_service_auth_failed status=%d", response.status_code)
+                raise HTTPException(503, "问雷达服务授权不可用，请联系管理员")
             if response.status_code != 200:
                 raise upstream_error(response.status_code)
             if not response.headers.get("content-type", "").lower().startswith("text/event-stream"):
@@ -147,7 +151,7 @@ async def ask(client, owner, query):
                     result = data
                 elif event == "done":
                     completed = data.get("status") == "completed"
-                    if completed and result is not None:
+                    if completed and session_id and result is not None:
                         return result
                     break
                 elif event == "error":

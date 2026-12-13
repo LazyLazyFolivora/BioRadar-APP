@@ -84,6 +84,17 @@ class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
         assert len(seen) == 5
 
 
+    async def test_ask_rejects_incomplete_stream_and_unavailable_service_credentials(self):
+        for status in (200, 401, 403):
+            def handler(request):
+                return httpx.Response(status, headers={"Content-Type": "text/event-stream"},
+                    text='event: result\ndata: {}\n\nevent: done\ndata: {"status":"completed"}\n\n')
+
+            async with httpx.AsyncClient(base_url="https://test", transport=httpx.MockTransport(handler)) as client:
+                with self.assertRaises(hosted_upstream.HTTPException) as error:
+                    await hosted_upstream.ask(client, "owner", "问题")
+                self.assertEqual(error.exception.status_code, 502 if status == 200 else 503)
+
     async def test_cancelling_answer_stops_same_session_and_retries_pending(self):
         started = asyncio.Event()
         stops = []

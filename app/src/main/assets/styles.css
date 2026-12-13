@@ -581,7 +581,17 @@ button:disabled { cursor:default; opacity:.55; }
 .search-section:empty { display:none; }
 .search-section h2 { margin:0 0 8px; color:var(--navy); font-size:14px; }
 .search-entry { display:block; margin:8px 0; padding:12px; overflow-wrap:anywhere; }
-.search-entry p { margin:8px 0; line-height:1.6; }
+#searchOverlay .search-entry .content-title {
+  display:block; width:100%; padding:0; margin:0; text-align:left;
+  color:var(--text-1); font-size:clamp(13px,3.55vw,17px); font-weight:600;
+  line-height:1.45; letter-spacing:.32px; white-space:normal; overflow-wrap:anywhere;
+}
+.search-entry button.content-title {
+  -webkit-appearance:none; appearance:none; background:none; border:0; box-shadow:none; cursor:pointer;
+}
+#searchOverlay .search-entry button.content-title:active { color:var(--mobile-blue); }
+.search-entry button.content-title:focus-visible { outline:2px solid var(--mobile-blue); outline-offset:3px; }
+.search-entry p { margin:8px 0 0; font-size:clamp(12px,3vw,15px); color:#485463; line-height:1.6; }
 .search-entry a,.search-ask { display:inline-block; padding:12px 0; }
 #objectOverlay { z-index:45; }
 #mcpBuilderOverlay { z-index:50; }
@@ -1129,10 +1139,10 @@ body,button,input,select,textarea {font-family:var(--font-sans)}
 .official-copy small {font-size:clamp(10px,2.95vw,14px);color:#4c5664}
 .official-arrow {font-size:19px;color:#8895a0}
 .official-art {aspect-ratio:2;border-radius:6px;background:url("topic-0.webp") center / cover no-repeat}
-[data-topic="multi_target"] .official-art {background-image:url("topic-1.webp")}
-[data-topic="glp1_metabolic"] .official-art {background-image:url("topic-2.webp")}
-[data-topic="adc_global"] .official-art {background-image:url("topic-3.webp")}
-[data-topic="jiangsu_pharma"] .official-art {background-image:url("topic-4.webp")}
+[data-topic="multi_target"]:not([data-cover]) .official-art, [data-cover="1"] .official-art {background-image:url("topic-1.webp")}
+[data-topic="glp1_metabolic"]:not([data-cover]) .official-art, [data-cover="2"] .official-art {background-image:url("topic-2.webp")}
+[data-topic="adc_global"]:not([data-cover]) .official-art, [data-cover="3"] .official-art {background-image:url("topic-3.webp")}
+[data-topic="jiangsu_pharma"]:not([data-cover]) .official-art, [data-cover="4"] .official-art {background-image:url("topic-4.webp")}
 .recommended-report {display:grid;gap:9px;padding:12px}
 .recommended-head,.recommended-time,.recommended-tags {display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .recommended-head {justify-content:space-between;border-bottom:1px solid #e3e9f2;padding-bottom:10px;font-size:16px}
@@ -1209,8 +1219,7 @@ body,button,input,select,textarea {font-family:var(--font-sans)}
 .password-field:after {content:"";position:absolute;left:19px;top:calc(50% - 10px);width:6px;height:6px;border:1.5px solid #293d50;border-radius:5px 5px 0 0}
 #revealPassword {position:absolute;right:1px;top:0;width:44px;height:100%;background:none;border:0;color:#2b3849}
 #revealPassword[aria-pressed=true] {color:#157bd6}
-#settingsOverlay #connectButton,.login-card button[onclick="setDemoMode()"] {width:100%;border-radius:12px;background:linear-gradient(110deg,#4c9bf1,#3286e2);margin:12px 0 0;font-size:15px;font-weight:600;min-height:42px}
-.login-card button[onclick="setDemoMode()"] {background:#e4f1ff;color:#1679d4;margin:0}
+#settingsOverlay #connectButton {width:100%;border-radius:12px;background:linear-gradient(110deg,#4c9bf1,#3286e2);margin:12px 0 0;font-size:15px;font-weight:600;min-height:42px}
 #settingsOverlay :is(#environmentBadge,#connectStatus) {position:relative;z-index:1;text-align:center;margin-top:16px}
 #tab-ask .ai-top {align-items:start}
 #tab-ask .ai-title-wrap {text-align:left}

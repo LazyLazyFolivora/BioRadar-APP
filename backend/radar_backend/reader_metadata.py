@@ -47,8 +47,8 @@ def project_cards(cards):
         if isinstance(column, str) and column and column not in columns:
             columns.append(column)
         for topic in [card.get("topic_id"), *(card.get("watchlist_ids") or [])]:
-            if isinstance(topic, str) and topic in TOPIC_ALIASES:
-                topics.add(TOPIC_ALIASES[topic])
+            if isinstance(topic, str) and 0 < len(topic) <= 128:
+                topics.add(TOPIC_ALIASES.get(topic, topic))
         preprint |= bool(card.get("preprint_notice") or card.get("is_preprint") is True)
         for comment in card.get("commentary") or []:
             if isinstance(comment, dict) and isinstance(comment.get("commentary_id"), str):
