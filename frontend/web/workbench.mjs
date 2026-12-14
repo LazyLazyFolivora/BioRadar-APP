@@ -199,6 +199,10 @@ export function mountWorkbench(ui) {
     const activeKey = () => [key, legacy].find(candidate => Object.hasOwn(bookmarks, candidate));
     const element = button('', 'bookmark', () => {
       const existing = activeKey();
+      if(!sample && gateway.connected) {
+        void gateway.request('docs/'+segment(id)+'/favorites/state',{body:{enabled:!existing}})
+          .catch(()=>console.warn('收藏状态未同步至服务器'));
+      }
       if (existing) delete bookmarks[existing];
       else bookmarks[key] = bookmarkRecord(item, id, kind, sample, accountId);
       save('bioradar.workbench.favorites', bookmarks);
@@ -265,7 +269,16 @@ export function mountWorkbench(ui) {
     return card;
   }
 
+  function activity(doc_id,kind,dwell_ms) {
+    if (!gateway.connected || demo || !doc_id) return;
+    const event={event_id:crypto.randomUUID(),doc_id,kind,dwell_ms};
+    void gateway.request('me/events',{body:{events:[event]}}).catch(()=>console.warn('未能记录阅读行为'));
+  }
   function renderPulseFeed(list, items) {
+    if(gateway.connected && !feed.mine && !demo) {
+      list.replaceChildren(...items.map(item=>feedCard(item,'article',false,{date:item.published_at?.slice(0,10)})));
+      return;
+    }
     const days = new Map();
     for (const item of items) {
       const raw = item.disclosed_date_cst || item.published_at || '';
@@ -390,6 +403,14 @@ export function mountWorkbench(ui) {
       pulseQuery = ''; pulseNature = ''; pulseTrack = ''; pulseScope = {};
       feed.column = ''; feed.label = ''; feed.cursors = ['']; renderRoute();
     }
+    const seen=new Set();
+    const observer=window.IntersectionObserver && gateway.connected ? new IntersectionObserver(entries=>{
+      for(const entry of entries) if(entry.intersectionRatio>=0.5 && !document.hidden && !signal.aborted) {
+        const id=entry.target.querySelector('[data-pulse-document]')?.dataset.pulseDocument;
+        if(id&&!seen.has(id)){seen.add(id);activity(id,'impression');}
+      }
+    },{threshold:0.5}) : null;
+    signal.addEventListener('abort',()=>observer?.disconnect(),{once:true});
     function updateList() {
       const query = pulseQuery.trim().toLowerCase();
       const shown = items.filter(item => {
@@ -411,7 +432,9 @@ export function mountWorkbench(ui) {
       const chips = applied.map(label => tag(label, 'tag--info'));
       selected.replaceChildren(...chips);
       if (hasFilters) selected.append(clear || button('清除筛选', 'pulse-clear', clearFilters));
+      observer?.disconnect();
       renderPulseFeed(list, shown);
+      list.querySelectorAll('.pulse-card').forEach(card=>observer?.observe(card));
       if (!shown.length) list.append(message(items.length ? '当前筛选条件下没有资讯。' :
         envelope.message && envelope.message !== 'ok' ? envelope.message : '暂无已发布或生成的资讯。'));
     }
@@ -553,9 +576,9 @@ export function mountWorkbench(ui) {
     setDrawer('证据卷宗', ...sampleSignalContents(item));
   }
 
-  function openProvenance(id, sample = false) {
+  function openProvenance(id, sample = false, proof = null) {
     return drawerLoad('原件溯源', async signal => gateway.connected && !sample
-      ? gateway.request('provenance/' + segment(id), { signal })
+      ? (proof ? gateway.request('provenance/hosted',{signal,body:{version_id:id,proof}}) : gateway.request('provenance/' + segment(id), { signal }))
       : { data: (await fixtures)?.provenance[id] }, envelope => {
       const record = envelope.data;
       if (!record) return [message('当前范围内没有可展示的原件。')];
@@ -698,6 +721,7 @@ export function mountWorkbench(ui) {
         node('h4', '', group.title), ...asList(group.lines).map(line => text(line)))),
       ...sourceRows);
     evidence.firstElementChild.style.textAlign = 'right';
+    evidence.addEventListener('toggle',()=>{if(evidence.open)activity(id,'evidence');});
     return [availability(envelope), documentData.withdrawn && message('本文已撤回。'),
       evidence, node('h1', 'evidence-title', documentData.title), text(documentData.published_at, 'prov'),
       ...changes, ...asList(documentData.blocks).flatMap((block,i) =>
@@ -1021,6 +1045,81 @@ export function mountWorkbench(ui) {
       node('div', 'ask-heading-visual', canvas, viewRadar));
   }
 
+  function liveAsk(input,send,form,answer) {
+    const signal=routeTask.signal;
+    let thread=null, serial=0;
+    const log=node('div');
+    function turn(question,result) {
+      const refs=asList(result.citations);
+      const blocks=[...asList(result.answer_blocks),...asList(result.facts),...asList(result.clues)];
+      return node('article','askans',text(question,'askans__q'),
+        ...blocks.map(block=>text(block.text||block.heading||block.title)),
+        ...refs.map((ref,i)=>ref.version_id && ref.provenance_proof
+          ? action('['+(i+1)+'] '+(ref.label||ref.title||'查看原件'),()=>openProvenance(ref.version_id,false,ref.provenance_proof))
+          : text(ref.label||ref.title,'prov')),
+        text(result.coverage_statement,'prov'));
+    }
+    async function show(id,before) {
+      if(send.disabled)return;
+      const seq=++serial;
+      try {
+        const {data}=await gateway.request('ask/history/'+segment(id),{signal, params:{before}});
+        if(seq!==serial||signal.aborted)return;
+        if(!before){
+          thread=data.can_follow?id:null;
+          answer.replaceChildren();
+          log.replaceChildren();
+          if(!data.can_follow)answer.append(message('这段对话已无法接续，请重新提问。'));
+        } else answer.querySelector('.earlier-turns')?.remove();
+        answer.prepend(...data.turns.map(item=>turn(item.question,item.answer)));
+        if(data.before)answer.prepend(button('查看更早问答','btn earlier-turns',()=>show(id,data.before)));
+      } catch(e) {if(seq===serial&&!signal.aborted)log.replaceChildren(message(e.message));}
+    }
+    async function recent(offset=0) {
+      if(send.disabled)return;
+      const seq=++serial;
+      try {
+        const {data}=await gateway.request('ask/history',{signal,params:{offset}});
+        if(seq!==serial||signal.aborted)return;
+        log.replaceChildren(...data.items.map(item=>row(action(item.question,()=>show(item.conversation_id)),
+          action('删除',async()=>{
+            if(send.disabled||!confirm('删除这段对话的全部问答？'))return;
+            try {
+              await gateway.request('ask/history/'+segment(item.conversation_id)+'/delete',{signal,body:{}});
+              if(thread===item.conversation_id){thread=null;answer.replaceChildren();}
+              recent();
+            } catch(e){if(!signal.aborted)log.replaceChildren(message(e.message));}
+          }))));
+        if(!data.items.length)log.append(message('还没有问答记录。'));
+        if(offset)log.append(action('上一页',()=>recent(offset-20)));
+        if(data.has_more)log.append(action('下一页',()=>recent(offset+20)));
+      } catch(e){if(!signal.aborted)log.replaceChildren(message(e.message));}
+    }
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      const query=input.value.trim();
+      if(!query||send.disabled)return;
+      serial++;
+      log.replaceChildren();
+      send.disabled=true;
+      input.value='';
+      const status=message('正在读取证据…');
+      answer.append(status);
+      try {
+        const {data}=await gateway.request('ask',{signal,body:{query,...(thread?{conversation_id:thread}:{})}});
+        if(signal.aborted)return;
+        thread=data.can_follow?data.conversation_id:null;
+        status.replaceWith(turn(query,data));
+      } catch(e){
+        if(e.status===410)thread=null;
+        if(!input.value)input.value=query;
+        if(!signal.aborted)status.replaceWith(message(e.message));
+      } finally {send.disabled=false;}
+    };
+    return [row(action('新对话',()=>{if(!send.disabled){serial++;thread=null;answer.replaceChildren();log.replaceChildren();input.value='';}}),
+      action('问答历史',()=>recent())),log,form,text('问答按账号保存，最后一轮后 7 天内可追问。','prov'),answer];
+  }
+
   function ask() {
     let mode = 'query';
     const input = node('input', 'workbench-input'); input.type = 'search'; input.placeholder = '输入问题，查看可核对的事实和线索';
@@ -1046,6 +1145,7 @@ export function mountWorkbench(ui) {
     }
     update();
     updateExamples();
+    if (gateway.connected && !demo) return liveAsk(input,send,form,answer);
     if (!fixtures) { input.disabled = send.disabled = true; return [controls, help, form, unavailable()]; }
     form.addEventListener('submit', async event => {
       event.preventDefault();
@@ -1209,6 +1309,18 @@ export function mountWorkbench(ui) {
         }
         if (!task.signal.aborted) {
           body.replaceChildren(...content.filter(Boolean));
+          if (gateway.connected && !demo) {
+            const owner=gateway.accountId;
+            let started=document.hidden?null:performance.now();
+            const finish=()=>{
+              if(started===null)return;
+              const ms=Math.min(3600000,Math.round(performance.now()-started));
+              started=null;
+              if(ms>=1000 && gateway.accountId===owner)activity(id,'dwell',ms);
+            };
+            document.addEventListener('visibilitychange',()=>{if(document.hidden)finish();else started=performance.now();},{signal:task.signal});
+            task.signal.addEventListener('abort',finish,{once:true});
+          }
           const title = body.querySelector('h1');
           if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
         }

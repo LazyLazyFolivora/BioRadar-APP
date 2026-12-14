@@ -359,7 +359,28 @@ async function refreshInAppNotifications() {
 setInterval(refreshInAppNotifications, 15000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshInAppNotifications(); });
 
+let homeViews, readingTimer;
+function sendActivity(doc_id,kind,dwell_ms) {
+  if (!mobileApi.connected || mobileApi.demo || !doc_id) return;
+  const event={event_id:requestUuid(),doc_id,kind,dwell_ms};
+  void mobileApi.request('/me/events',{body:{events:[event]}}).catch(()=>console.warn('未能记录阅读行为'));
+}
+function finishReading() {
+  if (!readingTimer) return;
+  const {id,start,account}=readingTimer;
+  readingTimer=null;
+  const ms=Math.min(3600000,Math.round(performance.now()-start));
+  if (ms>=1000 && account===mobileApi.accountId)sendActivity(id,'dwell',ms);
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) finishReading();
+  else if ($('contentOverlay').classList.contains('open')) {
+    const id=$('contentBody').querySelector('[data-document-id]')?.dataset.documentId;
+    if (id) readingTimer={id,start:performance.now(),account:mobileApi.accountId};
+  }
+});
 async function renderGeneratedFeed() {
+  homeViews?.disconnect();
   const serial = nextSerial('generated-feed');
   const target = $('pulseSignalList');
   const columns = Object.entries(readerColumns).map(([column_code, label]) => ({
@@ -425,6 +446,18 @@ async function renderGeneratedFeed() {
       feed.data?.deferred_notice && notice(feed.data.deferred_notice, 'coverage'),
       controls.childElementCount && controls
     ].filter(Boolean));
+    if (window.IntersectionObserver && mobileApi.connected && !mobileApi.demo) {
+      homeViews = new IntersectionObserver((entries,observer)=>{
+        for(const entry of entries) if(entry.intersectionRatio>=0.5 && !document.hidden && current('generated-feed',serial)) {
+          observer.unobserve(entry.target);
+          sendActivity(entry.target.dataset.impressionId,'impression');
+        }
+      },{threshold:0.5});
+      target.querySelectorAll('.feed-article').forEach((el,i)=>{
+        el.dataset.impressionId=articles[i].doc_id || articles[i].id;
+        homeViews.observe(el);
+      });
+    }
   } catch (error) {
     if (current('generated-feed', serial)) target.replaceChildren(notice(message(error), '', renderGeneratedFeed));
   }
@@ -507,6 +540,7 @@ function refreshWhileVisible(active, refresh, interval = 3000) {
 }
 
 function openContentPanel(title) {
+  finishReading();
   if (!readerRoutePending) readerTrail = [];
   readerRoutePending = false;
   stopContentRefresh();
@@ -523,6 +557,7 @@ function openContentPanel(title) {
 }
 
 function closeContentPanel() {
+  finishReading();
   const wasOpen = $('contentOverlay').classList.contains('open');
   readerTrail = []; readerRoutePending = false;
   stopContentRefresh();
@@ -628,15 +663,18 @@ async function shareArticle(article) {
   try {
     if (window.AndroidMobile?.shareSummary && text.length <= 16000) {
       AndroidMobile.shareSummary(text);
+      sendActivity(article.doc_id || article.id,'share');
       return;
     }
     if (typeof navigator.share === 'function') {
       await navigator.share({ title: article.title, text });
+      sendActivity(article.doc_id || article.id,'share');
       return;
     }
     if (navigator.clipboard) {
       await navigator.clipboard.writeText(text);
       toast('已复制分享内容');
+      sendActivity(article.doc_id || article.id,'share');
       return;
     }
   } catch (error) { if (error.name === 'AbortError') return; }
@@ -775,6 +813,7 @@ async function openGeneratedArticle(id, report = false) {
     const feedback = documentFeedback(article);
     const clean = !report && article.evidence_sections?.length > 0;
     const evidenceButton = clean && button('查看证据', () => {
+      sendActivity(id,'evidence');
       const dialog = node('dialog', 'brief-evidence');
       dialog.style.cssText = 'width:90%;max-width:36rem;max-height:80dvh;border:0;border-radius:16px;padding:18px;overflow:auto;overflow-wrap:anywhere';
       dialog.setAttribute('aria-label','查看证据');
@@ -832,6 +871,7 @@ async function openGeneratedArticle(id, report = false) {
       }
     }
     target.replaceChildren(body);
+    if (!document.hidden && !article.withdrawn) readingTimer={id,start:performance.now(),account:mobileApi.accountId};
     if (!report && mobileApi.readerActions && article.column_code) {
       const section = node('section', 'article-related', node('h3', '', '同栏目快讯'));
       const loadMore = async page => {

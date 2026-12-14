@@ -53,7 +53,7 @@ export function createMobileGateway(configured, {
     if (requestToken) headers.Authorization = 'Bearer ' + requestToken;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (key) headers['Idempotency-Key'] = key;
-    const timeout = AbortSignal.timeout(65000);
+    const timeout = AbortSignal.timeout(path === 'ask' ? 170000 : 65000);
     const response = await fetcher(url, {
       method: body === undefined ? 'GET' : 'POST', headers, credentials: 'omit',
       redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,

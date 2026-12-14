@@ -913,6 +913,86 @@ function setAiMode(mode) {
   const hint = $('aiModeHint');
   if (hint) hint.textContent = mode === 'deep' ? '围绕一个问题综合证据与线索' : '查询对象、事件和可核对的计数';
 }
+function renderAnswer(output,query,response) {
+    const answer=response.data || {};
+    const citations = new Map(list(answer.citations).map(item => [item.id || item.citation_id, item]));
+    const citationButton = (id, label) => {
+      const citation = citations.get(id);
+      return citation?.version_id ? button(label || citation.label || '查看原件', () => openProvenance(citation.version_id, citation.provenance_proof), 'cite-btn') : null;
+    };
+    const passages = values => node('ul', 'ai-list', list(values).map(part =>
+      node('li', '', part.text, list(part.citation_ids).map(id => citationButton(id)))));
+    const blocks = list(answer.answer_blocks).length ? hostedResultBlocks(answer, false) : [];
+    const facts = blocks.length ? [] : list(answer.facts);
+    const clues = blocks.length ? [] : list(answer.clues);
+    const coverage = answer.coverage_statement || response.coverage_statement;
+    output.replaceChildren(...[overlapStatus(response), answer.routed_engine && node('div', 'ai-trust-head',
+      answer.routed_engine, checkBadge(answer.biocheck_status)),
+      facts.length && nature('fact'), facts.length && passages(facts),
+      clues.length && nature('clue'), clues.length && passages(clues),
+      ...blocks,
+      coverage && response.status === 'normal' && notice(coverage, 'coverage'),
+      !facts.length && !clues.length && !blocks.length && fallbackEmpty(response, '暂未找到可展示的结论。'),
+      citations.size && !blocks.length && node('div', 'source-carousel', [...citations.keys()].map(id => citationButton(id))),
+      (facts.length || clues.length || blocks.length) && button('把此问题转为活专题', () =>
+        mobileApi.hostedTopics ? openHostedTopicComposer(query) : openMcpBuilder(query))
+    ].filter(Boolean));
+}
+
+async function openAskHistory(offset=0) {
+  const serial=openContentPanel('问答历史');
+  const panel=$('contentBody');
+  panel.append(notice('加载问答记录…'));
+  try {
+    const {data}=await mobileApi.request('/ask/history',{params:{offset,limit:20}});
+    if (!current('content',serial)) return;
+    panel.replaceChildren(node('section','card',
+      ...data.items.map(item => node('div','article-section',
+        button(item.question,()=>restoreAsk(item.conversation_id)),
+        node('div','article-meta',readerTime(item.updated_at),item.can_follow?' · 可追问':' · 仅可查阅'),
+        button('删除',async()=>{
+          if (!confirm('删除这段对话的全部问答？')) return;
+          try {
+            await mobileApi.request('/ask/history/'+encodeURIComponent(item.conversation_id)+'/delete',{body:{}});
+            if (!current('content',serial)) return;
+            if (state.conversation===item.conversation_id) resetChat();
+            openAskHistory(data.items.length===1?Math.max(0,offset-20):offset);
+          } catch(error) {toast(message(error));}
+        }))),
+      !data.items.length && notice('还没有问答记录。'),
+      offset>0 && button('上一页',()=>openAskHistory(offset-20)),
+      data.has_more && button('下一页',()=>openAskHistory(offset+20))));
+  } catch(error) {if(current('content',serial))panel.replaceChildren(notice(message(error)));}
+}
+
+async function restoreAsk(id,before=null) {
+  const account=mobileApi.accountId,turn=state.chatTurn,serial=state.serials.get('content');
+  try {
+    const {data}=await mobileApi.request('/ask/history/'+encodeURIComponent(id),{params:before?{before}:{}});
+    if (turn!==state.chatTurn || account!==mobileApi.accountId || (!before && !current('content',serial))) return;
+    const feed=$('chatFeed');
+    if (!before) {
+      closeContentPanel();
+      resetChat();
+      feed.replaceChildren();
+      $('recommendBox').style.display='none';
+      state.conversation=data.can_follow?id:null;
+    } else feed.querySelector('.earlier-turns')?.remove();
+    const nodes=[];
+    if (data.before) nodes.push(button('查看更早问答',()=>restoreAsk(id,data.before),'text-button earlier-turns'));
+    for(const pair of data.turns) {
+      const output=node('div','bubble-ai');
+      renderAnswer(output,pair.question,{data:pair.answer,status:'normal'});
+      nodes.push(node('div','bubble-user',pair.question),output);
+    }
+    feed.prepend(...nodes);
+    if(!before) {
+      if(!data.can_follow)feed.append(notice('这段对话已无法接续，请重新提问。'));
+      feed.scrollTop=feed.scrollHeight;
+    }
+  } catch(error){toast(message(error));}
+}
+
 let activeAsk;
 function resetChat() {
   activeAsk?.abort();
@@ -985,33 +1065,14 @@ async function askRadar(query) {
       query, mode: state.mode, conversation_id: state.conversation, space_code: state.scope.space_code
     } : {query: state.mode === 'deep_synthesis'
       ? '请综合证据进行研判，区分事实与推断，说明来源及覆盖局限。\n' + query : query};
+    if (!mobileApi.demo && state.conversation) body.conversation_id = state.conversation;
     const response = await mobileApi.request('/ask', {body, signal: controller.signal});
     if (turn !== state.chatTurn) return;
     const answer = response.data || {};
-    state.conversation = answer.conversation_id || null;
-    const citations = new Map(list(answer.citations).map(item => [item.id || item.citation_id, item]));
-    const citationButton = (id, label) => {
-      const citation = citations.get(id);
-      return citation?.version_id ? button(label || citation.label || '查看原件', () => openProvenance(citation.version_id, citation.provenance_proof), 'cite-btn') : null;
-    };
-    const passages = values => node('ul', 'ai-list', list(values).map(part =>
-      node('li', '', part.text, list(part.citation_ids).map(id => citationButton(id)))));
-    const blocks = list(answer.answer_blocks).length ? hostedResultBlocks(answer, false) : [];
-    const facts = blocks.length ? [] : list(answer.facts);
-    const clues = blocks.length ? [] : list(answer.clues);
-    const coverage = answer.coverage_statement || response.coverage_statement;
-    output.replaceChildren(...[overlapStatus(response), answer.routed_engine && node('div', 'ai-trust-head',
-      answer.routed_engine, checkBadge(answer.biocheck_status)),
-      facts.length && nature('fact'), facts.length && passages(facts),
-      clues.length && nature('clue'), clues.length && passages(clues),
-      ...blocks,
-      coverage && response.status === 'normal' && notice(coverage, 'coverage'),
-      !facts.length && !clues.length && !blocks.length && fallbackEmpty(response, '暂未找到可展示的结论。'),
-      citations.size && !blocks.length && node('div', 'source-carousel', [...citations.keys()].map(id => citationButton(id))),
-      (facts.length || clues.length || blocks.length) && button('把此问题转为活专题', () =>
-        mobileApi.hostedTopics ? openHostedTopicComposer(query) : openMcpBuilder(query))
-    ].filter(Boolean));
+    state.conversation = answer.can_follow === false ? null : answer.conversation_id || null;
+    renderAnswer(output, query, response);
   } catch (error) {
+    if (turn === state.chatTurn && error.httpStatus === 410) state.conversation = null;
     if (turn === state.chatTurn) output.replaceChildren(controller.signal.aborted
       ? notice('问答已停止。') : notice(message(error), '', () => askRadar(query)));
   } finally {
@@ -1490,6 +1551,7 @@ async function connectApi(event) {
   }
 }
 function refreshConnection(targetTab = 'pulse') {
+  $('askHistory').hidden = !mobileApi.connected || mobileApi.demo;
   checkAppUpdate(false);
   profileRevision++;
   loadDiscovery();

@@ -111,7 +111,8 @@
         <div id="tab-ask" class="tab-view" style="padding-bottom:0; height:100%;">
           <div class="ai-view-wrap">
             <div class="ai-top">
-              <button class="text-button" aria-label="新对话" onclick="resetChat()">新对话</button>
+              <div><button class="text-button" aria-label="新对话" onclick="resetChat()">新对话</button>
+                <button id="askHistory" class="text-button" onclick="openAskHistory()" hidden>历史</button></div>
               <div class="ai-title-wrap">
                 <div class="ai-title">问雷达</div>
                 <span class="ai-sub-pill">事实、线索及原件</span>

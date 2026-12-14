@@ -26,12 +26,24 @@ from .storage import (
     ContentRevision,
     DocumentFeedback,
     ReaderAction,
+    ReadingEvent,
     ReaderProfile,
     ReaderFeedback,
     now,
     Notification,
     TopicSubscription,
 )
+
+
+class Activity(BaseModel):
+    event_id: UUID
+    doc_id: UUID
+    kind: Literal["impression", "dwell", "evidence", "share"]
+    dwell_ms: int | None = Field(default=None, ge=1, le=3600000)
+
+
+class ActivityBatch(BaseModel):
+    events: list[Activity] = Field(min_length=1, max_length=50)
 
 
 class FavoriteImport(BaseModel):
@@ -473,6 +485,22 @@ def mobile_router(db, config, contents, topics):
                               "weekly_counts": {k: v for k, v in counts.items() if k},
                               "updated_at": end.isoformat(), "ranking": "近七天公开快讯按点赞数、发布时间排序"})
 
+    @router.post("/me/events", response_model=Envelope[dict])
+    def events(payload: ActivityBatch, owner: User):
+        ids = {str(event.doc_id) for event in payload.events}
+        with db.session.begin() as session:
+            valid = set(session.scalars(readable(owner).with_only_columns(Content.id).where(Content.id.in_(ids))))
+            if ids != valid:
+                raise HTTPException(404, "内容不存在或无权访问")
+            rows = []
+            for event in payload.events:
+                if (event.kind=="dwell") != (event.dwell_ms is not None):
+                    raise HTTPException(422, "停留时长与事件类型不匹配")
+                rows.append(dict(id=str(event.event_id), user_id=owner, content_id=str(event.doc_id),
+                                 kind=event.kind, dwell_ms=event.dwell_ms))
+            count = session.execute(insert(ReadingEvent).values(rows).on_conflict_do_nothing().returning(ReadingEvent.id)).all()
+        return Envelope(data={"accepted": len(count)})
+
     @router.post("/docs/{doc_id}/{action_type}/state", response_model=Envelope[dict])
     def change_action(doc_id: UUID, action_type: Literal["likes", "favorites"], payload: ActionRequest, owner: User):
         key = {"user_id": owner, "action": action_type, "content_id": str(doc_id)}
@@ -480,9 +508,12 @@ def mobile_router(db, config, contents, topics):
             if payload.enabled:
                 if not session.scalar(readable(owner).where(Content.id == str(doc_id)).with_for_update(read=True)):
                     raise HTTPException(404, "内容不存在或无权访问")
-                session.execute(insert(ReaderAction).values(**key).on_conflict_do_nothing())
+                changed = session.scalar(insert(ReaderAction).values(**key).on_conflict_do_nothing().returning(ReaderAction.content_id))
             else:
-                session.execute(delete(ReaderAction).filter_by(**key))
+                changed = session.scalar(delete(ReaderAction).filter_by(**key).returning(ReaderAction.content_id))
+            if changed:
+                action = ("like" if action_type=="likes" else "favorite")
+                session.add(ReadingEvent(user_id=owner,content_id=str(doc_id),kind=action if payload.enabled else "un"+action))
         return Envelope(data={"enabled": payload.enabled})
 
     @router.get("/me/reading/{kind}", response_model=Envelope[dict])
@@ -549,6 +580,8 @@ def mobile_router(db, config, contents, topics):
                 ReaderFeedback.user_id == owner, ReaderFeedback.created_at > now() - timedelta(minutes=10)))
             if count >= 10:
                 raise HTTPException(429, "提交过于频繁，请稍后再试")
+            if doc_id:
+                session.add(ReadingEvent(user_id=owner, content_id=doc_id, kind="report"))
             item = ReaderFeedback(user_id=owner, content_id=doc_id, message=text)
             session.add(item)
             session.flush()
@@ -622,6 +655,9 @@ def mobile_router(db, config, contents, topics):
     def feedback(doc_id: UUID, payload: FeedbackRequest, owner: User):
         contents.detail(str(doc_id), owner, include_withdrawn=True)
         with db.session.begin() as session:
+            previous=session.get(DocumentFeedback,(owner,str(doc_id)))
+            if payload.mark in ("useful","useless") and (not previous or previous.mark!=payload.mark):
+                session.add(ReadingEvent(user_id=owner, content_id=str(doc_id), kind="positive" if payload.mark=="useful" else "negative"))
             session.execute(
                 insert(DocumentFeedback)
                 .values(user_id=owner, content_id=str(doc_id), mark=payload.mark)

@@ -417,6 +417,50 @@ class DocumentFeedback(Base):
     mark: Mapped[str | None] = mapped_column(String(16))
 
 
+class AskThread(Base):
+    __tablename__ = "ask_threads"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(String(128))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    follow_secret: Mapped[bytes | None] = mapped_column(LargeBinary)
+    busy_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    version: Mapped[int] = mapped_column(Integer, default=0)
+    __table_args__ = (Index("ix_ask_owner_recent", "user_id", "updated_at", "id"),)
+
+
+class AskTurn(Base):
+    __tablename__ = "ask_turns"
+    thread_id: Mapped[str] = mapped_column(ForeignKey("ask_threads.id", ondelete="CASCADE"), primary_key=True)
+    number: Mapped[int] = mapped_column(Integer, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    payload: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class ReadingEvent(Base):
+    __tablename__ = "reading_events"
+    user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    content_id: Mapped[str] = mapped_column(ForeignKey("contents.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(20))
+    dwell_ms: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (Index("ix_reading_recent", "user_id", "created_at"),)
+
+
+class ReaderSegment(Base):
+    __tablename__ = "reader_segments"
+    user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    segment: Mapped[str] = mapped_column(String(20))
+
+
+class FeedSnapshot(Base):
+    __tablename__ = "feed_snapshots"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(String(128))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    content_ids: Mapped[list] = mapped_column(JSONB)
+
+
 class Database:
     def __init__(self, url: str, *, pool_size=5, max_overflow=5, pool_timeout=30):
         self.engine = create_engine(
