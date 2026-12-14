@@ -31,8 +31,11 @@ INVALIDATING_NOTICES = {"correction", "retraction", "withdrawal", "lead_refuted_
 
 
 def metadata_only(old, new):
-    """Only reader annotations may change without rewriting the supported article."""
+    """Display and ranking changes do not change the facts supporting an article."""
     ignored = {
+        "internet_context", "mining_context", "rec_features", "rank_score", "rank_reasons",
+        "display_title", "names", "numbers", "look_points", "web_suggested_title",
+        "readers", "_backfill", "app_blocks", "mining",
         "seq",
         "revision",
         "card_revision",
@@ -226,7 +229,7 @@ def ingest_page(db, namespace, consumer_id, since_seq, payload):
                 updated_card["upstream_namespace"] = namespace
                 if not state.blocked and (explicit_metadata_update or metadata_only(citation.snapshot_json, updated_card)):
                     record_change(
-                        session, content, None if explicit_metadata_update else "correction",
+                        session, content, None,
                         "引用资料的评议、标签或配图已更新，正文内容未改变。",
                     )
                     session.flush()

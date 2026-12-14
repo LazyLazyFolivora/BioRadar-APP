@@ -146,6 +146,49 @@ class ProductionTests(unittest.TestCase):
         assert job.input_json["config"]["model"]["llm_mode"] == "deepseek"
         assert "test-provider-secret" not in repr(job.input_json)
 
+    def test_backfill_refreshes_published_citation_without_notifying_readers(self):
+        from radar_backend.storage import (
+            Content, ContentCitation, ContentRevision, DocumentChange, DocumentReceipt,
+            Notification, NotificationOutbox, UpstreamCardState,
+        )
+        from radar_backend.upstream import extract_cards
+
+        db = self.jobs.db
+        ns = upstream_namespace(self.jobs.config.settings)
+        original = card(1)
+        ingest_page(db, ns, "test", 0, page(0, [original]))
+        snapshot = dict(extract_cards({"cards": [original]})[0], upstream_namespace=ns)
+        cid = str(uuid4())
+        with db.session.begin() as session:
+            session.add(Content(id=cid, kind="brief", source="platform", requested_at=now(),
+                                published_at=now(), dedupe_key="backfill"))
+            session.flush()
+            session.add(ContentRevision(content_id=cid, revision=1, title="标题", summary="摘要",
+                                        body="原文", sections_json=[]))
+            session.flush()
+            session.add(DocumentReceipt(user_id="reader", content_id=cid, read_at=now()))
+            session.add(ContentCitation(content_id=cid, revision=1, citation_no=1,
+                                        upstream_card_id="c1", upstream_card_revision="1",
+                                        result_nature="fact", snapshot_json=snapshot))
+        updated = dict(original, seq=2, revision=2, internet_context={}, mining_context={},
+                       rec_features={}, rank_score=1, rank_reasons=[], display_title="展示",
+                       names=[], numbers=[], look_points=[], web_suggested_title="建议",
+                       readers=[], _backfill=True, app_blocks=[], mining={})
+        assert ingest_page(db, ns, "test", 1, page(1, [updated]))["invalidated"] == 0
+        with db.session() as session:
+            article = session.get(Content, cid)
+            assert article.status == "published" and article.current_revision == 2
+            assert not session.get(UpstreamCardState, (ns, "c1")).blocked
+            assert session.get(ContentRevision, (cid, 2)).body == "原文"
+            assert session.get(ContentCitation, (cid, 2, 1)).upstream_card_revision == "2"
+            for table in (Notification, NotificationOutbox, DocumentChange):
+                assert session.scalar(sa.select(table)) is None
+        changed = dict(updated, seq=3, revision=3, key_point="实质变更")
+        assert ingest_page(db, ns, "test", 2, page(2, [changed]))["invalidated"] == 1
+        with db.session() as session:
+            assert session.get(Content, cid).status == "withdrawn"
+            assert session.scalar(sa.select(Notification.kind)) == "withdrawal"
+
     def test_frontline_manual_only(self):
         from fastapi import HTTPException
 
