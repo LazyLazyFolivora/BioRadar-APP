@@ -271,10 +271,10 @@ async function contents() {
       updateSelection();
     };
     const rows=data.items.map(item=>{
-      const checkbox=item.status==="draft"?el("input",{type:"checkbox",checked:retry.has(item.id),
+      const checkbox=item.status==="draft" && item.card_kind!=="lead"?el("input",{type:"checkbox",checked:retry.has(item.id),
         "aria-label":"选择稿件 "+item.title,onchange:updateSelection}):null;
       if(checkbox)choices.push({item,checkbox});
-      return [checkbox,
+      return [item.card_kind==="lead"?badge("一线·单篇审核"):checkbox,
         el("div",{},button(item.title,()=>showContent(item.id),"row-title"),el("div",{class:"sub"},item.summary)),
         kind(item.kind),el("div",{},badge(item.status),item.is_demo?badge("demo"):null),
         date(item.published_at||item.requested_at),button("查看与审核",()=>showContent(item.id),"text-button")];
@@ -338,6 +338,7 @@ async function showContent(id) {
   if(item.status==="published")actions.append(button("下架内容",()=>moderate(item,"withdraw"),"danger"));
   const body=el("div",{},
     el("div",{},badge(item.status)," ",badge(kind(item.kind)),item.is_demo?badge("demo"):null),
+    item.card_kind==="lead"?el("p",{class:"notice"},"前沿线索·未核。请打开原文核对出处、时间和转述范围。发布后仍标为未核，不能作为事实报道。"):null,
     item.is_demo?el("p",{class:"notice"},"这是一篇演示稿件，包含合成数据，仅用于验证流程。"):null,
     item.moderation?.hits?.length?panel("内容检查 · "+item.moderation.version,
       "命中 "+item.moderation.total+" 组词项，按风险排序，最多展示 100 组。",
@@ -352,6 +353,9 @@ async function showContent(id) {
     el("h3",{},"证据与引用"),
     item.citations.map(c=>el("div",{class:"citation"},el("span",{class:"citation-number"},"["+c.number+"] "+c.card_id),
       el("p",{},c.snapshot.source_name||"来源名称未提供"),el("p",{},"证据版本："+(c.evidence_version_id||"未提供")),
+      item.card_kind==="lead"?el("div",{},el("p",{},c.snapshot.lead?.unverified_note),
+        (c.snapshot.citations||[]).filter(ref=>/^https?:\/\//i.test(ref?.source_url)).map(ref=>
+          el("a",{href:ref.source_url,target:"_blank",rel:"noopener noreferrer"},"查看原始出处 · "+(ref.source_id||"原文")))):null,
       details("展开证据快照",c.snapshot))),
     details("覆盖范围、缺口与自动核验",item.coverage),actions);
   modal("内容预览与审核",body);
@@ -416,17 +420,19 @@ async function curateDialog(id) {
   modal('预览并收录为公共内容',form);
 }
 
-function submitModeration(item,action,reason) {
-  return post("/contents/"+item.id+"/moderation",{action,expected_revision:item.moderation_revision,reason});
+function submitModeration(item,action,reason,acknowledge=false) {
+  return post("/contents/"+item.id+"/moderation",{action,expected_revision:item.moderation_revision,reason,...(acknowledge?{acknowledge_lead:true}:{})});
 }
 function moderate(item,action) {
+  const lead=action==="publish" && item.card_kind==="lead";
   const words={publish:"发布内容",reject:"退回稿件",withdraw:"下架内容"};
   const form=el("form",{},el("p",{},item.title),
     el("div",{class:"notice info"},action==="publish"?"发布后内容将进入 App 平台列表。请确认结论与证据一致。":"操作后该内容不会出现在 App 平台列表中。"),
-    field("审核说明"+(action==="publish"?"（选填）":"（必填）"),"reason","", {textarea:true,required:action!=="publish",maxlength:2000}),
+    lead?el("label",{},el("input",{type:"checkbox",name:"leadCheck",required:true}),"已核对原文，确认以未核线索发布并保留标识"):null,
+    field("审核说明"+(action==="publish" && !lead?"（选填）":"（必填）"),"reason","", {textarea:true,required:lead || action!=="publish",maxlength:2000}),
     el("p",{class:"inline-error",role:"alert"}),el("div",{class:"form-actions"},button("返回预览",()=>showContent(item.id)),el("button",{type:"submit",class:action==="publish"?"primary":"danger"},words[action])));
   form.onsubmit=event=>{event.preventDefault();submitForm(form,async()=>{
-    await submitModeration(item,action,form.elements.reason.value);
+    await submitModeration(item,action,form.elements.reason.value,lead && form.elements.leadCheck.checked);
     $("#modal").close();toast("已"+({publish:"发布",reject:"退回",withdraw:"下架"}[action]));await renderPage();
   });};
   modal(words[action],form);

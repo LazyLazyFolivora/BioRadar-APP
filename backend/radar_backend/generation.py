@@ -10,7 +10,6 @@ from datetime import date
 from pydantic import ValidationError
 
 from . import editorial
-from .job_progress import current_progress
 from .config import Budget, Settings, Skill
 from .daily_brief import eligible_cards, event_window
 from .errors import PipelineError
@@ -19,11 +18,12 @@ from .evidence_adapter import (
     coverage,
     inspected_evidence,
     publication_blocked,
-    structured_evidence,
-    source_rows,
     row_excerpt,
+    source_rows,
+    structured_evidence,
 )
-from .job_progress import progress_activity, report_progress, report_stage
+from .frontline import is_lead, manual_frontline
+from .job_progress import current_progress, progress_activity, report_progress, report_stage
 from .llm import Model, make_model
 from .research_memory import MEMORY_INSTRUCTION, READ_RESULT, READ_TOOL, ResearchMemory
 from .schemas import Draft, Recipe
@@ -372,7 +372,7 @@ def remove_unfinished_tail(draft: Draft) -> list[dict]:
 
 
 def validate_draft(
-    draft: Draft, evidence: Evidence, skill: Skill, *, platform: bool, require_verified: bool = False
+    draft: Draft, evidence: Evidence, skill: Skill, *, platform: bool, require_verified: bool = False, frontline: bool = False
 ) -> list[dict]:
     prose = "\n".join([draft.title, draft.summary, *[s.heading + "\n" + s.text for s in draft.sections]])
     if re.search(
@@ -384,6 +384,11 @@ def validate_draft(
         )
     if draft.summary.rstrip().endswith(DANGLING_ENDINGS):
         raise PipelineError("draft_incomplete", "摘要含未写完的句子，请改写为完整句子")
+    if frontline:
+        if not platform or len(evidence.cards) != 1 or not is_lead(evidence.cards[0]):
+            raise PipelineError("evidence_rejected", "一线待审稿仅允许引用一张有效的线索卡")
+        if "未经核实" not in draft.summary or any(s.nature != "clue" for s in draft.sections):
+            raise PipelineError("nature_escalation", "一线快讯摘要须含未经核实，每段 nature 必须为 clue")
     cards = {c["card_id"]: c for c in evidence.cards}
     used = []
     for section in draft.sections:
@@ -394,7 +399,7 @@ def validate_draft(
             if card_id not in cards:
                 raise PipelineError("citation_invalid", "成稿引用了未检索到的卡片")
             card = cards[card_id]
-            if publication_blocked(card):
+            if not frontline and publication_blocked(card):
                 raise PipelineError("evidence_rejected", "预览、撤回通知或被上游禁止发布的材料不能发布")
             if card.get("verification_status") in {"flagged", "insufficient", "blocked"}:
                 raise PipelineError("evidence_rejected", "稿件引用了核查未通过的材料")
@@ -601,13 +606,14 @@ class Pipeline:
                 "覆盖边界和未查到的类型如实记录即可，不需要穷尽全部事件、翻完所有分页或补齐所有监管状态。"
             )
         saved_evidence = await asyncio.to_thread(store.read, "evidence") if store else None
+        frontline = manual_frontline(payload)
         if payload.get("editorial_sources"):
             from .production import load_sources
 
-            cards = await asyncio.to_thread(load_sources, self.db, settings, payload["editorial_sources"])
+            cards = await asyncio.to_thread(load_sources, self.db, settings, payload["editorial_sources"], frontline=frontline)
             evidence = Evidence(cards=cards, stop_reason="synced_cards")
             saved_evidence = evidence.summary()
-            await report_progress(f"已核对 {len(cards)} 张定时选题事实卡")
+            await report_progress("已核对一线素材版本和出处，待人工审核" if frontline else f"已核对 {len(cards)} 张定时选题事实卡")
         elif saved_evidence:
             evidence = Evidence(**saved_evidence)
             await report_progress("已恢复上次完成的检索证据")
@@ -709,7 +715,7 @@ class Pipeline:
             raise PipelineError("evidence_insufficient", "未取得可引用卡片，未生成正文", details=details)
         writing_cards = evidence.cards
         if payload["source"] == "platform":
-            writing_cards = [c for c in evidence.cards if not publication_blocked(c)]
+            writing_cards = [c for c in evidence.cards if (is_lead(c) if frontline else not publication_blocked(c))]
             if not writing_cards:
                 raise PipelineError("evidence_unavailable", "MCP 未返回可用于成稿的材料", details=details)
             if len(writing_cards) < len(evidence.cards):
@@ -758,6 +764,13 @@ class Pipeline:
             "gaps": writing_gaps,
             "platform": payload["source"] == "platform",
         }
+        if frontline:
+            card = writing_cards[0]
+            writing_input["cards"][0].update(
+                source_name=card["lead"].get("claimed_by") or "公开线索",
+                excerpt=card["lead"]["claim_zh"][:2400],
+                unverified_note=card["lead"]["unverified_note"],
+            )
         from .research_store import TaskStore
         checkpoint = store if isinstance(store, TaskStore) else None
         if insight_report:
@@ -837,7 +850,7 @@ class Pipeline:
                     draft,
                     replace(evidence, cards=writing_cards),
                     skill,
-                    platform=payload["source"] == "platform",
+                    platform=payload["source"] == "platform", frontline=frontline,
                 )
                 if settings.llm_mode == "fixture":
                     review = {"supported": True, "issues": [], "mode": "fixture"}

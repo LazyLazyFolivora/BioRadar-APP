@@ -41,6 +41,7 @@ def admin_job_progress(job, *, include_events=False):
 
 
 class ModerationRequest(BaseModel):
+    acknowledge_lead: bool = False
     model_config = ConfigDict(extra="forbid")
     action: Literal["publish", "reject", "withdraw"]
     expected_revision: int = Field(ge=1)
@@ -131,6 +132,7 @@ def content_row(content, revision):
         "title": revision.title,
         "summary": revision.summary,
         "tags": revision.subject_tags,
+        "card_kind": (revision.document_json or {}).get("card_kind"),
         "topic_id": content.topic_id,
         "revision": revision.revision,
         "moderation_revision": content.moderation_revision,
@@ -499,7 +501,8 @@ def make_admin_router(db, config, jobs, dashboards=None, releases=None):
                 raise HTTPException(422, "请填写退回或下架原因")
             if payload.action == "publish":
                 from .publication import check_publication
-                check_publication(session, content, config.settings)
+                check_publication(session, content, config.settings,
+                                  acknowledge_lead=payload.acknowledge_lead and bool(payload.reason.strip()))
                 content.published_at = now()
             previous = content.status
             content.status = {"publish": "published", "reject": "rejected", "withdraw": "withdrawn"}[
@@ -626,6 +629,7 @@ def make_admin_router(db, config, jobs, dashboards=None, releases=None):
                 recipe=values.get("recipe"),
                 skill_id=skill_id,
                 preset_key=values.get("preset_key"),
+                editorial_sources=values.get("editorial_sources"),
                 window=values.get("window"),
                 publication_mode="manual",
                 _config=effective,

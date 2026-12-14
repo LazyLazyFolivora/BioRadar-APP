@@ -82,6 +82,7 @@ def page(seq, cards):
     return dict(
         consumer_id="test",
         mode="pull",
+        is_preview=False,
         since_seq=seq,
         next_since_seq=cards[-1]["seq"] if cards else seq,
         cards=cards,
@@ -111,7 +112,109 @@ class SelectionTests(unittest.TestCase):
             )
 
 
+def lead(i):
+    return dict(
+        card(i, "frontline"),
+        card_type="lead_card",
+        result_nature="clue",
+        state="open",
+        lead=dict(claim_zh="据称双方拟开展合作", unverified_note="待核实", claimed_by="测试来源"),
+        verify=dict(
+            mode="social_opinion_only",
+            status="opinion_extracted_unverified",
+            biocheck_status="opinion_extracted_unverified",
+            allow_auto_publish=False,
+        ),
+        citations=[dict(version_id=f"v{i}", source_url="https://example.org/source")],
+    )
+
+
 class ProductionTests(unittest.TestCase):
+    def test_frontline_manual_only(self):
+        from fastapi import HTTPException
+
+        from radar_backend.config import Skill
+        from radar_backend.generation import Evidence, validate_draft
+        from radar_backend.publication import check_publication
+        from radar_backend.schemas import Draft
+        from radar_backend.storage import Content, UpstreamCardState
+
+        jobs = self.jobs
+        settings = jobs.config.settings
+        ns = upstream_namespace(settings)
+        ingest_page(
+            jobs.db,
+            ns,
+            "test",
+            0,
+            page(
+                0,
+                [
+                    lead(1),
+                    lead(2),
+                    lead(3),
+                    dict(lead(4), parse_gate_blocked=True),
+                    dict(lead(5), state="closed"),
+                    dict(lead(6), citations=[dict(version_id="v6")]),
+                ],
+            ),
+        )
+        ids = enqueue(jobs, ns)
+        assert len(ids) == 1
+        job = jobs.claim(ids[0])
+        assert job.input_json["publication_mode"] == "manual"
+        refs = job.input_json["editorial_sources"]
+        assert refs[0]["card_id"] in {"c1", "c2", "c3"}
+        assert not enqueue(jobs, ns, frontline_ids=[refs[0]["card_id"]])
+        assert len(enqueue(jobs, ns, frontline_ids=["c1", "c2", "c3"])) == 1
+        assert not enqueue(jobs, ns, frontline_ids=["c1", "c2", "c3"])
+        with self.assertRaises(PipelineError):
+            load_sources(jobs.db, settings, refs)
+        cards = load_sources(jobs.db, settings, refs, frontline=True)
+        draft = Draft(
+            title="双方或将合作",
+            summary="合作消息未经核实。",
+            sections=[
+                dict(
+                    heading="线索",
+                    text="据称双方拟开展合作。",
+                    nature="clue",
+                    citation_ids=[refs[0]["card_id"]],
+                )
+            ],
+        )
+        skill = Skill.model_validate(job.input_json["config"]["skill"])
+        evidence = Evidence(cards=cards)
+        with self.assertRaises(PipelineError):
+            validate_draft(draft, evidence, skill, platform=True)
+        assert validate_draft(draft, evidence, skill, platform=True, frontline=True) == cards
+        draft.sections[0].nature = "fact"
+        with self.assertRaises(PipelineError):
+            validate_draft(draft, evidence, skill, platform=True, frontline=True)
+        draft.sections[0].nature = "clue"
+        assert jobs.finish(
+            job,
+            dict(
+                draft=draft.model_dump(),
+                citations=cards,
+                is_demo=False,
+                review=dict(supported=True, issues=[]),
+                query=evidence.summary(),
+            ),
+        )
+        with jobs.db.session.begin() as session:
+            content = session.scalar(sa.select(Content))
+            assert content.status == "draft" and not content.published_at
+            with self.assertRaises(HTTPException):
+                check_publication(session, content, settings)
+            with self.assertRaises(HTTPException):
+                check_publication(session, content, settings, automatic=True, acknowledge_lead=True)
+            check_publication(session, content, settings, acknowledge_lead=True)
+            session.get(UpstreamCardState, (ns, refs[0]["card_id"])).blocked = True
+            session.flush()
+            with self.assertRaises(HTTPException):
+                check_publication(session, content, settings, acknowledge_lead=True)
+
     def setUp(self):
         self.jobs = self.enterContext(jobs())
 

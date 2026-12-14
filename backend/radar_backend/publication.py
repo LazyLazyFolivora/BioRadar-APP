@@ -35,7 +35,7 @@ def check_verified_cards(cards):
             raise ModerationHold(409, "有引用未满足上游自动放行和事实核查条件，请人工审核")
 
 
-def check_publication(session, content, settings, *, automatic=False):
+def check_publication(session, content, settings, *, automatic=False, acknowledge_lead=False):
     revision = session.get(ContentRevision, (content.id, content.current_revision))
     job = session.scalar(
         select(GenerationJob).where(
@@ -69,11 +69,28 @@ def check_publication(session, content, settings, *, automatic=False):
 
     from .config import Skill
     from .errors import PipelineError
+    from .frontline import manual_frontline
     from .generation import Evidence, validate_draft
     from .schemas import Draft
+    from .storage import UpstreamCardState
 
+    frontline = manual_frontline(job.input_json)
+    if frontline:
+        if automatic or not acknowledge_lead or content.source != "platform" or content.kind != "brief":
+            raise HTTPException(409, "一线稿件须单篇核对原文、确认未核标识并填写审核说明")
+        if len(citations) != 1 or revision.document_json.get("card_kind") != "lead":
+            raise HTTPException(409, "一线稿件引用或未核标识缺失")
     try:
         assert_current_materials(session, [c.snapshot_json for c in citations])
+        if frontline:
+            from .production import identifiers, verified
+
+            card = citations[0].snapshot_json
+            ref = job.input_json["editorial_sources"][0]
+            namespace = card.get("upstream_namespace")
+            row = session.get(UpstreamCardState, (namespace, card["card_id"])) if namespace else None
+            if not row or identifiers(card) != ref or verified(row, frontline=True) != card:
+                raise HTTPException(409, "一线原始线索已变化，请重新生成")
         validate_draft(
             Draft(
                 title=revision.title,
@@ -83,7 +100,7 @@ def check_publication(session, content, settings, *, automatic=False):
             ),
             Evidence(cards=[c.snapshot_json for c in citations]),
             Skill.model_validate(job.input_json["config"]["skill"]),
-            platform=True,
+            platform=True, frontline=frontline,
         )
     except (PipelineError, ValidationError) as exc:
         raise HTTPException(409, "稿件不满足当前引用与证据规则，请重新生成") from exc
