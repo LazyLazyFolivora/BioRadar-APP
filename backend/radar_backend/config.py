@@ -10,6 +10,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[1]
 
+DEEPSEEK_BASE = "https://api.deepseek.com"
+DEEPSEEK_MODELS = ("deepseek-flash", "deepseek-v4-pro")
+DEEPSEEK_CONTEXT = 1_000_000
+DEEPSEEK_OUTPUT = 384_000
+
 
 def normalize_mcp_token(value: str) -> str:
     """Accept a token or a pasted assignment/header, without retaining its wrappers."""
@@ -91,11 +96,12 @@ class Settings(BaseSettings):
     app_service_token: SecretStr = Field(
         default=SecretStr(""), validation_alias="BIORADAR_APP_SERVICE_TOKEN", exclude=True, repr=False
     )
-    llm_mode: Literal["fixture", "openai"] = "openai"
+    llm_mode: Literal["fixture", "openai", "deepseek"] = "openai"
     llm_base_url: str = "http://100.121.201.73:60000/v1"
     llm_model: str = "Qwen3.6-FP8"
     llm_tokenize_url: str = "http://100.121.201.73:60000/tokenize"
     llm_api_key: str = ""
+    deepseek_api_key: SecretStr = SecretStr("")
     llm_context_window: int = Field(default=131072, ge=2048)
     llm_work_tokens: int = Field(default=0, ge=0)  # 0 uses the model's full context window.
     llm_output_tokens: int = Field(default=16384, ge=256)
@@ -104,6 +110,21 @@ class Settings(BaseSettings):
     policy_file: Path = ROOT / "config/policy.toml"
     skills_file: Path = ROOT / "config/skills.json"
     presets_file: Path = ROOT / "config/presets.json"
+
+    @model_validator(mode="before")
+    @classmethod
+    def provider_defaults(cls, values):
+        if isinstance(values, dict) and values.get("llm_mode") == "deepseek":
+            return {
+                "llm_model": DEEPSEEK_MODELS[0],
+                "llm_base_url": DEEPSEEK_BASE,
+                "llm_tokenize_url": "",
+                "llm_context_window": DEEPSEEK_CONTEXT,
+                "llm_work_tokens": 131072,
+                "llm_json_mode": "json_object",
+                **values,
+            }
+        return values
 
     @model_validator(mode="after")
     def validate_environment(self):
@@ -118,6 +139,15 @@ class Settings(BaseSettings):
         self.mcp_student_token = SecretStr(normalize_mcp_token(self.mcp_student_token.get_secret_value()))
         if not self.database_url.startswith("postgresql+psycopg://"):
             raise ValueError("Only PostgreSQL via psycopg is supported")
+        if self.llm_mode == "deepseek":
+            if self.llm_base_url.rstrip("/") not in (DEEPSEEK_BASE, DEEPSEEK_BASE + "/v1"):
+                raise ValueError("DeepSeek requires its official HTTPS endpoint")
+            if self.llm_tokenize_url or self.llm_json_mode != "json_object":
+                raise ValueError("DeepSeek requires local token estimation and JSON Object")
+            if self.llm_model not in DEEPSEEK_MODELS or not self.deepseek_api_key.get_secret_value().strip():
+                raise ValueError("DeepSeek requires a supported model and its own API key")
+            if self.llm_context_window > DEEPSEEK_CONTEXT or self.llm_output_tokens > DEEPSEEK_OUTPUT:
+                raise ValueError("DeepSeek context or output exceeds the supported maximum")
         work = self.llm_work_tokens or self.llm_context_window
         if not self.llm_output_tokens < work <= self.llm_context_window:
             raise ValueError(
@@ -126,7 +156,7 @@ class Settings(BaseSettings):
         if self.mcp_mode == "http" and not self.mcp_url:
             raise ValueError("RADAR_MCP_URL is required in http mode")
         if self.environment == "production":
-            if self.mcp_mode != "http" or self.llm_mode != "openai":
+            if self.mcp_mode != "http" or self.llm_mode == "fixture":
                 raise ValueError("Fixtures are forbidden in production")
             if self.auth_secret.startswith("replace-") or self.auth_users:
                 raise ValueError(

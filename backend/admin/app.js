@@ -673,6 +673,43 @@ function skillEditor(id) {
   });};
   modal(old?"编辑研究方法":"新建研究方法",form);
 }
+function setupModelProvider(form,credentials) {
+  const f=form.elements;
+  const profiles={
+    deepseek:{llm_model:"deepseek-flash",llm_base_url:"https://api.deepseek.com",llm_tokenize_url:"",
+      llm_context_window:1000000,llm_work_tokens:131072,llm_output_tokens:16384,llm_json_mode:"json_object"},
+    compatible:{llm_model:"",llm_base_url:"",llm_tokenize_url:"",
+      llm_context_window:131072,llm_work_tokens:0,llm_output_tokens:16384,llm_json_mode:"json_schema"}
+  };
+  const mode=()=>f.llm_mode.value==="deepseek"?"deepseek":"compatible";
+  let active=mode();
+  function update() {
+    const next=mode(), official=next==="deepseek";
+    if(next!==active){
+      for(const key of Object.keys(profiles[active])) {
+        profiles[active][key]=f[key].value;
+        f[key].value=profiles[next][key];
+      }
+      active=next;
+    }
+    for(const key of ["llm_model","llm_api_key","clear_llm_key","llm_tokenize_url"])
+      f[key].closest("label").hidden=official;
+    for(const key of ["deepseek_model","deepseek_api_key"])
+      f[key].closest("label").hidden=!official;
+    form.querySelector("#deepseekHelp").hidden=!official;
+    f.deepseek_model.value=official?f.llm_model.value:profiles.deepseek.llm_model;
+    f.deepseek_api_key.required=official && !credentials.deepseek_api_key_set;
+    f.llm_model.required=!official;
+    f.llm_base_url.readOnly=official;
+    f.llm_json_mode.disabled=official;
+    f.llm_context_window.max=official?"1000000":"";
+    f.llm_output_tokens.max=official?"384000":"";
+  }
+  f.deepseek_model.onchange=()=>{f.llm_model.value=f.deepseek_model.value;};
+  f.llm_mode.onchange=update;
+  update();
+}
+
 async function settings() {
   const {document,credentials}=await loadConfig();const c=document.connections,p=document.policy;
   const budgetFields={max_calls:"工具调用次数（0=按类型）",max_seconds:"查询时限秒数（0=按类型）",max_cards:"材料数量（0=按类型）",max_tool_chars:"结果分页字符数（0=自动，不丢弃原文）",no_progress_limit:"无进展停止阈值（0=按类型）"};
@@ -686,13 +723,17 @@ async function settings() {
       field("MCP 服务地址","mcp_url",c.mcp_url,{placeholder:"https://upstream.example/mcp"}),
       el("div",{class:"wide"},field("当前生效的 MCP 认证头","effective_mcp_headers",credentials.mcp_headers||{},{textarea:true,readonly:true,hint:credentials.mcp_student_token_set?"Authorization 优先使用服务器的 BIORADAR_MCP_STUDENT_TOKEN；修改变量后重启后端生效。":"未设置 BIORADAR_MCP_STUDENT_TOKEN，使用已有认证头配置。"})),
       el("div",{class:"wide"},field("备用 MCP 认证头（JSON）","mcp_headers","",{textarea:true,placeholder:'{"Authorization":"Bearer ..."}',hint:"留空保持；填写 {} 清除备用配置。设置服务器 token 时，此处的 Authorization 不会覆盖它；其他请求头仍会保留。"})))),
-    panel("大模型与上下文预算","支持 OpenAI 兼容接口。密钥加密保存，页面不会回显。",el("div",{class:"form-grid"},
-      selectField("模型模式","llm_mode",[["openai","OpenAI 兼容服务"],["fixture","演示模型"]],c.llm_mode),
+    panel("大模型与上下文预算","支持 OpenAI 兼容接口和 DeepSeek 官方服务。两套密钥独立加密保存，页面不会回显。",el("div",{class:"form-grid"},
+      selectField("模型模式","llm_mode",[["openai","OpenAI 兼容服务"],["deepseek","DeepSeek 官方服务"],["fixture","演示模型"]],c.llm_mode),
       field("模型名称","llm_model",c.llm_model,{required:true}),
+      selectField("DeepSeek 模型","deepseek_model",[["deepseek-flash","DeepSeek Flash"],["deepseek-v4-pro","DeepSeek V4 Pro"]],c.llm_mode==="deepseek"?c.llm_model:"deepseek-flash"),
+      el("div",{class:"wide notice info",id:"deepseekHelp"},"使用官方接口，关闭深度思考，按本地估算控制上下文。建议先用 131072 Token 工作窗口。Flash 支持配图审核，Pro 仅处理文本。切换后新任务的提示词和引用材料会发送给 DeepSeek。"),
       field("API Base URL","llm_base_url",c.llm_base_url,{required:true}),
       field("分词接口 URL","llm_tokenize_url",c.llm_tokenize_url),
       field("替换 API Key","llm_api_key","",{type:"password",autocomplete:"new-password",hint:"当前"+(credentials.llm_api_key_set?"已配置":"未配置")+"；留空保持。"}),
       el("label",{class:"check-label"},el("input",{name:"clear_llm_key",type:"checkbox"}),"清除现有 API Key"),
+      field("DeepSeek API Key","deepseek_api_key","",{type:"password",autocomplete:"new-password",
+        hint:credentials.deepseek_api_key_set?"已配置，留空保留当前 DeepSeek 密钥。":"首次启用需填写 DeepSeek 专用密钥。"}),
       numberField("模型实际上下文容量","llm_context_window",c.llm_context_window,2048),
       numberField("工作窗口（0=使用模型完整上下文）","llm_work_tokens",c.llm_work_tokens,0),
       numberField("单次输出初始额度（不足时自动扩展）","llm_output_tokens",c.llm_output_tokens,256),
@@ -718,6 +759,7 @@ async function settings() {
         el("div",{class:"wide"},details("其他运行策略（当前值）",{lease_seconds:p.lease_seconds,worker_poll_seconds:p.worker_poll_seconds,draft_attempts:p.draft_attempts})))),
     el("p",{class:"inline-error",role:"alert"}),
     el("div",{class:"form-actions"},el("span",{class:"muted"},"配置版本 "+configState.revision+" · "+date(configState.updated_at)),el("button",{class:"primary",type:"submit"},"保存系统配置")));
+  setupModelProvider(form,credentials);
   form.onsubmit=event=>{event.preventDefault();submitForm(form,async()=>{
     const f=form.elements,doc=structuredClone(document),secrets={};
     for(const key of Object.keys(doc.connections))doc.connections[key]=typeof c[key]==="number"?Number(f[key].value):f[key].value.trim();
@@ -726,8 +768,10 @@ async function settings() {
     for(const key of ["model_call_limit","input_price_per_million","output_price_per_million","feed_days","interest_weight","freshness_weight","max_attempts","retry_delay_seconds","max_pending_per_user","task_timeout_seconds","draft_attempts"])doc.policy[key]=Number(f[key].value);
     doc.policy.cache_ttl_seconds=parseObject(f.cache_ttl_seconds.value,"缓存有效期");
     if(f.mcp_headers.value.trim())secrets.mcp_headers=parseObject(f.mcp_headers.value,"认证头");
-    if(f.llm_api_key.value)secrets.llm_api_key=f.llm_api_key.value;
-    if(f.clear_llm_key.checked)secrets.llm_api_key="";
+    if(f.llm_mode.value==="deepseek") {
+      if(f.deepseek_api_key.value.trim())secrets.deepseek_api_key=f.deepseek_api_key.value.trim();
+    } else if(f.clear_llm_key.checked)secrets.llm_api_key="";
+    else if(f.llm_api_key.value)secrets.llm_api_key=f.llm_api_key.value;
     await saveConfig(doc,secrets);toast("系统配置已保存");await renderPage();
   });};
   return form;

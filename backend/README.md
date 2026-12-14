@@ -96,6 +96,26 @@ python -m radar_backend.cli enqueue-presets --include-disabled
 
 RADAR_LLM_MODE=fixture 可做不调用模型的测试。RADAR_MCP_MODE=fixture 的全部业务数据为虚构样例。生产环境禁止 fixture 模式和 App 开发账号登录；独立管理员账号仍可使用。
 
+## 接入 DeepSeek 官方服务
+
+进入后台「系统配置」的「大模型与上下文预算」，将模型模式选为 DeepSeek，选择 Flash 或 V4 Pro，填写专用密钥后保存。新任务会把提示词和引用材料发往官方接口。密钥与 OpenAI 兼容服务分开加密保存，页面只显示是否已配置。切换前请等待进行中的任务完成，连接变更会使旧排队任务需要重新提交。
+
+默认启用非思考模式，使用 JSON Object 和本地 Schema 校验，工具调用继续走现有流程。应用按 1,000,000 Token 上下文、131,072 工作窗口和 16,384 初始输出额度配置。工作窗口设为 0 可使用完整上下文，单次输出最多 384,000 Token。使用本地估算，不访问旧模型的分词服务。Flash 可审核配图，Pro 跳过配图。单价请按账户情况另行设置。
+
+尚未使用数据库配置的部署也可以通过环境变量启用。设置 `RADAR_LLM_MODE=deepseek` 和 `RADAR_DEEPSEEK_API_KEY`，修改旧模板中已有的模型参数如下。
+
+```dotenv
+RADAR_LLM_BASE_URL=https://api.deepseek.com
+RADAR_LLM_MODEL=deepseek-flash
+RADAR_LLM_TOKENIZE_URL=
+RADAR_LLM_JSON_MODE=json_object
+RADAR_LLM_CONTEXT_WINDOW=1000000
+RADAR_LLM_WORK_TOKENS=131072
+RADAR_LLM_OUTPUT_TOKENS=16384
+```
+
+模型名称与能力见 [DeepSeek 官方模型说明](https://api-docs.deepseek.com/quick_start/pricing/)，请求格式见 [Chat Completions 文档](https://api-docs.deepseek.com/api/create-chat-completion)。
+
 ## 接真实 MCP
 
 ~~~dotenv

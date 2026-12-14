@@ -130,6 +130,22 @@ def lead(i):
 
 
 class ProductionTests(unittest.TestCase):
+    def test_deepseek_editorial_queue(self):
+        service = self.jobs
+        service.config = Configuration(Settings.model_validate({
+            **service.config.settings.model_dump(),
+            "llm_mode": "deepseek", "llm_model": "deepseek-flash",
+            "llm_base_url": "https://api.deepseek.com", "llm_tokenize_url": "",
+            "deepseek_api_key": "test-provider-secret", "llm_json_mode": "json_object",
+        }))
+        ns = upstream_namespace(service.config.settings)
+        ingest_page(service.db, ns, "test", 0, page(0, [card(1)]))
+        ids = enqueue(service, ns)
+        assert len(ids) == 1
+        job = service.claim(ids[0])
+        assert job.input_json["config"]["model"]["llm_mode"] == "deepseek"
+        assert "test-provider-secret" not in repr(job.input_json)
+
     def test_frontline_manual_only(self):
         from fastapi import HTTPException
 

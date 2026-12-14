@@ -32,7 +32,7 @@ CONNECTION_KEYS = (
     "llm_timeout_seconds",
     "llm_json_mode",
 )
-SECRET_KEYS = {"llm_api_key", "mcp_headers"}
+SECRET_KEYS = {"llm_api_key", "deepseek_api_key", "mcp_headers"}
 
 
 def connection_fingerprint(connections, secrets):
@@ -118,10 +118,10 @@ class ConfigUpdate(BaseModel):
     def valid_secrets(self):
         if set(self.secrets) - SECRET_KEYS:
             raise ValueError("未知凭据字段")
-        if "llm_api_key" in self.secrets and (
-            not isinstance(self.secrets["llm_api_key"], str) or len(self.secrets["llm_api_key"]) > 8192
-        ):
-            raise ValueError("模型密钥格式不正确")
+        for key in ("llm_api_key", "deepseek_api_key"):
+            value = self.secrets.get(key, "")
+            if not isinstance(value, str) or len(value) > 8192 or "\n" in value or "\r" in value:
+                raise ValueError("模型密钥格式不正确")
         headers = self.secrets.get("mcp_headers", {})
         if (
             not isinstance(headers, dict)
@@ -147,6 +147,8 @@ def cipher(settings: Settings) -> Fernet:
 
 def secret_values(settings, row, *, resolve_token=True):
     values = {"llm_api_key": settings.llm_api_key, "mcp_headers": settings.mcp_headers}
+    if settings.deepseek_api_key.get_secret_value():
+        values["deepseek_api_key"] = settings.deepseek_api_key.get_secret_value()
     if row and row.encrypted_secrets:
         values.update(json.loads(cipher(settings).decrypt(row.encrypted_secrets.encode())))
     if resolve_token:
@@ -261,6 +263,7 @@ class RuntimeConfigService:
                 "document": row.data if row else default_document(self.base),
                 "credentials": {
                     "llm_api_key_set": bool(secrets["llm_api_key"]),
+                    "deepseek_api_key_set": bool(secrets.get("deepseek_api_key")),
                     "mcp_headers_set": bool(secrets["mcp_headers"]),
                     "mcp_headers": secrets["mcp_headers"],
                     "app_service_token_set": bool(self.base.settings.app_service_token.get_secret_value().strip()),
@@ -292,6 +295,8 @@ class RuntimeConfigService:
             # Save the fallback headers only; do not persist the deployment token into the DB.
             secrets = secret_values(self.base.settings, row, resolve_token=False)
             secrets.update(payload.secrets)
+            if doc["connections"]["llm_mode"] == "deepseek" and not secrets.get("deepseek_api_key", "").strip():
+                raise HTTPException(422, "请先填写 DeepSeek 专用 API Key")
             # Validate budgets, production restrictions and the full effective Settings.
             try:
                 Settings.model_validate(

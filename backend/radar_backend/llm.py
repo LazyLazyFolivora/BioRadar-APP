@@ -5,7 +5,7 @@ import json
 import httpx
 from jsonschema import ValidationError, validate
 
-from .config import Settings
+from .config import DEEPSEEK_OUTPUT, Settings
 from .errors import PipelineError
 from .job_progress import current_progress, observe_call
 from .model_admission import model_permit
@@ -33,13 +33,16 @@ class Model:
         return max(256, self.context_limit - self.settings.llm_output_tokens - 512)
 
     def headers(self):
-        return {"Authorization": f"Bearer {self.settings.llm_api_key}"} if self.settings.llm_api_key else {}
+        key = self.settings.llm_api_key
+        if self.settings.llm_mode == "deepseek":
+            key = self.settings.deepseek_api_key.get_secret_value().strip()
+        return {"Authorization": f"Bearer {key}"} if key else {}
 
     async def token_count(self, messages: list, tools: list | None = None) -> tuple[int, str]:
         payload = {"model": self.settings.llm_model, "messages": messages, "add_generation_prompt": True}
         if tools:
             payload["tools"] = tools
-        if self.settings.llm_tokenize_url:
+        if self.settings.llm_mode != "deepseek" and self.settings.llm_tokenize_url:
             try:
                 async with httpx.AsyncClient(timeout=8, trust_env=False) as client:
                     async with observe_call("model", "tokenize", track=False):
@@ -73,20 +76,25 @@ class Model:
     ) -> dict:
         count, method = await self.token_count(messages, tools)
         remaining = self.context_limit - count - 256
+        deepseek = self.settings.llm_mode == "deepseek"
+        if deepseek:
+            remaining = min(remaining, DEEPSEEK_OUTPUT)
         if remaining < 256:
             raise PipelineError("context_budget", "本轮上下文需要整理后继续")
         payload = {
             "model": self.settings.llm_model,
             "messages": messages,
             "max_tokens": min(output_tokens or self.settings.llm_output_tokens, remaining),
-            "temperature": 0.2,
-            "chat_template_kwargs": {"enable_thinking": False},
         }
+        if deepseek:
+            payload["thinking"] = {"type": "disabled"}
+        else:
+            payload.update(temperature=0.2, chat_template_kwargs={"enable_thinking": False})
         if tools:
             payload.update(tools=tools, tool_choice="auto")
         if json_output:
             payload["response_format"] = {"type": "json_object"}
-            if schema and self.settings.llm_json_mode == "json_schema":
+            if not deepseek and schema and self.settings.llm_json_mode == "json_schema":
                 payload["response_format"] = {
                     "type": "json_schema",
                     "json_schema": {"name": "radar_result", "strict": True, "schema": schema},
@@ -137,7 +145,10 @@ class Model:
                     self.context_events.append({"event": "output_expanded", "tokens": payload["max_tokens"]})
         except httpx.HTTPStatusError as exc:
             code = exc.response.status_code
-            if code == 400 and any(
+            if deepseek and code in (401, 402, 403):
+                message = "DeepSeek 余额不足，请检查账户余额" if code == 402 else "请检查 DeepSeek 密钥和访问权限"
+                raise PipelineError("model_http_error", message) from exc
+            if code in (400, 422) and any(
                 marker in exc.response.text.lower()
                 for marker in (
                     "context length",

@@ -150,7 +150,7 @@ def enqueue(jobs, namespace, *, frontline_ids=()):
         if (
             namespace != upstream_namespace(settings)
             or settings.mcp_mode != "http"
-            or settings.llm_mode != "openai"
+            or settings.llm_mode not in {"openai", "deepseek"}
         ):
             return []
         stamp = now().astimezone(BEIJING)

@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 async def choose_media(model, draft, citations):
     settings = model.settings
-    if settings.llm_mode == "fixture":
+    if settings.llm_mode == "fixture" or (settings.llm_mode == "deepseek" and settings.llm_model != "deepseek-flash"):
         return {}
     for card in citations:
         image = card_media(card)
@@ -49,6 +49,9 @@ async def choose_media(model, draft, citations):
                 ]
                 payload = {"model": settings.llm_model, "messages": messages, "max_tokens": 120,
                            "response_format": {"type": "json_object"}, "temperature": 0}
+                if settings.llm_mode == "deepseek":
+                    payload.pop("temperature")
+                    payload["thinking"] = {"type": "disabled"}
                 async with (httpx.AsyncClient(timeout=20, trust_env=False) as client,
                             model_permit(settings)):
                     result = await client.post(settings.llm_base_url.rstrip("/") + "/chat/completions",

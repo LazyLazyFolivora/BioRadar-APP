@@ -196,6 +196,35 @@ class MCPTokenTests(unittest.TestCase):
             secret_values(without_token.settings, row)["mcp_headers"]["Authorization"], "Bearer fallback"
         )
 
+    def test_model_keys_are_independent_and_not_in_snapshots(self):
+        from copy import deepcopy
+
+        from fastapi import HTTPException
+
+        from radar_backend.llm import Model
+
+        base = Configuration(settings(llm_api_key="original-key"))
+        row = self.row(base, {})
+        db = SimpleNamespace(session=SessionFactory(row))
+        service = RuntimeConfigService(db, base)
+        initial = deepcopy(row.data)
+        updated = deepcopy(row.data)
+        updated["connections"].update(
+            settings(llm_mode="deepseek", deepseek_api_key="placeholder").model_snapshot()
+        )
+        with patch("radar_backend.runtime_config.sync_topics"):
+            with self.assertRaises(HTTPException):
+                service.save(ConfigUpdate(expected_revision=1, document=updated), "test")
+            saved = service.save(ConfigUpdate(expected_revision=1, document=updated,
+                                 secrets={"deepseek_api_key": "dedicated-key"}), "test")
+            assert saved["credentials"]["deepseek_api_key_set"]
+            effective = effective_config(base, db)
+            assert Model(effective.settings).headers()["Authorization"] == "Bearer dedicated-key"
+            for secret in ("original-key", "dedicated-key"):
+                assert secret not in repr([saved, effective.snapshot("brief", "test"), db.session.added[0].details])
+            service.save(ConfigUpdate(expected_revision=2, document=initial), "test")
+            assert Model(effective_config(base, db).settings).headers()["Authorization"] == "Bearer original-key"
+
     def test_token_rotation_changes_cache_namespace_and_task_fingerprint(self):
         first, second = (settings(mcp_student_token=value) for value in ("first", "second"))
         self.assertNotEqual(upstream_namespace(first), upstream_namespace(second))
