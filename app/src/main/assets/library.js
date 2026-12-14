@@ -2,81 +2,10 @@
 
 function libraryBody(target, ...children) { target.replaceChildren(...children.filter(Boolean)); }
 
-async function openBriefChannels(offset = 0) {
-  readerRoute('channels:' + offset, () => openBriefChannels(offset));
-  const serial = openContentPanel('定时生成计划'), body = $('contentBody');
-  body.replaceChildren(notice('加载生成计划…'));
-  try {
-    const response = await mobileApi.request('/brief-channels', { params: { offset, limit: 20 } });
-    if (!current('content', serial)) return;
-    libraryBody(body, button('定制快讯', () => openResearchComposer('brief'), 'primary-btn'),
-      notice('定制快讯时，在更多设置开启定时生成。生成的结果会出现在「我的快讯」。'),
-      ...list(response.data.items).map(item => node('article', 'card content-article',
-        button(item.title, () => openBriefChannel(item.topic_id), 'text-button content-title'),
-        node('p', 'content-preview', item.prompt), node('p', 'inline-status', topicScheduleLabel(item.schedule)),
-        button('查看与设置', () => openBriefChannel(item.topic_id)))),
-      !list(response.data.items).length && notice('还没有定时生成计划。'),
-      node('div', 'form-row content-actions', offset > 0 && button('上一页', () => openBriefChannels(Math.max(0, offset - 20))),
-        response.data.next_offset != null && button('下一页', () => openBriefChannels(response.data.next_offset))));
-  } catch (error) { if (current('content', serial)) body.replaceChildren(notice(message(error), '', () => openBriefChannels(offset))); }
-}
-
 function libraryField(label, input, id) {
   input.id = id;
   const caption = node('label', 'form-label', label); caption.htmlFor = id;
   return node('div', '', caption, input);
-}
-
-function editBriefChannel(existing = {}) {
-  readerRoute('edit-channel:' + (existing.topic_id || ''), () => editBriefChannel(existing));
-  const serial = openContentPanel(existing.topic_id ? '编辑定制快讯' : '新建定制快讯');
-  const title = node('input', 'form-field'); title.maxLength = 200; title.value = existing.title || '';
-  title.placeholder = '例如：ADC 监管动态';
-  const prompt = node('textarea', 'form-field'); prompt.rows = 5; prompt.maxLength = 4000; prompt.value = existing.prompt || '';
-  prompt.placeholder = '关注哪些对象、哪些变化，希望快讯回答什么问题？';
-  const days = node('input', 'form-field'); days.type = 'number'; days.min = 1; days.max = 365; days.value = existing.lookback_days || 7;
-  const status = node('div', 'notice content-form-status'); status.setAttribute('role', 'status');
-  const save = button('保存定制快讯', async () => {
-    const lookback = Number(days.value);
-    if (!title.value.trim() || prompt.value.trim().length < 2 || !Number.isInteger(lookback) || lookback < 1 || lookback > 365) {
-      status.textContent = '请填写名称和关注问题，最近天数为 1～365 天。'; return;
-    }
-    save.disabled = true; save.classList.add('is-working');
-    try {
-      const response = await mobileApi.request('/brief-channels' + (existing.topic_id ? '/' + encodeURIComponent(existing.topic_id) : ''), { body: {
-        title: title.value.trim(), prompt: prompt.value.trim(), lookback_days: lookback, scope: existing.scope || {},
-        ...(existing.topic_id ? { expected_revision: existing.config_revision } : {})
-      }});
-      if (current('content', serial)) openBriefChannel(response.data.topic_id);
-    } catch (error) {
-      if (current('content', serial)) { status.textContent = message(error); save.disabled = false; save.classList.remove('is-working'); }
-    }
-  }, 'primary-btn');
-  $('contentBody').replaceChildren(libraryField('名称', title, 'channelTitle'), libraryField('关注的问题', prompt, 'channelPrompt'),
-    libraryField('手动生成时查询最近多少天', days, 'channelLookback'),
-    notice('保存后不会立即生成。定时生成可在下一页单独开启；定时使用它自己的日期范围。'), save, status);
-}
-
-async function openBriefChannel(id, cursors = [null]) {
-  readerRoute('channel:' + id + ':' + cursors.length, () => openBriefChannel(id, cursors));
-  const serial = openContentPanel('定制快讯'), body = $('contentBody');
-  body.replaceChildren(notice('加载定制快讯…'));
-  try {
-    const cursor = cursors[cursors.length - 1];
-    const response = await mobileApi.request('/brief-channels/' + encodeURIComponent(id), { params: cursor ? { cursor } : {} });
-    if (!current('content', serial)) return;
-    const item = response.data;
-    libraryBody(body, button('← 定时生成计划', () => openBriefChannels()), node('h2', '', item.title),
-      node('p', 'content-paragraph', item.prompt), node('p', 'inline-status', '手动生成查询最近 ' + item.lookback_days + ' 天'),
-      node('div', 'form-row content-actions', button('生成新快讯', () => generateTopicReport(id, 'brief'), 'primary-btn'),
-        button('自动更新设置', () => openTopicSchedule(id, 'brief')), button('修改需求', () => editBriefChannel(item))),
-      node('p', 'inline-status', topicScheduleLabel(item.schedule)),
-      item.origin_topic_id && button('查看来源主题的已有内容', () => openLibraryTopic(item.origin_topic_id)),
-      node('h3', '', '已生成的快讯'), ...list(item.reports?.items).map(report => generatedArticleCard(report)),
-      !list(item.reports?.items).length && notice('尚未生成。点击“生成新快讯”，或开启自动更新。'),
-      node('div', 'form-row content-actions', cursors.length > 1 && button('上一页', () => openBriefChannel(id, cursors.slice(0, -1))),
-        item.reports?.next_cursor && button('下一页', () => openBriefChannel(id, [...cursors, item.reports.next_cursor]))));
-  } catch (error) { if (current('content', serial)) body.replaceChildren(notice(message(error), '', () => openBriefChannel(id, cursors))); }
 }
 
 async function openTopicLibrary(kind = 'brief', query = '', offset = 0) {
@@ -101,14 +30,6 @@ async function openTopicLibrary(kind = 'brief', query = '', offset = 0) {
   } catch (error) { if (current('content', serial)) body.replaceChildren(form, notice(message(error), '', () => openTopicLibrary(kind, query, offset))); }
 }
 
-async function adoptLibraryTopic(id, active = () => true) {
-  const response = await mobileApi.request('/topic-library/' + encodeURIComponent(id) + '/adopt', { body: {} });
-  if (!active()) return;
-  toast(response.data.schedule?.enabled ? '已在我的定制中，可查看生成计划。' : '已加入我的定制，可按需开启定时生成。');
-  if (response.data.kind === 'brief') openBriefChannel(response.data.topic_id);
-  else { closeContentPanel(); selectTopic(response.data.topic_id); }
-}
-
 async function openLibraryTopic(id, cursors = [null]) {
   readerRoute('library-topic:' + id + ':' + cursors.length, () => openLibraryTopic(id, cursors));
   const serial = openContentPanel('推荐主题'), body = $('contentBody');
@@ -119,7 +40,7 @@ async function openLibraryTopic(id, cursors = [null]) {
     if (!current('content', serial)) return;
     const item = response.data;
     if (item.source !== 'platform') { body.replaceChildren(notice('该主题不在推荐池中。')); return; }
-    const customize = button('按我的需求生成', () => openResearchComposer(item.kind, item));
+    const customize = item.kind === 'topic_report' && mobileApi.canGenerate && button('按我的需求生成', () => openResearchComposer(item.kind, item));
     const follow = button(item.subscribed ? '已关注 · 取消' : '关注', async () => {
       follow.disabled = true;
       try {

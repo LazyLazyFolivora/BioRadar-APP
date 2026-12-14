@@ -688,9 +688,8 @@ button:enabled:active {
   .touch-feedback { display: none; }
 }
 /* Generated-content backend. Legacy ontology filters remain available in offline/old-gateway mode. */
-.reader-pulse-title,.reader-pulse-create { display:none; }
+.reader-pulse-title { display:none; }
 .content-backend .reader-pulse-title { display:block; color:#fff; font-size:16px; }
-.content-backend .reader-pulse-create:not([hidden]) { display:block; }
 .content-backend .pulse-search-row { gap:8px; }
 .content-backend .pulse-search-row .header-action-slot { margin-left:auto; }
 .content-backend #homeQuickTopics,.content-backend #pulseSubTabs,.content-backend .digest-card .digest-head,
@@ -703,7 +702,6 @@ button:enabled:active {
 .brief-list-tools select { width:auto; min-height:44px; padding:6px 10px; }
 .brief-card-meta { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px 12px; }
 .brief-card-meta .processing-status { margin:0; }
-.reader-pulse-create { white-space:nowrap; }
 .article-reading-notes { color:var(--text-2); font-size:13px; margin:16px 0; }
 .content-actions { flex-wrap: wrap; padding: 12px 0; gap: 12px; }
 .content-article { padding: 14px; margin: 12px 0; line-height: 1.75; }
@@ -906,8 +904,8 @@ button:enabled:active {
 .pulse-foot-actions { display:flex; justify-content:flex-end; margin:0 10px 12px; }
 .pulse-foot-actions button { min-height:44px; }
 #pulseColumns { margin:0 3px 8px; }
-#pulseColumns .home-columns { margin:-3px 0 0; width:85%; padding:0; gap:0; overflow-x:auto; scrollbar-width:none; background:none; border-radius:0; }
-.home-columns button { position:relative; flex:0 0 20%; min-height:39px; padding:0 0 3px; color:#191a1f; font-size:clamp(13px,3.6vw,16px); font-weight:500; }
+#pulseColumns .home-columns { margin:-3px 0 0; width:100%; padding:0; gap:0; overflow-x:auto; scrollbar-width:none; background:none; border-radius:0; }
+.home-columns button { position:relative; flex:1 0 44px; min-height:44px; padding:0 0 3px; color:#191a1f; font-size:clamp(13px,3.6vw,16px); font-weight:500; }
 .home-columns button.active { color:var(--mobile-blue); font-weight:700; background:transparent; box-shadow:none; }
 .home-columns button.active::after { content:''; position:absolute; bottom:2px; left:34%; right:34%; height:3px; border-radius:3px; background:currentColor; }
 #pulseColumns .reader-filter-list { flex-wrap:nowrap; gap:8px; margin:0; padding:11px 7px 6px; overflow:auto; scrollbar-width:none; }
@@ -922,10 +920,6 @@ button:enabled:active {
 .pulse-highlight strong::after { content:'›'; color:#9ca2ab; font-weight:400; }
 .pulse-highlight > span { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; font-size:clamp(10px,2.65vw,13px); line-height:1.35; color:#464850; }
 .digest-card { margin:0 2%; }
-.brief-feed-controls { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
-.brief-feed-controls .reader-tabs { flex:1; min-width:max-content; margin:2px 0 4px; }
-.brief-feed-controls .reader-tabs button { font-size:13px; padding:9px 10px; }
-.brief-feed-controls .brief-list-tools { margin:0 0 4px; }
 .feed-article { padding:0; }
 .feed-article-button { display:flex; gap:12px; align-items:flex-start; width:100%; background:none; border:0; border-radius:inherit; padding:14px; color:inherit; text-align:left; font:inherit; cursor:pointer; }
 .feed-article-button:focus-visible, .situation-banner:focus-visible { outline-offset:-3px; }
@@ -935,7 +929,6 @@ button:enabled:active {
 .feed-article .article-cover img { aspect-ratio:1.25; object-fit:cover; margin:0; }
 .signal-row { cursor:pointer; }
 
-.brief-feed-controls { margin-top:10px; }
 .home-articles { padding:3px 3.1vw; }
 :is(.home-articles,.search-recent,.article-related) .feed-article { margin:0; border:0; border-radius:0; box-shadow:none !important; }
 :is(.home-articles,.search-recent,.article-related) .feed-article + .feed-article { border-top:1px solid #edeff3; }
@@ -945,7 +938,7 @@ button:enabled:active {
 .home-articles:not(.filtered-articles) .content-preview, .search-recent :is(.content-preview,.content-tags), .article-related .content-tags { display:none; }
 .home-articles:not(.filtered-articles) .feed-article-text { display:flex; flex-wrap:wrap; align-items:center; }
 .home-articles:not(.filtered-articles) .content-title { width:100%; }
-.home-articles:not(.filtered-articles) .content-tags:empty, .home-articles:not(.filtered-articles) .pill-gray ~ .pill-gray { display:none; }
+.home-articles .content-tags:empty, .home-articles:not(.filtered-articles) .pill-gray ~ .pill-gray { display:none; }
 .home-articles .content-tags { max-width:100%; gap:5px; }
 .home-articles .pill { font-size:clamp(9px,2.38vw,12px); font-weight:400; padding:1px 5px; border-radius:3px; }
 .home-articles:not(.filtered-articles) .pill-gray { background:#e9f3fa; color:#246b91; }
@@ -1119,13 +1112,10 @@ body,button,input,select,textarea {font-family:var(--font-sans)}
 
 /* Supplemental Android layouts */
 #pulseToolbar {display:none}
-.content-backend #pulseToolbar {display:flex;align-items:center;gap:5px;padding:3px 10px;background:#fafbfe}
-#pulseToolbar .brief-feed-controls {display:contents}
-#pulseToolbar .reader-tabs {display:flex;flex:1;gap:0;margin:0;min-width:0}
-#pulseToolbar .reader-tabs button {font-size:clamp(12px,3.6vw,15px);padding:5px 1px;white-space:nowrap}
-#pulseToolbar .brief-list-tools {display:flex;gap:4px;flex-direction:column;margin:0}
-#pulseToolbar .brief-list-tools button,#newBriefEntry,#tab-topics .mcp-cta-btn {border:0;border-radius:99px;padding:5px 2.3vw;background:#e5eef8;color:#1767ae;min-height:28px;font-weight:550;font-size:clamp(11px,3.2vw,14px)}
-#newBriefEntry,#tab-topics .mcp-cta-btn {color:white;background:#1c66b0}
+.content-backend #pulseToolbar {display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:#fafbfe}
+#pulseToolbar strong {font-size:16px;color:var(--mobile-blue)}
+#pulseToolbar button,#tab-topics .mcp-cta-btn {border:0;border-radius:99px;padding:5px 2.3vw;background:#e5eef8;color:#1767ae;min-height:28px;font-weight:550;font-size:clamp(11px,3.2vw,14px)}
+#tab-topics .mcp-cta-btn {color:white;background:#1c66b0}
 #tab-topics .mcp-cta-btn {background:#244f91}
 #tab-topics .page-top-white,#tab-calendar .page-top-white,.ai-top {background:transparent;border:0;min-height:52px}
 #tab-topics .page-top-white span,#tab-calendar .page-top-white>div:first-child {font-size:19px!important;color:#1b2739!important;font-weight:700!important}
@@ -1259,7 +1249,7 @@ body,button,input,select,textarea {font-family:var(--font-sans)}
   #tab-calendar #calendarMonth {font-size:14px}
   .report-detail .page-top-white {padding:0 5px;grid-template-columns:auto 1fr auto}
   #pulseToolbar {padding:3px 5px;gap:3px}
-  #pulseToolbar .brief-list-tools button,#newBriefEntry {padding-inline:6px}
+  #pulseToolbar button {padding-inline:6px}
 }
 @media (min-width:540px) {
   #settingsOverlay .login-brand {background-size:100% 100%,520px auto;background-position:0 0,right -58px}

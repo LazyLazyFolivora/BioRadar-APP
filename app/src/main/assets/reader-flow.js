@@ -12,101 +12,24 @@ function backContentPanel() {
     const previous = readerTrail.pop(); previous.render();
   } else closeContentPanel();
 }
-function readerTabs(selected, change, topics = false, personalLabel = '我的定制专题') {
-  return node('nav', 'reader-tabs', ...[['recommended', topics ? '官方精选' : '推荐快讯'], ['mine', topics ? personalLabel : '我的快讯']].map(([key, label]) => {
+function readerTabs(selected, change, personalLabel = '我的定制专题') {
+  return node('nav', 'reader-tabs', ...[['recommended', '官方精选'], ['mine', personalLabel]].map(([key, label]) => {
     const control = button(label, () => change(key), key === selected ? 'active' : '');
     control.setAttribute('aria-pressed', String(key === selected)); return control;
   }));
 }
 function goToMyContent(kind) {
   if (kind === 'brief') {
-    generatedFeed.mine = true; generatedFeed.cursors = [null]; generatedFeed.page = 1;
-    if (state.tab === 'pulse' && $('contentOverlay').classList.contains('open')) {
-      $('appBody').scrollTop = 0;
-      closeContentPanel();
-    } else {
-      closeContentPanel();
-      switchTab('pulse');
-    }
+    closeContentPanel();
+    switchTab('pulse');
   } else {
     closeContentPanel();
     state.topicView = 'mine'; state.topicOffset = 0; selectTopic('');
   }
 }
-function openResearchComposer(kind = 'brief', template = null, retry = null) {
+function openResearchComposer(kind, template = null) {
   if (kind === 'topic_report') return mobileApi.hostedTopics
     ? openHostedTopicComposer(template?.prompt || '') : openTopicComposer(template);
-  readerRoute('compose:' + (retry?.job_id || kind), () => openResearchComposer(kind, template, retry));
-  const serial = openContentPanel(retry ? '重试快讯' : '定制快讯');
-  const prompt = node('textarea', 'form-field'); prompt.id = 'briefPrompt'; prompt.rows = 5; prompt.maxLength = 4000;
-  prompt.value = retry?.brief_request?.prompt || template?.prompt || '';
-  prompt.placeholder = '例如：最近一周 ADC 药物有哪些值得关注的监管进展？';
-  const period = node('select', 'form-field'); period.id = 'briefPeriod';
-  for (const [value, text] of [['1','今天'],['7','近 7 天'],['30','近 30 天'],['custom','选择日期']]) {
-    const option = node('option', '', text); option.value = value; period.append(option);
-  }
-  const start = node('input', 'form-field'), end = node('input', 'form-field');
-  start.type = end.type = 'date'; start.id = 'briefStart'; end.id = 'briefEnd';
-  const dates = node('div', 'reader-date-fields', libraryField('开始日期', start, 'briefStart'), libraryField('结束日期', end, 'briefEnd'));
-  const today = new Date(Date.now()+8*3600000).toISOString().slice(0,10);
-  period.onchange = () => {
-    dates.hidden = period.value !== 'custom';
-    const days = Number(period.value);
-    if (days) { start.value = new Date(Date.parse(today+'T00:00:00Z')-(days-1)*86400000).toISOString().slice(0,10); end.value = today; }
-    updateSummary();
-  };
-  const automatic = node('input'); automatic.type = 'checkbox'; automatic.id = 'researchAutomatic';
-  const frequency = node('select', 'form-field'); frequency.id = 'researchFrequency';
-  for (const [value, text] of [['daily','每天'],['weekly','每周']]) { const option=node('option','',text);option.value=value;frequency.append(option); }
-  frequency.value = 'daily';
-  const weekday=node('select','form-field');weekday.id='researchWeekday';
-  [...'一二三四五六日'].forEach((day,index)=>{const option=node('option','','星期'+day);option.value=index;weekday.append(option);});
-  const time=node('input','form-field');time.type='time';time.value='09:00';time.id='researchTime';
-  const dayField=libraryField('星期',weekday,weekday.id);
-  const recurring=node('div','',libraryField('更新频率',frequency,frequency.id),dayField,libraryField('提交时间（北京时间）',time,time.id));
-  const summary=node('p','inline-status');
-  const title=node('input','form-field');title.maxLength=200;title.value=retry?.brief_request?.title || template?.title || '';title.placeholder='不填则根据需求自动命名';
-  const status=node('div','notice content-form-status');status.setAttribute('role','status');
-  let requestId='', fingerprint='';
-  const originalStart = readerDate(retry?.window?.start), originalEnd = readerDate(retry?.window?.end);
-  const originalDates = originalStart && originalEnd && originalStart < originalEnd
-    ? { start: readerTime(originalStart, true), end: readerTime(new Date(originalEnd.getTime() - 1), true) } : null;
-  const submit=button('开始生成',async()=>{
-    const days=(Date.parse(end.value)-Date.parse(start.value))/86400000+1;
-    if(prompt.value.trim().length<2){status.textContent='请填写需要研究的问题。';return;}
-    if(!start.value||!end.value||!Number.isInteger(days)||days<1){status.textContent='请选择有效日期，开始日期不能晚于结束日期。';return;}
-    if(automatic.checked && (days>365 || !/^\d{2}:\d{2}$/.test(time.value))){status.textContent='自动更新请选择有效时间和 1～365 天的资料范围。';return;}
-    const [hour,minute]=time.value.split(':').map(Number);
-    const unchanged = originalDates?.start === start.value && originalDates?.end === end.value;
-    const payload={kind,prompt:prompt.value.trim(),title:title.value.trim(),scope:template?.scope || {},
-      ...(!unchanged ? {date_range:{start:start.value,end:end.value}} : {}),lookback_days:Math.min(days,365),
-      ...(retry ? {retry_job_id:retry.job_id} : {}),
-      ...(template?.topic_id ? {template_id:template.topic_id} : {}),
-      schedule:automatic.checked ? {enabled:true,frequency:frequency.value,weekday:Number(weekday.value),hour,minute,lookback_days:days} : null};
-    const next=JSON.stringify(payload);
-    if(next!==fingerprint){fingerprint=next;requestId=requestUuid();}
-    submit.disabled=true;submit.classList.add('is-working');status.textContent='正在提交…';
-    try{
-      const response=await mobileApi.request('/research/start',{body:{...payload,request_id:requestId}});
-      if(!current('content',serial))return;
-      acceptBriefSubmission(response.data?.job);
-    }catch(error){if(current('content',serial)){status.textContent=message(error);submit.disabled=false;submit.classList.remove('is-working');}}
-  },'primary-btn');
-  function updateSummary(){
-    recurring.hidden=!automatic.checked;dayField.hidden=frequency.value!=='weekly';
-    const days=(Date.parse(end.value)-Date.parse(start.value))/86400000+1;
-    submit.textContent=automatic.checked?'生成并开启定时更新':retry?'重试生成':'开始生成';
-    summary.textContent=automatic.checked ? '现在生成第一篇；之后按计划提交，每次查询最近 '+(days>0?days:'—')+' 天。完成后在应用内提醒。'
-      : '本次生成一篇，完成后在“我的”中查看，并通过应用内通知提醒。';
-  }
-  automatic.onchange=frequency.onchange=start.onchange=end.onchange=updateSummary;
-  period.value='7';period.onchange();
-  if (originalDates) { period.value = 'custom'; start.value = originalDates.start; end.value = originalDates.end; period.onchange(); }
-  const options=node('details','reader-options',node('summary','','更多设置（选填）'),libraryField('名称',title,'researchTitle'),
-    !retry && node('label','reader-auto-toggle',automatic,' 定时生成我的快讯'),!retry && recurring);
-  libraryBody($('contentBody'), retry && notice(briefFailureText(retry)),
-    libraryField('你想了解什么？',prompt,prompt.id),libraryField('资料时间范围（北京时间）',period,period.id),dates,
-    options,submit,summary,status);
 }
 
 function openTopicComposer(template = null) {
@@ -222,8 +145,7 @@ function openSubscriptionManager() {
   openContentPanel('订阅管理');
   $('contentBody').append(node('section', 'card settings-links',
     button('快讯主题', () => openMySubscriptions('brief')),
-    button('专题', () => openMySubscriptions('topic_report')),
-    button('定时生成计划', () => openBriefChannels())));
+    button('专题', () => openMySubscriptions('topic_report'))));
 }
 
 async function openMySubscriptions(kind='brief', offset=0){
@@ -244,20 +166,6 @@ async function openMySubscriptions(kind='brief', offset=0){
 }
 
 let rootProgressCleanup=null;
-function watchRootJobs(active, jobs, changed, params, retryOnLoad = false){
-  if(!active())return;
-  rootProgressCleanup?.();rootProgressCleanup=null;
-  if(!retryOnLoad && !jobs.some(j=>['queued','running'].includes(j.status)))return;
-  const signature=items=>JSON.stringify(items.map(j=>[j.job_id,j.status,j.result_id]));
-  rootProgressCleanup=refreshWhileVisible(active,async()=>{
-    try{const response=await mobileApi.request('/jobs',{params});
-      const updates=list(response.data).filter(j=>j.kind==='brief');
-      if (generatedFeed.submitted && !updates.some(job => job.job_id === generatedFeed.submitted.job_id)) return;
-      if(active()&&(retryOnLoad||signature(updates)!==signature(jobs)))changed(updates);
-    }catch(_){/* Keep the last known state until the next refresh. */}
-  },5000);
-}
-
 function hostedJobKey() {
   return 'hostedTopicJobs:' + mobileApi.serverOrigin + ':' + mobileApi.accountId;
 }
@@ -405,7 +313,7 @@ async function renderReaderTopics(background = false, loaded = null){
       const official = list(response.data.official_topics);
       const banner = response.data.judgment_banner;
       const hosted = view === 'mine' && mobileApi.hostedTopics ? node('section', '', notice('正在加载定制专题…')) : null;
-      libraryBody(body,readerTabs(view,key=>{state.topicView=key;state.topicOffset=0;renderReports();}, true,
+      libraryBody(body,readerTabs(view,key=>{state.topicView=key;state.topicOffset=0;renderReports();},
         response.data.personal_topics_label),
         view === 'recommended' && !offset && (banner || official.length) &&
           node('section','official-list', ...[banner, ...official].filter(Boolean).map(officialTopicRow)),

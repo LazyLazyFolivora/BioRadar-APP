@@ -76,7 +76,10 @@
             <button class="chip-filter" onclick="filterTopic('风险预警', this)">风险预警</button>
           </div>
 
-          <div id="pulseToolbar"><button class="text-button reader-pulse-create" id="newBriefEntry" type="button" onclick="openBriefComposer()">＋ 定制快讯</button></div>
+          <div id="pulseToolbar">
+            <strong>快讯</strong>
+            <button type="button" onclick="openTopicLibrary('brief')">按主题浏览</button>
+          </div>
           <div id="pulseColumns"></div>
           <section class="card pulse-highlights-card" id="pulseHighlightsCard" hidden>
             <div class="digest-head">

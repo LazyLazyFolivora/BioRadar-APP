@@ -122,6 +122,7 @@ function fallbackEmpty(envelope, label = '暂无数据。') { return envelope.st
 function switchTab(tab, board) {
   if (!$('tab-' + tab)) return;
   closeScopePanel();
+  if (tab === 'pulse' && state.tab !== 'pulse') selectFeedColumn();
   state.tab = tab;
   const slot = $('tab-' + tab).querySelector('[data-header-slot]');
   if (slot) slot.append($('headerActions'));
@@ -406,11 +407,11 @@ function openNotificationEntry() {
 function openUsageGuide() {
   openContentPanel('使用说明');
   const sections = [
-    ['快讯和专题怎么选？', '快讯：围绕一项近期变化生成短文，快速了解发生了什么。', '专题：保存一组研究问题，比较和解释多条资料，同一专题可以积累多篇报告。'],
+    ['快讯和专题怎么选？', '快讯：阅读平台整理的近期动态，快速了解发生了什么。', '专题：保存一组研究问题，比较和解释多条资料，同一专题可以积累多篇报告。'],
     ['阅读推荐专题', '进入专题 → 推荐专题，点击标题或“阅读专题”，直接打开已经生成的报告，无需订阅或再生成。'],
     ['定制专题', '点击“＋ 定制专题”，填写想研究的问题，再点“提交生成”。名称、补充要求和资料时间范围都可以不填。', '提交后自动进入“我的专题”。同一张卡片显示排队或生成状态；完成后点击“阅读专题”。失败时需求会保留，可点击“重试生成”。'],
-    ['定制快讯', '点击“定制快讯”，填问题、选日期，再点“开始生成”。提交后自动进入“我的快讯”，在原卡片上查看进度、阅读或调整后重试。日期按北京时间计算，包含首尾两天。'],
-    ['关注与定时生成', '“我的快讯 → 关注的主题”用来接收平台新文章提醒。定制时可在更多设置开启定时生成，之后到“我的快讯 → 定时生成计划”修改。', '专题的计划在“历史报告与设置”中管理。关闭计划后，已提交的任务会继续处理。'],
+    ['浏览快讯', '快讯由平台统一发布。默认展示所有栏目，点击栏目可以筛选，再点一次取消筛选。按主题浏览时可关注主题，接收新文章提醒。'],
+    ['专题定时生成', '专题的计划在“历史报告与设置”中管理。关闭计划后，已提交的任务会继续处理。'],
     ['公开推荐与个人阅读', '自己的专题生成后即可阅读。“公开状态”表示该报告是否进入平台推荐。', '普通账号的内容经管理员审核后公开。发布白名单内的账号按已配置的内容类型自动审核。'],
     ['进度和完成通知', '主页面右上角的清单图标是任务记录，铃铛是通知。铃铛红点表示有未读消息。', '提交成功后可以先浏览，任务会在后台继续。生成完成后在 App 内提醒，点击通知可查看结果。', '关闭 App 后不会发送手机通知栏推送；重新登录同一账号仍可查看未读通知。任务失败原因请到任务记录查看。'],
     ['阅读与导出', '阅读文章时可查看参考来源。专题报告出现导出按钮时，导出文件保存在手机的下载目录。'],
@@ -511,7 +512,7 @@ function topicStrip(id, topics) {
   $(id).replaceChildren(...items, add);
 }
 function filterPulse(category, element) {
-  if (mobileApi.contentBackend) { generatedFeed.page = 1; generatedFeed.mine = false; generatedFeed.cursors = [null]; }
+  if (mobileApi.contentBackend) { selectFeedColumn(); }
   state.pulseCategory = category;
   state.pulsePage = 1;
   selectButton(element);
@@ -1039,7 +1040,7 @@ async function loadDiscovery() {
     if (account !== mobileApi.accountId) return;
     discovery = response.data;
     if ($('searchResults').querySelector('.search-landing')) renderSearchLanding();
-    if (generatedFeed.recent.length && !generatedFeed.mine) renderPulseHighlights(generatedFeed.recent);
+    if (generatedFeed.recent.length) renderPulseHighlights(generatedFeed.recent);
   } catch (_) { /* The feed and local suggestions remain usable without ranking. */ }
 }
 function renderSearchLanding() {
@@ -1071,7 +1072,7 @@ function renderSearchLanding() {
     node('section', 'card search-landing', node('div', 'search-landing-heading', node('strong', '', '猜你想搜'),
       shuffle), choices(suggestions, 'search-suggestion-grid')),
     recentArticles.length ? node('section', 'card search-landing search-recent', node('div', 'search-landing-heading', node('strong', '', discovery?.items.length ? '近七天热门资讯' : '近期资讯')),
-      ...recentArticles.map((item, index) => generatedArticleCard(item, null, index + 1))) : '');
+      ...recentArticles.map((item, index) => generatedArticleCard(item, {searchPosition: index + 1}))) : '');
 }
 
 function closeSearch() {
@@ -1520,15 +1521,10 @@ function refreshConnection(targetTab = 'pulse') {
     : mobileApi.demo ? '演示模式 · 样例数据' : '尚未登录';
   if (mobileApi.backendDemo) $('environmentBadge').textContent += ' · 合成测试数据';
   document.body.classList.toggle('content-backend', mobileApi.contentBackend);
-  $('newBriefEntry').hidden = !mobileApi.canGenerate;
   nextSerial('content');
   nextSerial('generated-feed');
   if ($('contentOverlay')) closeContentPanel();
-  generatedFeed.mine = false;
-  generatedFeed.cursors = [null];
-  generatedFeed.page = 1;
-  generatedFeed.submitted = null;
-  generatedFeed.processing.clear();
+  selectFeedColumn();
   $('pulseSubTabs').hidden = false;
   closeProvenance();
   closeObjectPage();

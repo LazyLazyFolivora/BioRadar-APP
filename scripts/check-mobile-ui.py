@@ -95,13 +95,28 @@ def verify(page, width, output):
     page.locator("#pulseSignalList").evaluate("el => el.style.removeProperty('min-height')")
 
     assert not page.locator('#scopeTriggerBtn, #homeQuickTopics, #pulseSubTabs').evaluate_all('items=>items.some(el=>el.getClientRects().length)')
-    page.locator('.reader-tabs').get_by_role("button", name="我的快讯", exact=True).click()
-    assert not page.locator("#pulseSubTabs").is_visible()
-    page.locator('.reader-tabs').get_by_role("button", name="推荐快讯", exact=True).click()
+    assert not page.locator('#newBriefEntry, #briefPrompt').count()
+    assert '我的快讯' not in page.locator('#tab-pulse').inner_text()
     columns = page.get_by_role('navigation', name='首页栏目')
-    assert columns.get_by_role('button').all_text_contents() == ['全部','监管','临床','科研','药学','产业']
-    all_news = columns.get_by_role('button', name='全部', exact=True)
-    assert all_news.get_attribute('aria-pressed') == 'true'
+    assert columns.get_by_role('button').all_text_contents() == ['一线','监管','临床','科研','药学','产业']
+    assert columns.evaluate('el=>el.scrollWidth<=el.clientWidth')
+    selected = columns.locator('[aria-pressed=true]')
+    assert selected.count() == 0
+    assert page.evaluate("!('column' in lastFeedParams) && !('label' in lastFeedParams)")
+    page.screenshot(path=str(output / f'platform-feed-{width}.png'))
+    tags = page.locator('#pulseSignalList .content-tags .pill')
+    regulatory = columns.get_by_role('button', name='监管')
+    assert tags.all_text_contents().count('监管') == 1
+    regulatory.click()
+    assert '监管' not in tags.all_text_contents()
+    assert '临床进展' in tags.all_text_contents()
+    page.screenshot(path=str(output / f'regulatory-feed-{width}.png'))
+    regulatory.click()
+    assert tags.all_text_contents().count('监管') == 1
+    frontline = columns.get_by_role('button', name='一线')
+    frontline.click()
+    assert page.evaluate('lastFeedParams.column') == 'frontline'
+    assert selected.all_text_contents() == ['一线']
     pharmacy = columns.get_by_role('button', name='药学')
     pharmacy.click()
     assert pharmacy.get_attribute('aria-pressed') == 'true'
@@ -111,7 +126,7 @@ def verify(page, width, output):
     assert label.get_attribute('aria-pressed') == 'true'
     assert page.evaluate('lastFeedParams.column') == 'pharmacy'
     assert page.evaluate('lastFeedParams.label') == '制剂递送'
-    all_news.click()
+    pharmacy.click()
     assert pharmacy.get_attribute('aria-pressed') == 'false'
     assert page.evaluate("!('column' in lastFeedParams) && !('label' in lastFeedParams)")
     pharmacy.click()
@@ -119,14 +134,17 @@ def verify(page, width, output):
     page.get_by_text('化学药暂无已发布的快讯。', exact=True).wait_for()
     assert not page.locator('#pulseHighlightsCard').is_visible()
     assert not page.locator('#pulseSignalList .content-title').count()
-    page.get_by_role('button', name='返回全部', exact=True).click()
-    assert all_news.get_attribute('aria-pressed') == 'true'
+    frontline.click()
+    assert selected.all_text_contents() == ['一线']
+    assert page.evaluate("!('page' in lastFeedParams) && !lastFeedParams.cursor && !('label' in lastFeedParams)")
+    frontline.click()
+    assert selected.count() == 0
     page.locator("#pulseSignalList .content-title").wait_for()
     page.evaluate("openTagPage('empty')")
     panel = page.locator('#contentBody')
     panel.get_by_text('该标签下暂无可见内容。', exact=True).wait_for()
     assert '无匹配时不应显示概况' not in panel.inner_text()
-    assert '一线' not in panel.inner_text()
+    assert '一线' in panel.inner_text()
     page.evaluate('closeContentPanel()')
 
     page.locator('#nav-profile').click()
@@ -168,23 +186,6 @@ def verify(page, width, output):
     assert page.locator('.situation-banner').count() == 4
     page.locator('#pulseRefresh').click()
     page.locator('#pulseHighlights .pulse-highlight').wait_for()
-
-    page.evaluate("openBriefComposer()")
-    assert not page.locator(".content-form-status").is_visible()
-    title = page.locator("#contentTitle").bounding_box()
-    assert abs(title["x"] + title["width"] / 2 - width / 2) < 2, title
-    page.locator("#contentBody .primary-btn").click()
-    assert page.locator(".content-form-status").is_visible()
-    assert "请填写" in page.locator(".content-form-status").inner_text()
-    page.locator("#briefPrompt").fill("测试监管进展")
-    page.locator('#briefPeriod').select_option('custom')
-    page.locator("#briefStart").fill("2026-12-10")
-    page.locator("#briefEnd").fill("2026-12-01")
-    page.locator("#contentBody .primary-btn").click()
-    assert "开始日期不能晚于结束日期" in page.locator(".content-form-status").inner_text()
-    page.screenshot(path=str(output / f"composer-{width}.png"))
-    page.evaluate("closeContentPanel()")
-
 
 def verify_keyword_search(page, output):
     page.evaluate(FIXTURES)
@@ -249,6 +250,38 @@ def verify_keyword_search(page, output):
         page.evaluate('window.openGeneratedArticle = window.originalOpen; delete window.originalOpen; delete window.openedResult; closeSearch()')
 
 
+def verify_home_evidence(page):
+    page.evaluate("""async () => {
+      window.oldRequest = mobileApi.request;
+      const item={id:'evidence', title:'证据测试', published_at:'2026-12-09', column_code:'pharmacy',
+        citations:[{id:'c1', card_id:'s', label:'测试来源'}],
+        evidence_sections:[{title:'与原件不一致',lines:['原句对照']},{title:'段落溯源',lines:['W1 [出处未核实]']}],
+        blocks:[{type:'paragraph',text:'纯净正文。',citation_ids:['c1']}]};
+      mobileApi.request=async(path,{params}={})=>{
+        if(path==='/feed'){
+          window.lastFeedParams=params;
+          return {data:{items:[item], available_labels:['中药'], next_cursor:params.cursor?null:'opaque'}};
+        }
+        if(path==='/articles/evidence')return {data:item};
+        return {data:{items:[]}};
+      };
+      selectFeedColumn('pharmacy');
+      await renderGeneratedFeed();
+    }""")
+    assert page.locator('#pulseColumns .chip-filter').all_text_contents()==['中药']
+    page.locator('#pulseSignalList').get_by_text('下一页',exact=True).click()
+    assert page.evaluate("lastFeedParams.cursor==='opaque' && !('page' in lastFeedParams)")
+    page.locator('#pulseSignalList').get_by_text('上一页',exact=True).click()
+    assert page.evaluate("!lastFeedParams.cursor")
+    page.evaluate("openGeneratedArticle('evidence')")
+    assert page.locator('#contentBody .content-paragraph').first.inner_text()=='纯净正文。'
+    page.locator('#contentBody').get_by_text('查看证据',exact=True).click()
+    assert 'W1 [出处未核实]' in page.locator('dialog.brief-evidence').inner_text()
+    page.locator('dialog.brief-evidence button').first.click()
+    page.evaluate("mobileApi.request=window.oldRequest; selectFeedColumn('')")
+    page.reload()
+
+
 def verify_hosted_ask(page):
     page.evaluate(FIXTURES)
     page.evaluate("""() => {
@@ -293,15 +326,11 @@ def verify_notifications(page):
         if(path==='/notifications/read') { noticeFixture={items:[],total:0}; return {data:{}}; }
         return original(path, options);
       };
-      openBriefComposer();
     }""")
-    page.locator('#briefPrompt').fill('测试异步生成')
-    page.locator('#contentBody .primary-btn').click()
-    page.locator('#pulseSignalList').get_by_text('排队中', exact=True).wait_for()
     assert not page.locator('#contentOverlay').is_visible()
     page.evaluate("""async () => {
-      noticeFixture={total:1,items:[{notice_id:'notice-one',title:'你提交的内容已生成',
-        summary:'你的快讯已生成，点击查看内容。',doc_id:'layout-test',doc_type:'article',read:false}]};
+      noticeFixture={total:1,items:[{notice_id:'notice-one',title:'关注的主题有新快讯',
+        summary:'平台已发布新快讯，点击查看内容。',doc_id:'layout-test',doc_type:'article',read:false}]};
       await refreshInAppNotifications();
     }""")
     assert page.locator('#inAppNotice').is_visible()
@@ -433,150 +462,36 @@ def verify_anonymous_navigation(page):
 def verify_library(page, width, output):
     page.evaluate(FIXTURES)
     page.evaluate("""() => {
-      window.channelFixture=null;window.channelSaved=null;window.channelRuns=0;
+      window.channelRuns=0;
       const publicTheme={topic_id:'library-test',kind:'brief',source:'platform',status:'active',title:'ADC 监管动态',
         prompt:'持续关注 ADC 监管变化',lookback_days:7,config_revision:1,scope:{},schedule:{},
         available_content_count:1,recommendation_reason:'已有 1 篇内容可直接阅读',reports:{items:[{
           id:'layout-test',kind:'brief',title:'已有的监管快讯',summary:'已经生成的内容',published_at:'2026-12-10'}]}};
       const original=mobileApi.request;
       mobileApi.request=async(path,options={})=>{
-        if(path==='/brief-channels') {
-          if(options.body) {channelSaved=options.body;channelFixture={...options.body,topic_id:'channel-test',
-            kind:'brief',source:'user',status:'active',config_revision:1,schedule:{},reports:{items:[]}};return {data:channelFixture};}
-          return {data:{items:channelFixture?[channelFixture]:[],next_offset:null}};
-        }
-        if(path==='/brief-channels/channel-test') {
-          if(options.body) {channelSaved=options.body;channelFixture={...channelFixture,...options.body,config_revision:2};}
-          return {data:channelFixture};
-        }
-        if(path==='/brief-channels/channel-test/schedule') {channelFixture.schedule=options.body;return {data:channelFixture};}
-        if(path==='/brief-channels/channel-test/runs') {channelRuns++;return {data:{job_id:'channel-job',status:'queued'}};}
-        if(path==='/research/start') {
-          channelRuns++;channelSaved=options.body;channelFixture={...options.body,topic_id:'channel-test',
-            kind:options.body.kind,source:'user',status:'active',config_revision:1,schedule:options.body.schedule||{},reports:{items:[]}};
-          return {data:{job:{job_id:'channel-job',kind:options.body.kind,status:'queued'},topic_id:'channel-test'}};
-        }
+        if(path.startsWith('/brief-channels') || path==='/research/start' || path==='/articles/generate')
+          throw Error('Unexpected generation request: '+(++channelRuns));
         if(path==='/topic-library/following') return {data:{items:publicTheme.subscribed?[publicTheme]:[]}};
         if(path==='/topics/library-test/subscribe') {publicTheme.subscribed=options.body.push;return {data:{}};}
         if(path==='/jobs/channel-job/status') return {data:{status:'queued'}};
         if(path==='/topic-library') return {data:{items:[publicTheme],next_offset:null}};
         if(path==='/topics/library-test') return {data:publicTheme};
-        if(path==='/topic-library/library-test/adopt') {
-          channelFixture={...channelFixture,origin_topic_id:'library-test'};return {data:channelFixture};
-        }
         return original(path,options);
       };
-      openBriefChannels();
     }""")
-    page.locator('#contentBody').get_by_role('button', name='定制快讯', exact=True).click()
-    page.locator('#briefPrompt').fill('持续关注 ADC 监管审批进展')
-    assert not page.locator('#researchAutomatic').is_checked()
-    page.locator('#briefPeriod').select_option('30')
-    page.get_by_text('更多设置（选填）',exact=True).click()
-    page.locator('#researchAutomatic').check()
-    page.get_by_role('button', name='生成并开启定时更新', exact=True).click()
-    page.locator('#pulseSignalList').get_by_text('排队中', exact=True).wait_for()
-    assert page.evaluate('channelRuns') == 1
-    assert page.evaluate('channelSaved.schedule.lookback_days') == 30
-    page.evaluate("openBriefChannel('channel-test')")
-    page.get_by_text('手动生成查询最近 30 天', exact=True).wait_for()
-    page.get_by_role('button', name='修改需求', exact=True).click()
-    page.locator('#channelTitle').fill('更新后的快讯')
-    page.get_by_role('button', name='保存定制快讯', exact=True).click()
-    page.get_by_text('更新后的快讯', exact=True).wait_for()
-    assert page.evaluate('channelSaved.expected_revision') == 1
-    page.get_by_role('button', name='自动更新设置', exact=True).click()
-    page.locator('#scheduleFrequency').select_option('daily')
-    page.locator('#contentBody input[type=checkbox]').check()
-    page.get_by_role('button', name='保存定时设置', exact=True).click()
-    page.get_by_role('button', name='返回定制快讯', exact=True).click()
-    page.get_by_role('button', name='生成新快讯', exact=True).wait_for()
-    assert page.evaluate('channelFixture.schedule.enabled')
-    assert not any(word in page.locator('#contentBody').inner_text() for word in ('undefined', 'null', 'false'))
-    page.screenshot(path=str(output / f'brief-channel-{width}.png'))
-    page.evaluate("openTopicLibrary('brief')")
+    page.get_by_role('button', name='按主题浏览', exact=True).click()
     page.get_by_role('button', name='查看主题与已有内容', exact=True).click()
     page.get_by_role('button', name='已有的监管快讯', exact=True).wait_for()
     page.screenshot(path=str(output / f'topic-library-{width}.png'))
     page.get_by_role('button', name='已有的监管快讯', exact=True).click()
     page.locator('.reader-article').wait_for()
-    assert page.evaluate('channelRuns') == 1, 'Reading shared content must not generate again'
+    assert page.evaluate('channelRuns') == 0, 'Reading shared content must not generate again'
     page.evaluate('bioBack()')
     page.get_by_role('button', name='关注', exact=True).click()
     page.get_by_role('button', name='已关注 · 取消', exact=True).wait_for()
-    assert page.evaluate('channelRuns') == 1, 'Following must not generate'
-    page.get_by_role('button', name='按我的需求生成', exact=True).click()
-    assert page.locator('#briefPrompt').input_value() == '持续关注 ADC 监管变化'
-    assert not page.locator('#researchAutomatic').is_checked()
-    page.get_by_role('button', name='开始生成', exact=True).click()
-    page.locator('#pulseSignalList').get_by_text('排队中', exact=True).wait_for()
-    assert page.evaluate('channelRuns') == 2
-    assert page.evaluate('document.documentElement.scrollWidth') <= width
+    assert page.evaluate('channelRuns') == 0, 'Following must not generate'
+    assert not page.get_by_role('button', name='按我的需求生成', exact=True).count()
     page.evaluate('closeContentPanel()')
-
-
-def verify_brief_reader_flow(page, output):
-    page.evaluate(FIXTURES)
-    page.evaluate("""() => {
-      const original=mobileApi.request;
-      const request={prompt:'核对 ADC 药物申报进展',title:'ADC 申报',group_id:'brief-first'};
-      const window={start:'2026-12-01T00:00:00+08:00',end:'2026-12-11T00:00:00+08:00'};
-      const first={job_id:'brief-first',kind:'brief',status:'queued',brief_request:request,window};
-      const retry={...first,job_id:'brief-retry'};
-      const article={id:'brief-result',doc_id:'brief-result',title:'ADC 申报已受理',summary:'监管机构已受理一项申报。',
-        unlinked_mentions:['待补充的对象'],commentary_stats:{folded_mention_count:1},
-        blocks:[{type:'paragraph',block_id:'first',text:'监管机构已受理申报，仍在审评中。',nature:'fact'}]};
-      globalThis.briefStage='idle';
-      mobileApi.request=async(path,options={})=>{
-        if(path==='/research/start') {
-          if(options.body.retry_job_id){globalThis.retryBody=options.body;briefStage='retry';return {data:{job:retry}};}
-          briefStage='queued';return {data:{job:first}};
-        }
-        if(path==='/jobs') {
-          if(briefStage==='idle') return {data:[]};
-          if(briefStage==='queued') return {data:[first]};
-          const failed={...first,status:'failed',error_code:'evidence_insufficient'};
-          if(briefStage==='failed')return {data:[failed]};
-          return {data:[briefStage==='complete'?{...retry,status:'succeeded',result_id:article.id}:retry,failed]};
-        }
-        if(path==='/articles/mine') return {data:{items:briefStage==='complete'?[article]:[]}};
-        if(path==='/articles/brief-result')return {data:article};
-        if(path==='/topic-library/following'||path==='/brief-channels')return {data:{items:[]}};
-        return original(path,options);
-      };
-    }""")
-    page.set_viewport_size({'width':360,'height':740})
-    page.get_by_role('button',name='＋ 定制快讯',exact=True).click()
-    page.locator('#briefPrompt').fill('核对 ADC 药物申报进展')
-    page.get_by_role('button',name='开始生成',exact=True).click()
-    row=page.locator('[data-brief-id="brief-first"]')
-    row.get_by_text('排队中',exact=True).wait_for()
-    assert not page.locator('#contentOverlay').is_visible()
-    assert page.get_by_role('button',name='我的快讯',exact=True).get_attribute('aria-pressed')=='true'
-    page.evaluate("briefStage='failed'")
-    row.get_by_role('button',name='调整并重试').click(timeout=11000)
-    assert page.locator('#briefPrompt').input_value()=='核对 ADC 药物申报进展'
-    assert page.locator('#briefStart').input_value()=='2026-12-01'
-    assert page.locator('#briefEnd').input_value()=='2026-12-10'
-    page.locator('#briefStart').fill('2026-11-30')
-    page.get_by_role('button',name='重试生成',exact=True).click()
-    row.get_by_text('排队中',exact=True).wait_for()
-    assert page.evaluate('retryBody.retry_job_id')=='brief-first'
-    assert page.evaluate('retryBody.date_range.start')=='2026-11-30'
-    assert row.count()==1
-    page.evaluate("briefStage='complete'")
-    row.get_by_role('button',name='ADC 申报已受理',exact=True).wait_for(timeout=11000)
-    page.screenshot(path=str(output/'brief-reader-ready.png'))
-    row.get_by_role('button',name='ADC 申报已受理',exact=True).click()
-    page.get_by_text('监管机构已受理申报，仍在审评中。',exact=True).wait_for()
-    assert not page.get_by_text('文中另提及 待补充的对象',exact=True).is_visible()
-    page.get_by_text('补充资料',exact=True).click()
-    assert page.get_by_text('文中另提及 待补充的对象',exact=True).is_visible()
-    page.evaluate('closeContentPanel()')
-    for label in ('关注的主题','定时生成计划'):
-        page.get_by_role('button',name=label,exact=True).click()
-        assert page.locator('#contentTitle').inner_text()==label
-        page.evaluate('closeContentPanel()')
 
 
 def verify_reader_tools(page, output):
@@ -788,7 +703,7 @@ def verify_late_root_response(page):
           latest_job:{job_id:'pending-report',status:rootJobCalls>=3?'failed':'queued'}}]}};}
         return original(path,options);
       };
-      generatedFeed.mine=false;void renderGeneratedFeed();
+      void renderGeneratedFeed();
       state.topicView='mine';switchTab('topics');
     }""")
     page.wait_for_function('() => rootJobCalls>=2 && releaseFeed!==null')
@@ -880,9 +795,9 @@ def verify_processing(page, output):
       mobileApi.request=(path,options)=>path==='/jobs/progress-test/status'
         ? new Promise(resolve=>{window.finishOldProgress=resolve}) : original(path,options);
       openContentPanel('任务进度');showTaskSubmitted(progressFixture);
-      openBriefComposer();finishOldProgress({data:{status:'succeeded',result_id:'layout-test'}});
+      openSubscriptionManager();finishOldProgress({data:{status:'succeeded',result_id:'layout-test'}});
     }""")
-    assert page.locator('#briefPrompt').is_visible()
+    assert page.locator('#contentTitle').inner_text() == '订阅管理'
     assert page.locator('.processing-result').count() == 0
     page.evaluate('closeContentPanel()')
     page.emulate_media(reduced_motion='reduce')
@@ -1098,13 +1013,13 @@ def main():
             page = context.new_page()
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto(origin)
-            page.wait_for_function("typeof openBriefComposer === 'function'")
+            page.wait_for_function("typeof renderGeneratedFeed === 'function'")
             for width in (320, 360, 412):
                 verify(page, width, output)
                 verify_profile_navigation(page, width, output)
                 verify_library(page, width, output)
                 verify_reader_topics(page, width, output)
-            verify_brief_reader_flow(page, output)
+            verify_home_evidence(page)
             verify_hosted_ask(page)
             verify_keyword_search(page, output)
             verify_notifications(page)
@@ -1126,7 +1041,7 @@ def main():
             error_page = context.new_page()
             error_page.on("pageerror", lambda error: errors.append(str(error)))
             error_page.goto(origin)
-            error_page.wait_for_function("typeof openBriefComposer === 'function'")
+            error_page.wait_for_function("typeof renderGeneratedFeed === 'function'")
             verify_progress_errors(error_page)
             error_page.close()
             assert not errors, errors
