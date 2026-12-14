@@ -310,7 +310,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
             topic_id=None if upstream_topic else topic_id,
             upstream_topic=upstream_topic,
             include_withdrawn=entry is None,
-            page_number=page or (None if cursor else 1),
+            page_number=page or (None if cursor or page_size is None else 1),
             since=since_date,
             document_kind=kind,
             brief_only=not (upstream_topic or entry),

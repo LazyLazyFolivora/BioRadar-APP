@@ -73,6 +73,7 @@ class Model:
         json_output: bool = False,
         schema: dict | None = None,
         output_tokens: int | None = None,
+        temperature: float | None = None,
     ) -> dict:
         count, method = await self.token_count(messages, tools)
         remaining = self.context_limit - count - 256
@@ -88,6 +89,8 @@ class Model:
         }
         if deepseek:
             payload["thinking"] = {"type": "disabled"}
+            if temperature is not None:
+                payload["temperature"] = temperature
         else:
             payload.update(temperature=0.2, chat_template_kwargs={"enable_thinking": False})
         if tools:

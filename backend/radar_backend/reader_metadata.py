@@ -27,6 +27,11 @@ LEAD_FIELDS = (
 )
 
 
+def verification(cards):
+    values = {(card.get("verify") or {}).get("biocheck_status") or "unknown" for card in cards}
+    return next(iter(values)) if len(values) == 1 else "mixed" if values else "unknown"
+
+
 def project_cards(cards):
     from .media import cards_media
     from .navigation import TOPIC_ALIASES
@@ -61,6 +66,10 @@ def project_cards(cards):
     stats = [c["commentary_stats"] for c in cards if isinstance(c.get("commentary_stats"), dict)]
     return {
         "media": cards_media(cards),
+        "verify_status": verification(cards),
+        "subtags": sorted({value for card in cards
+                           if isinstance(value := (card.get("topic_fields") or {}).get("subtag"), str) and value}),
+        "backfill": any(bool(c.get("_backfill")) for c in cards),
         "entity_tags": list(tags.values()),
         "unlinked_mentions": mentions,
         "upstream_labels": labels,
@@ -99,6 +108,8 @@ def public_metadata(data, read_at=None):
             except (ValueError, KeyError, TypeError):
                 pass  # An absent/invalid timestamp cannot establish that a comment is new.
     return {
+        "backfill": bool(data.get("backfill")),
+        "subtags": data.get("subtags", []),
         "entity_tags": data.get("entity_tags", []),
         **({"column_code": data["column_code"]} if isinstance(data.get("column_code"), str) else {}),
         "card_kind": data.get("card_kind", "fact"),

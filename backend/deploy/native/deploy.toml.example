@@ -42,15 +42,15 @@ password = "CHANGE_ADMIN_PASSWORD"
 # 已有管理员不改密码；此密码只用于首次创建。密码不会写入日志或命令行参数。
 
 [mcp]
-url = "http://100.91.10.47:9996/mcp"
+url = "https://upstream.example.invalid/mcp"
 # 首次准备环境时写入 backend/.env 的 BIORADAR_MCP_STUDENT_TOKEN。
 # 已有 .env 保留；后续请直接在该文件修改同名变量。
 token = "CHANGE_MCP_TOKEN"
 
 [llm]
-base_url = "http://100.121.201.73:60000/v1"
-model = "Qwen3.6-FP8"
-tokenize_url = "http://100.121.201.73:60000/tokenize"
+base_url = "https://model.example.invalid/v1"
+model = "your-model"
+tokenize_url = "https://model.example.invalid/tokenize"
 api_key = ""
 context_window = 131072
 # 0 使用模型完整上下文；输出为初始额度，不足时在模型容量内扩展。

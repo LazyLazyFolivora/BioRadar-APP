@@ -346,7 +346,9 @@ class LibraryTests(unittest.TestCase):
             public = session.get(Content, curated["content_id"])
             public.status, public.published_at = "published", now()
             citation = session.get(ContentCitation, (public.id, 1, 1))
-            citation.snapshot_json = {**citation.snapshot_json, "topic_id": "adc_global_biweekly"}
+            citation.snapshot_json = {**citation.snapshot_json, "topic_id": "adc_global_biweekly",
+                                      "column_code": "pharmacy", "topic_fields": {"subtag": "制剂递送"},
+                                      "tags": ["化学药"]}
             revision = session.get(ContentRevision, (public.id, 1))
             revision.document_json = {
                 "columns": ["pharmacy"],
@@ -357,7 +359,8 @@ class LibraryTests(unittest.TestCase):
         rows = self.contents.page("B", upstream_topic=canonical, column="pharmacy", label="制剂递送").items
         self.assertEqual([row.id for row in rows], [curated["content_id"]])
         editorial_rows = self.contents.page("B", column="pharmacy", label="加快通道").items
-        self.assertEqual([row.id for row in editorial_rows], [curated["content_id"]])
+        self.assertFalse(editorial_rows)
+        self.assertEqual(self.contents.page("B", column="pharmacy", brief_only=True).available_labels, ["制剂递送"])
         self.assertFalse(self.contents.page("B", upstream_topic=canonical, label="化学药").items)
         with self.db.session() as session:
             self.assertEqual(local_official_topic(session, canonical).id, curated["topic_id"])
@@ -484,7 +487,7 @@ class LibraryTests(unittest.TestCase):
         from pydantic import SecretStr
         from radar_backend.keyword_search import upstream_search
 
-        settings = self.settings.model_copy(update={"mcp_student_token": SecretStr("test-student")})
+        settings = self.settings.model_copy(update={"mcp_student_token": SecretStr("test-student"), "hosted_upstream_url": "https://upstream.test"})
         def answer(request):
             self.assertEqual(request.url.path, "/api/v1/upstream/search")
             self.assertEqual(request.headers["Authorization"], "Bearer test-student")

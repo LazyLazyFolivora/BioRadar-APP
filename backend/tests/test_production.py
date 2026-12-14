@@ -332,6 +332,25 @@ class ProductionTests(unittest.TestCase):
         with patch("radar_backend.production.http_updates", new=AsyncMock(return_value=page(0, rows[:2]))):
             assert asyncio.run(run_cycle(jobs)) == []
 
+    def test_no_default_daily_limit_and_frontline_facts(self):
+        jobs = self.jobs
+        jobs.config.settings.editorial_daily_briefs = None
+        ns = upstream_namespace(jobs.config.settings)
+        start = now().astimezone(BEIJING).replace(hour=0, minute=0, second=0, microsecond=0)
+        cards = [dict(card(i, "frontline"), event_time=start.isoformat()) for i in range(1, 38)]
+        ingest_page(jobs.db, ns, "test", 0, page(0, cards))
+        count = 0
+        for hour in range(5):
+            tick = start + timedelta(hours=hour)
+            with patch("radar_backend.production.now", return_value=tick):
+                ids = enqueue(jobs, ns)
+                count += len(ids)
+                with jobs.db.session.begin() as session:
+                    for job in session.scalars(sa.select(GenerationJob).where(GenerationJob.id.in_(ids))):
+                        job.status = "failed"
+                        job.created_at = tick
+        assert count == 37
+
     def test_full_day_budget_across_restarts(self):
         jobs = self.jobs
         settings = jobs.config.settings

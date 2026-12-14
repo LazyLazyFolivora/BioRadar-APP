@@ -85,21 +85,21 @@ class Settings(BaseSettings):
     upstream_updates_http: bool = False
     upstream_sync_interval_seconds: int = Field(default=60, ge=5, le=3600)
     editorial_consumer: str = Field(default="", max_length=128)
-    editorial_daily_briefs: int = Field(default=30, ge=0, le=30)
+    editorial_daily_briefs: int | None = Field(default=None, ge=0)  # Unset means no daily cap.
     editorial_daily_reports: int = Field(default=15, ge=0, le=15)
     editorial_publication: Literal["manual", "auto"] = "manual"
     mcp_headers: dict[str, str] = Field(default_factory=dict)
     mcp_student_token: SecretStr = Field(
         default=SecretStr(""), validation_alias="BIORADAR_MCP_STUDENT_TOKEN", exclude=True, repr=False
     )
-    hosted_upstream_url: str = "http://100.91.10.47:9996"
+    hosted_upstream_url: str = ""
     app_service_token: SecretStr = Field(
         default=SecretStr(""), validation_alias="BIORADAR_APP_SERVICE_TOKEN", exclude=True, repr=False
     )
     llm_mode: Literal["fixture", "openai", "deepseek"] = "openai"
-    llm_base_url: str = "http://100.121.201.73:60000/v1"
-    llm_model: str = "Qwen3.6-FP8"
-    llm_tokenize_url: str = "http://100.121.201.73:60000/tokenize"
+    llm_base_url: str = ""
+    llm_model: str = ""
+    llm_tokenize_url: str = ""
     llm_api_key: str = ""
     deepseek_api_key: SecretStr = SecretStr("")
     llm_context_window: int = Field(default=131072, ge=2048)

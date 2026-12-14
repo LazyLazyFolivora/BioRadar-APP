@@ -165,7 +165,8 @@ class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
 
 
     async def test_visual_review_only_attaches_requested_cited_section(self):
-        settings = Settings(_env_file=None, auth_secret="test-secret-" + "x" * 36, llm_mode="openai")
+        settings = Settings(_env_file=None, auth_secret="test-secret-" + "x" * 36, llm_mode="openai",
+                            llm_base_url="https://model.test/v1", llm_model="test")
         draft = Draft.model_validate({"title": "ADC 数据", "summary": "临床研究进展",
             "sections": [{"heading": "患者报告结局", "text": "这里是带引用的患者报告结局。",
                           "nature": "fact", "citation_ids": ["card-1"]}]})

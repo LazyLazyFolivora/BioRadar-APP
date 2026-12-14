@@ -21,7 +21,7 @@ from radar_backend.schemas import Draft
 
 
 def settings(**kwargs):
-    return Settings(_env_file=None, auth_secret="test-signing-key-" + "x" * 40, llm_tokenize_url="", **kwargs)
+    return Settings(_env_file=None, auth_secret="test-signing-key-" + "x" * 40, llm_tokenize_url="", llm_base_url="https://model.test/v1", llm_model="test", **kwargs)
 
 
 def call(name, arguments, identity="call"):

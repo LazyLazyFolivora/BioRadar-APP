@@ -56,7 +56,7 @@ def summary_v11(item):
         "topic_ids": [data["topic_id"]] if data.get("topic_id") else [],
         "object_refs": [],
         "nature_label": "mixed",
-        "verify_status": "not_applicable",
+        "verify_status": data.get("verify_status") or (data.get("verify") or {}).get("biocheck_status") or "unknown",
         "published_at": local_time(data.get("published_at")),
         "has_correction": False,
         "withdrawn": False,
@@ -97,6 +97,17 @@ def decorate_summaries(session, items, owner=None):
     from .media import summary_covers
     from .reader_metadata import public_metadata
 
+    from .reader_metadata import verification
+
+    # Also cover articles written before the status was projected.
+    statuses = {}
+    for cid, status in session.execute(
+        select(ContentCitation.content_id, ContentCitation.snapshot_json["verify"]["biocheck_status"].as_string())
+        .join(Content, and_(Content.id == ContentCitation.content_id,
+                            Content.current_revision == ContentCitation.revision))
+        .where(ContentCitation.content_id.in_(ids))
+    ):
+        statuses.setdefault(cid, []).append({"verify": {"biocheck_status": status}})
     covers = summary_covers(session, ids)
     for item in result:
         content_id = item["doc_id"]
@@ -105,6 +116,7 @@ def decorate_summaries(session, items, owner=None):
         item["cover_media"] = cover
         document = documents[content_id]
         item.update(public_metadata(document.document_json or {}, receipts.get(content_id)))
+        item["verify_status"] = verification(statuses.get(content_id, []))
         item["withdrawn"] = document.status == "withdrawn"
         item["has_correction"] = content_id in changed
     return result
@@ -282,6 +294,11 @@ def document_v11(session, article, owner):
     doc["commentary_stats"] = additions.get(
         "commentary_stats", {"primary_source_count": 0, "commentator_count": 0, "folded_mention_count": 0}
     )
+    from .reader_metadata import verification
+    from .polish import evidence_sections, reader_evidence
+
+    doc["verify_status"] = verification([c.snapshot for c in article.citations])
+    doc["paragraph_trace"] = additions.get("paragraph_trace", [])
     citations = []
     reference_ids = {}
     for citation in article.citations:
@@ -310,9 +327,13 @@ def document_v11(session, article, owner):
                 "support_note": support_note,
                 "reader_sources": sources,
                 "key_facts": key_facts(snapshot),
+                "verify_status": (snapshot.get("verify") or {}).get("biocheck_status") or "unknown",
+                **({"evidence": reader_evidence(snapshot)} if doc["doc_type"] == "article" else {}),
                 "citation_no": citation.citation_no,
             }
         )
+    if doc["doc_type"] == "article":
+        doc["evidence_sections"] = evidence_sections(citations, doc["paragraph_trace"])
     blocks = list(additions.get("blocks") or [])
     if not blocks:
         for index, section in enumerate(article.sections):
@@ -387,7 +408,7 @@ def document_v11(session, article, owner):
             "withdrawn": content.status == "withdrawn",
             "my_mark": feedback.mark if feedback else None,
             "verify": {
-                "status": "not_applicable",
+                "status": doc["verify_status"],
                 "mode": "source_based_writing",
             },
             "confidence_parts": [

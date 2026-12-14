@@ -1,8 +1,6 @@
 import content from './public-content.mjs';
 import { observeHomeAnimations, setLoginSpaceActive } from './public-motion.mjs';
 
-const demoAdmin = { username: 'admin', password: 'BioRadarDemo2026!' };
-
 export function mountPublicPages({ demo, gateway, node, onLogin }) {
   const find = selector => document.querySelector(selector);
   const home = find('#page-home');
@@ -47,21 +45,19 @@ export function mountPublicPages({ demo, gateway, node, onLogin }) {
     peek.setAttribute('aria-pressed', String(visible));
   });
   if (demo) {
-    status.after(node('p', 'login__note', '已填入演示管理员账号，可直接登录体验。'));
+    account.disabled = password.disabled = true;
+    submit.textContent = '进入演示';
   }
   form.removeAttribute('novalidate');
   account.required = password.required = true;
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (submit.disabled || !account.value.trim() || !password.value) return;
+    if (submit.disabled) return;
     if (demo) {
-      if (account.value.trim() !== demoAdmin.username || password.value !== demoAdmin.password) {
-        status.textContent = '演示管理员账号或密码不正确。';
-        return;
-      }
       location.hash = next;
       return;
     }
+    if (!account.value.trim() || !password.value) return;
     const task = loginTask = new AbortController();
     submit.disabled = true;
     status.textContent = '正在登录…';
@@ -101,8 +97,7 @@ export function mountPublicPages({ demo, gateway, node, onLogin }) {
     if (screen !== page) {
       window.scrollTo(0, 0);
       if (screen === 'login') {
-        if (demo) { account.value = demoAdmin.username; password.value = demoAdmin.password; }
-        requestAnimationFrame(() => { if (!login.hidden) account.focus(); });
+        requestAnimationFrame(() => { if (!login.hidden) (demo ? submit : account).focus(); });
       }
       else if (page === 'login') { loginTask?.abort(); password.value = ''; status.textContent = ''; }
       page = screen;

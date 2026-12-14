@@ -233,6 +233,8 @@ class Jobs:
                     f"## {s['heading']}\n{s['text']} " + "".join(f"[{numbers[c]}]" for c in s["citation_ids"])
                     for s in draft["sections"]
                 )
+                if "paragraph_trace" in output:
+                    body = "\n\n".join(s["text"] for s in draft["sections"])
                 published = bool(job.owner_user_id)
                 hold = None
                 if not job.owner_user_id and job.input_json.get("publication_mode") == "auto":
@@ -282,7 +284,7 @@ class Jobs:
                         body=body,
                         sections_json=draft["sections"],
                         subject_tags=draft["tags"],
-                        document_json={**project_cards(cards), **(
+                        document_json={**project_cards(cards), "paragraph_trace": output.get("paragraph_trace", []), **(
                             {"media_sections": output["media_sections"]} if "media_sections" in output else {}
                         )},
                         as_of_date=min(dates) if dates else None,

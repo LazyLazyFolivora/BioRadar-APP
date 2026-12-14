@@ -330,11 +330,6 @@ class ContentService:
             base = base.where(Content.is_demo.is_(False))
         if column is not None:
             base = base.where(ContentRevision.document_json.contains({"columns": [column]}))
-        if label is not None:
-            base = base.where(or_(
-                ContentRevision.document_json.contains({"upstream_labels": [label]}),
-                ContentRevision.document_json.contains({"editorial_labels": [label]}),
-            ))
         if entity_tag is not None:
             base = base.where(
                 ContentRevision.document_json.contains({"entity_tags": [{"tag_id": entity_tag}]})
@@ -355,6 +350,17 @@ class ContentService:
         days = policy.feed_days
         if not mine and not topic_id and not upstream_topic and entity_tag is None:
             base = base.where(Content.published_at >= anchor - timedelta(days=days))
+        available_labels = None
+        subtag = ContentCitation.snapshot_json["topic_fields"]["subtag"].as_string()
+        match = [ContentCitation.content_id == Content.id, ContentCitation.revision == Content.current_revision]
+        if column:
+            match.append(ContentCitation.snapshot_json["column_code"].as_string() == column)
+            if brief_only:
+                available_labels = base.join(ContentCitation, and_(*match)).where(
+                    Content.status == "published", subtag.is_not(None)
+                ).with_only_columns(subtag).distinct()
+        if label is not None:
+            base = base.where(select(ContentCitation.content_id).where(*match, subtag == label).exists())
         moment = Content.requested_at if topic_id else Content.published_at
         # Fixed anchor makes scores stable while a client paginates. Sort and dedupe happen in PostgreSQL.
         score = (
@@ -398,6 +404,11 @@ class ContentService:
                 or_(ranked.c.score < after_score, and_(ranked.c.score == after_score, Content.id < after_id))
             )
         with self.db.session() as session:
+            labels = None
+            if available_labels is not None:
+                from .navigation import HOME_COLUMNS
+                existing = set(session.scalars(available_labels))
+                labels = [tag for c in HOME_COLUMNS if c["column_code"] == column for tag in c["labels"] if tag in existing]
             total = (
                 session.scalar(select(func.count()).select_from(query.subquery())) if page_number else None
             )
@@ -431,6 +442,7 @@ class ContentService:
                 algorithm="HS256",
             )
         return ArticlePage(
+            available_labels=labels,
             items=items,
             next_cursor=next_cursor,
             total=total,

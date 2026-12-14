@@ -193,6 +193,7 @@ class ArticleDetail(ArticleSummary):
 
 
 class ArticlePage(BaseModel):
+    available_labels: list[str] | None = None
     items: list[ArticleSummary]
     next_cursor: str | None
     total: int | None = None

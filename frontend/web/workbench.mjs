@@ -8,7 +8,7 @@ const labels = {
 };
 const columns = {
   '': '全部资讯', clinical: '临床试验', regulatory: '监管审评',
-  industry: '产业动态', research: '科研进展', frontline: '前沿资讯'
+  industry: '产业动态', research: '科研进展', pharmacy: '药学', frontline: '一线'
 };
 const states = {
   partial_coverage: '覆盖不全', unresolved: '对象没认准', ambiguous: '多个候选'
@@ -64,7 +64,7 @@ export function mountWorkbench(ui) {
   let routeTask, drawerTask, current = '', dailyStarted = false, topic = '';
   let bookmarks = read('bioradar.workbench.favorites', {});
   let watched = new Set(read('bioradar.calendar.watch', []));
-  let feed = { page: 1, mine: false, column: '', label: '', cursors: [''] };
+  let feed = { mine: false, column: '', label: '', cursors: [''] };
   let pulseMode = 'all', personalTopic = '';
   let pulseScope = {};
   const demoTopics = new Set(read('bioradar.demo.followed-topics', []));
@@ -133,7 +133,7 @@ export function mountWorkbench(ui) {
       setDrawer('移动网关', text('当前账号 ' + gateway.account),
         action('断开连接', () => {
           gateway.disconnect(); topic = ''; personalTopic = ''; pulseScope = {};
-          feed = { page: 1, mine: false, column: '', label: '', cursors: [''] };
+          feed = { mine: false, column: '', label: '', cursors: [''] };
           drawer.close(); updateAccount(); location.hash = '#/login';
         }));
       return;
@@ -314,25 +314,25 @@ export function mountWorkbench(ui) {
     const sampleOutsideScope = sample && Object.keys(pulseScope).length > 0;
     const envelope = gateway.connected ? await gateway.request(mine ? 'articles/mine' : 'feed', {
       params: mine ? { limit: 20, cursor: feed.cursors.at(-1) } :
-        { ...pulseScope, page: feed.page, page_size: 20, column: feed.column, label: feed.label }, signal
+        { ...pulseScope, cursor: feed.cursors.at(-1), limit: 20, column: feed.column, label: feed.label }, signal
     }) : { status: 'normal', data: { items: (sampleOutsideScope ? [] : sample.important_signals).filter(item =>
       !feed.column || ({ reg: 'regulatory', rd: 'research', industry: 'industry' })[item.category] === feed.column) } };
     const data = envelope.data ?? {};
     const tools = gateway.connected ? node('details', 'pulse-more pulse-operations',
       node('summary', '', '更多操作'), row(
       action(mine ? '平台资讯' : '我的资讯', () => {
-        feed.mine = !mine; feed.page = 1; feed.cursors = ['']; renderRoute();
+        feed.mine = !mine; feed.cursors = ['']; renderRoute();
       }),
       gateway.capabilities.async_jobs ? action('任务记录', openJobs) : null,
       action('通知' + (data.unread_notices ? ' · ' + data.unread_notices : ''), () => openNotifications()),
       action('在跟的研判', () => openJudgments()),
       action('数据说明', openGatewayMeta))) : null;
     const controls = row(
-      (mine ? feed.cursors.length > 1 : feed.page > 1) ? action('上一页', () => {
-        if (mine) feed.cursors.pop(); else feed.page--; renderRoute();
+      feed.cursors.length > 1 ? action('上一页', () => {
+        feed.cursors.pop(); renderRoute();
       }) : null,
-      (mine ? data.next_cursor : data.next_page) ? action('下一页', () => {
-        if (mine) feed.cursors.push(data.next_cursor); else feed.page = data.next_page; renderRoute();
+      data.next_cursor ? action('下一页', () => {
+        feed.cursors.push(data.next_cursor); renderRoute();
       }) : null);
     const telemetry = !sampleOutsideScope && sample?.telemetry_bar;
     const stats = telemetry && node('div', 'telemetry', ...[
@@ -343,7 +343,7 @@ export function mountWorkbench(ui) {
       const card = node('button', 'telemetry__cell', node('div', 'telemetry__n', telemetry[key]),
         node('div', 'telemetry__l', label));
       card.type = 'button';
-      card.addEventListener('click', () => { pulseMode = 'all'; feed.column = column; renderRoute(); });
+      card.addEventListener('click', () => { pulseMode = 'all'; feed.column = column; feed.label = ''; feed.cursors = ['']; renderRoute(); });
       return card;
     }));
     const items = [...asList(data.items)];
@@ -363,7 +363,7 @@ export function mountWorkbench(ui) {
     columnSelect.value = feed.column;
     columnSelect.setAttribute('aria-label', '资讯领域');
     columnSelect.addEventListener('change', () => {
-      feed.column = columnSelect.value; feed.label = ''; feed.page = 1; renderRoute();
+      feed.column = columnSelect.value; feed.label = ''; feed.cursors = ['']; renderRoute();
     });
     const tracks = [...new Set(items.map(item => item.track).filter(value => value && value !== '—'))];
     const trackBar = tracks.length ? node('div', 'chiprow', node('span', 'cl', '赛道'),
@@ -373,8 +373,8 @@ export function mountWorkbench(ui) {
       node('summary', '', '更多筛选'),
       node('div', 'pulse-more__filters',
         !mine ? row(action('视域 · ' + (scopeLabel(pulseScope) || (sample ? '江苏动态' : '全部')), openPulseScope)) : null,
-        !mine && gateway.connected ? tabs([['', '全部标签'], ['药学与质量', '药学与质量']], feed.label,
-          value => { feed.label = value; feed.page = 1; renderRoute(); }, 'pulse-chips') : null,
+        !mine && gateway.connected && data.available_labels?.length ? tabs([['', '全部标签'], ...data.available_labels.map(x => [x, x])], feed.label,
+          value => { feed.label = value; feed.cursors = ['']; renderRoute(); }, 'pulse-chips') : null,
         trackBar)) : null;
     if (moreFilters) {
       moreFilters.open = pulseFiltersOpen;
@@ -388,7 +388,7 @@ export function mountWorkbench(ui) {
     }, 'pulse-chips');
     function clearFilters() {
       pulseQuery = ''; pulseNature = ''; pulseTrack = ''; pulseScope = {};
-      feed.column = ''; feed.label = ''; feed.page = 1; feed.cursors = ['']; renderRoute();
+      feed.column = ''; feed.label = ''; feed.cursors = ['']; renderRoute();
     }
     function updateList() {
       const query = pulseQuery.trim().toLowerCase();
@@ -420,7 +420,7 @@ export function mountWorkbench(ui) {
     const briefing = node('a', 'btn', '查看洞察报告 →');
     briefing.href = '#/app/daily';
     const alerts = action('监管预警 →', () => {
-        feed.mine = false; feed.column = 'regulatory'; feed.label = ''; feed.page = 1;
+        feed.mine = false; feed.column = 'regulatory'; feed.label = ''; feed.cursors = [''];
         pulseNature = ''; pulseTrack = ''; pulseQuery = ''; renderRoute();
     });
     return [node('div', 'pulse-toolbar', mode, node('div', 'pulse-toolbar__actions',
@@ -467,7 +467,7 @@ export function mountWorkbench(ui) {
       }
       const apply = node('button', 'btn btn--accent', '应用视域'); apply.type = 'submit';
       const useScope = scope => {
-        pulseScope = scope; feed.page = 1; drawer.close(); renderRoute();
+        pulseScope = scope; feed.cursors = ['']; drawer.close(); renderRoute();
       };
       if (form.childElementCount) form.append(row(apply, action('清除筛选', () => useScope({}))));
       form.addEventListener('submit', event => {
@@ -691,6 +691,19 @@ export function mountWorkbench(ui) {
       ...footnotes(section.citation_ids)));
   const evidenceSources = sourceRows.length ? node('details', 'evidence-source-list',
     node('summary', '', '证据与原件（' + sourceRows.length + '）'), ...sourceRows) : null;
+  if (!report && documentData.evidence_sections?.length) {
+    const evidence = node('details', 'evidence-source-list',
+      node('summary', '', '查看证据'),
+      ...documentData.evidence_sections.map(group => node('section', 'evidence-section',
+        node('h4', '', group.title), ...asList(group.lines).map(line => text(line)))),
+      ...sourceRows);
+    evidence.firstElementChild.style.textAlign = 'right';
+    return [availability(envelope), documentData.withdrawn && message('本文已撤回。'),
+      evidence, node('h1', 'evidence-title', documentData.title), text(documentData.published_at, 'prov'),
+      ...changes, ...asList(documentData.blocks).flatMap((block,i) =>
+        block.type === 'paragraph' ? [text(block.text)] : block.type === 'figure' ? [blocks[i]] : []),
+      detailFeedback(documentData.doc_id || documentData.id || id, documentData.feedback)];
+  }
   if (evidenceSources) evidenceSources.open = true;
   const fullText = contents.length ? node('details', 'evidence-source-list',
     node('summary', '', '完整正文'),

@@ -523,6 +523,10 @@ class Pipeline:
         settings = effective.settings.model_copy(update=snapshot["model"])
         if settings.mcp_mode != snapshot["mcp_mode"]:
             raise PipelineError("config_changed", "任务提交后 MCP 模式改变，请重新提交")
+        home_brief = payload["kind"] == "brief" and payload["source"] == "platform" and bool(payload.get("editorial_sources"))
+        if home_brief:
+            from .polish import polish_settings
+            settings = polish_settings(settings)
         model = self.model_factory(settings)
         skill = Skill.model_validate(snapshot["skill"])
         budget = Budget.model_validate(snapshot["budget"])
@@ -721,6 +725,15 @@ class Pipeline:
             if len(writing_cards) < len(evidence.cards):
                 evidence.gaps.append("部分材料未通过平台发布条件，未用于成稿")
                 details["query"] = evidence.summary()
+        if home_brief:
+            from .polish import polish
+
+            if len(writing_cards) != 1:
+                raise PipelineError("invalid_brief", "首页快讯必须对应一张原卡")
+            draft, trace, review = await polish(model, writing_cards[0], frontline)
+            citations = validate_draft(draft, evidence, skill, platform=True, frontline=frontline)
+            return {**details, "draft": draft.model_dump(), "citations": citations, "review": review,
+                    "paragraph_trace": trace}
         writing_coverage = evidence.coverage
         writing_gaps = evidence.gaps
         material_view = insight_card
