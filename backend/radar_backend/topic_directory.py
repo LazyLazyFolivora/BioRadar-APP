@@ -1,9 +1,9 @@
 """Reader cards: one topic, its latest readable report and its own task state."""
-from sqlalchemy import and_, select, text
+from sqlalchemy import and_, or_, select, text
 from sqlalchemy.orm import load_only
 
 from .documents import decorate_summaries
-from .services import article_summary, topic_view, visible
+from .services import article_summary, readable_platform_content, topic_view, visible
 from .storage import Content, ContentReuse, ContentRevision, GenerationJob, Topic, UserContentReview
 
 
@@ -13,11 +13,12 @@ def reader_directory(db, config, owner, *, view, scope=None, limit=8, offset=0, 
         # a client could see succeeded + no report and stop watching too early.
         session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
         readable = [Content.kind == "topic_report", Content.published_at.is_not(None), visible(Content, owner)]
-        if config.settings.environment == "production":
-            readable.append(Content.is_demo.is_(False))
+        production = config.settings.environment == "production"
         if view == "recommended":
-            readable.extend([Content.source == "platform", Content.status == "published"])
+            readable.append(Content.id.in_(readable_platform_content(production)))
         else:
+            if production:
+                readable.append(Content.is_demo.is_(False))
             readable.append(Content.status.in_(["published", "withdrawn"]))
         query = select(Topic).where(Topic.kind == "topic_report", Topic.status == "active", visible(Topic, owner))
         if view == "recommended":
@@ -27,6 +28,10 @@ def reader_directory(db, config, owner, *, view, scope=None, limit=8, offset=0, 
                 Content.topic_id == Topic.id, *readable).exists())
         elif view == "mine":
             query = query.where(Topic.source == "user", Topic.owner_user_id == owner)
+        else:
+            public = readable_platform_content(production).where(Content.kind == "topic_report")
+            query = query.where(or_(Topic.source == "user", public.where(Content.topic_id == Topic.id).exists()))
+            readable.append(or_(Content.source == "user", Content.id.in_(public)))
         if scope:
             query = query.where(Topic.scope_json.contains(scope))
         if pinned_only:

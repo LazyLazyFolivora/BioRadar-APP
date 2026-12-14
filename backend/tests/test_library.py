@@ -385,6 +385,10 @@ class LibraryTests(unittest.TestCase):
                     patch("radar_backend.auth.Auth.user", return_value="A"):
                 initial = client.get(route).json()["data"]
                 self.assertEqual(len(initial["items"]), 5)
+                directory = prefix + "/topics?directory=true&view=recommended"
+                empty = client.get(directory).json()["data"]
+                self.assertFalse(empty["official_topics"] or empty["judgment_banner"])
+                self.assertEqual([t["topic_id"] for t in empty["live_topics"]], [local.id])
                 self.assertNotIn(private.id, [x["topic_id"] for x in initial["choices"]])
                 payload = {"revision":initial["revision"], "automatic":True, "items":[
                     {"source":"local", "topic_id":private.id, "label":"平台报告"},
@@ -400,12 +404,29 @@ class LibraryTests(unittest.TestCase):
                     self.assertEqual(stats[key]["count"], 1)
                     result = client.get(prefix+"/feed", params={"topic_id":key,"page":1})
                     self.assertEqual(result.json()["data"]["items"][0]["title"], "示例报告")
-                directory = prefix + "/topics?directory=true&view=recommended"
                 result = client.get(directory).json()["data"]
                 self.assertIsNone(result["judgment_banner"])
                 self.assertEqual([item["topic_id"] for item in result["official_topics"]], ["new_watch",local.id])
                 self.assertEqual(result["live_topics"], [])
                 self.assertEqual(client.get(prefix+"/topics/new_watch").json()["data"]["title"], "新精选")
+                for status, published_at, body in [
+                    ("draft", None, "正文"), ("withdrawn", now(), "正文"),
+                    ("published", now() + timedelta(hours=1), "正文"), ("published", now(), "  \n"),
+                ]:
+                    with self.db.session.begin() as session:
+                        row = session.get(Content, report.id)
+                        row.status, row.published_at = status, published_at
+                        session.get(ContentRevision, (report.id, 1)).body = body
+                    hidden = client.get(directory).json()["data"]
+                    self.assertFalse(hidden["official_topics"] or hidden["live_topics"] or hidden["judgment_banner"])
+                    self.assertNotIn(local.id, [t["topic_id"] for t in self.topics.list("A")])
+                    self.assertFalse(self.library.directory(kind="topic_report")["items"])
+                    combined = client.get(prefix + "/topics?directory=true").json()["data"]
+                    self.assertEqual([t["topic_id"] for t in combined["live_topics"]], [private.id])
+                self.assertEqual(len(client.get(route).json()["data"]["items"]), 3)
+                with self.db.session.begin() as session:
+                    session.get(ContentRevision, (report.id, 1)).body = "恢复正文"
+                self.assertEqual(len(client.get(directory).json()["data"]["official_topics"]), 2)
                 client.put(route, json={"revision":1, "automatic":False, "items":[]}).raise_for_status()
                 result = client.get(directory).json()["data"]
                 self.assertFalse(result["official_topics"] or result["live_topics"] or result["judgment_banner"])

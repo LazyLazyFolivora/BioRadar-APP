@@ -8,7 +8,7 @@ from pydantic import Field
 from sqlalchemy import and_, func, select, text
 
 from .schemas import BriefChannelRequest, GenerateRequest
-from .services import topic_view
+from .services import readable_platform_content, topic_view
 from .storage import AdminAudit, Content, ContentCitation, ContentReuse, ContentRevision, GenerationJob, Topic, now
 
 
@@ -65,12 +65,16 @@ class LibraryService:
             Content.source == "platform", Content.kind == kind,
             Content.status == "published", Content.published_at.is_not(None)
         )
-        if self.hide_demo:
+        if kind == "topic_report":
+            published_query = published_query.where(Content.id.in_(readable_platform_content(self.hide_demo)))
+        elif self.hide_demo:
             published_query = published_query.where(Content.is_demo.is_(False))
         published = published_query.group_by(Content.topic_id).subquery()
         query = select(Topic, func.coalesce(published.c.count, 0), published.c.latest).outerjoin(
             published, published.c.topic_id == Topic.id
         ).where(Topic.source == "platform", Topic.kind == kind, Topic.status == "active")
+        if kind == "topic_report":
+            query = query.where(published.c.count > 0)
         if q.strip():
             query = query.where(Topic.title.icontains(q.strip(), autoescape=True) | Topic.prompt.icontains(q.strip(), autoescape=True))
         with self.db.session() as session:

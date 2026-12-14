@@ -427,7 +427,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
         view: Literal["all", "recommended", "mine"] = "all",
     ):
         scope = scope_filter(space_code)
-        selection, navigation = featured.navigation(db)
+        selection, navigation = featured.navigation(db, production=settings.environment == "production")
         if directory:
             from .topic_directory import reader_directory
             if view == "recommended" and not selection.automatic:

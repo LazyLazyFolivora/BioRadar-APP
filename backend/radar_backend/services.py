@@ -138,6 +138,17 @@ def compile_view(job: GenerationJob) -> dict:
     }
 
 
+def readable_platform_content(production):
+    """Only expose public headings backed by a readable current revision."""
+    query = select(Content.id).join(ContentRevision, and_(
+        ContentRevision.content_id == Content.id, ContentRevision.revision == Content.current_revision
+    )).where(Content.source == "platform", Content.status == "published",
+             Content.published_at <= now(), func.btrim(ContentRevision.body, " \t\r\n") != "")
+    if production:
+        query = query.where(Content.is_demo.is_(False))
+    return query
+
+
 def upstream_membership(key):
     aliases = topic_aliases(key)
     return or_(
@@ -487,6 +498,10 @@ class TopicService:
         with self.db.session() as session:
             from .storage import TopicSubscription
             query = select(Topic).where(visible(Topic, owner), Topic.status == "active", Topic.kind == kind)
+            if kind == "topic_report":
+                readable = readable_platform_content(self.config.settings.environment == "production")
+                query = query.where(or_(Topic.source == "user", readable.where(
+                    Content.topic_id == Topic.id, Content.kind == kind).exists()))
             follows = select(TopicSubscription.topic_id).where(TopicSubscription.user_id == owner, TopicSubscription.push.is_(True))
             if view == "recommended":
                 query = query.where(Topic.source == "platform")

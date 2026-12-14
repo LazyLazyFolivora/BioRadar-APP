@@ -102,14 +102,27 @@ def publish(db, payload, actor):
         return {"revision": row.revision}
 
 
-def navigation(db):
+def navigation(db, *, production=True):
+    from .services import readable_platform_content, upstream_membership
+
     with db.session() as session:
         config = read(session)
-        ids = config.local_ids()
-        active = set(session.scalars(public_topics().where(Topic.id.in_(ids)))) if ids else set()
+        entries = [entry for entry in config.items if entry.enabled]
+        readable = readable_platform_content(production)
+        checks = []
+        for entry in entries:
+            if entry.source == "local":
+                match = (Content.topic_id == entry.topic_id) & (Content.kind == "topic_report") & (
+                    Content.topic_id.in_(public_topics().with_only_columns(Topic.id)))
+            else:
+                match = upstream_membership(entry.topic_id)
+            checks.append(readable.where(match).exists())
+        # One bounded query for all configured entries, including the banner.
+        flags = session.execute(select(*checks)).one() if checks else ()
+        active = {entry.topic_id for entry, found in zip(entries, flags) if found}
     rows = []
     for entry in sorted(config.items, key=lambda item: not item.pinned):
-        if not entry.enabled or (entry.source == "local" and entry.topic_id not in active):
+        if entry.topic_id not in active:
             continue
         item = entry.model_dump(exclude={"enabled", "pinned"})
         if entry.topic_id == JUDGMENT_BANNER["topic_id"]:

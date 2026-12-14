@@ -39,6 +39,8 @@ FIXTURES = """() => {
       if (path==='/feed') window.lastFeedParams = params;
       data={items:params?.label === '化学药' ? [] : [article]};
     }
+    else if (path==='/tags/empty/feed') data={items:[],tag:{label:'空标签'}};
+    else if (path==='/tags/empty/summary') data={blocks:[{type:'paragraph',text:'无匹配时不应显示概况'}]};
     else if (path==='/topics') data={live_topics:[],next_offset:null};
     else if (path==='/notifications') data={items:[]};
     else if (path==='/meta') data={sources:[{name:'测试资料来源'}],not_connected:[]};
@@ -97,7 +99,9 @@ def verify(page, width, output):
     assert not page.locator("#pulseSubTabs").is_visible()
     page.locator('.reader-tabs').get_by_role("button", name="推荐快讯", exact=True).click()
     columns = page.get_by_role('navigation', name='首页栏目')
-    assert columns.get_by_role('button').all_text_contents() == ['一线','监管','临床','科研','药学','产业']
+    assert columns.get_by_role('button').all_text_contents() == ['全部','监管','临床','科研','药学','产业']
+    all_news = columns.get_by_role('button', name='全部', exact=True)
+    assert all_news.get_attribute('aria-pressed') == 'true'
     pharmacy = columns.get_by_role('button', name='药学')
     pharmacy.click()
     assert pharmacy.get_attribute('aria-pressed') == 'true'
@@ -107,14 +111,23 @@ def verify(page, width, output):
     assert label.get_attribute('aria-pressed') == 'true'
     assert page.evaluate('lastFeedParams.column') == 'pharmacy'
     assert page.evaluate('lastFeedParams.label') == '制剂递送'
-    pharmacy.click()
+    all_news.click()
     assert pharmacy.get_attribute('aria-pressed') == 'false'
     assert page.evaluate("!('column' in lastFeedParams) && !('label' in lastFeedParams)")
     pharmacy.click()
     page.get_by_role('button', name='化学药', exact=True).click()
     page.get_by_text('化学药暂无已发布的快讯。', exact=True).wait_for()
-    page.get_by_role('button', name='返回精选', exact=True).click()
+    assert not page.locator('#pulseHighlightsCard').is_visible()
+    assert not page.locator('#pulseSignalList .content-title').count()
+    page.get_by_role('button', name='返回全部', exact=True).click()
+    assert all_news.get_attribute('aria-pressed') == 'true'
     page.locator("#pulseSignalList .content-title").wait_for()
+    page.evaluate("openTagPage('empty')")
+    panel = page.locator('#contentBody')
+    panel.get_by_text('该标签下暂无可见内容。', exact=True).wait_for()
+    assert '无匹配时不应显示概况' not in panel.inner_text()
+    assert '一线' not in panel.inner_text()
+    page.evaluate('closeContentPanel()')
 
     page.locator('#nav-profile').click()
     page.get_by_role("button", name="任务记录", exact=True).click()

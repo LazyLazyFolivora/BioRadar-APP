@@ -64,20 +64,25 @@ async function openTagPage(tagId, page = 1, column = '') {
       mobileApi.request('/tags/' + encodeURIComponent(tagId) + '/summary')
     ]);
     if (!current('content', serial)) return;
-    const filters = node('div', 'entity-tags', ...Object.entries({ '': '全部', ...readerColumns }).map(([code, label]) => {
+    const filters = node('div', 'entity-tags', ...Object.entries({ '': '全部', ...readerColumns }).filter(([code]) => code !== 'frontline').map(([code, label]) => {
       const control = button(label, () => openTagPage(tagId, 1, code), 'entity-tag');
       control.setAttribute('aria-pressed', String(code === column)); return control;
     }));
     const controls = node('div', 'form-row content-actions');
     if (page > 1) controls.append(button('上一页', () => openTagPage(tagId, page - 1, column)));
     if (feed.data.next_page) controls.append(button('下一页', () => openTagPage(tagId, feed.data.next_page, column)));
-    target.replaceChildren(...[node('h2', '', feed.data.tag?.label || '相关内容'),
+    const heading = node('h2', '', feed.data.tag?.label || '相关内容');
+    const items = list(feed.data.items);
+    if (!items.length) {
+      target.replaceChildren(heading, filters, notice('该标签下暂无可见内容。'), controls);
+      return;
+    }
+    target.replaceChildren(...[heading,
       (feed.mock || summary.mock) && notice('演示数据', 'coverage'),
       summary.status === 'summary_unavailable' ? notice('暂无概况。' + (summary.coverage_statement || ''), 'coverage') : overlapStatus(summary),
       ...renderDocumentBlocks({ blocks: summary.data.blocks }),
       summary.status === 'normal' && summary.coverage_statement && node('p', 'article-limitation', summary.coverage_statement),
-      filters, ...list(feed.data.items).map(item => generatedArticleCard(item)),
-      !list(feed.data.items).length && notice('该标签下暂无可见内容。'), controls].filter(Boolean));
+      filters, ...items.map(item => generatedArticleCard(item)), controls].filter(Boolean));
   } catch (error) {
     if (current('content', serial)) target.replaceChildren(notice(message(error), '', () => openTagPage(tagId, page, column)));
   }
@@ -357,16 +362,16 @@ async function renderGeneratedFeed(background = false, receivedJobs = null) {
   const mine = generatedFeed.mine;
   const firstPage = mine && generatedFeed.cursors.length === 1;
   const columns = mobileApi.homeColumns || Object.entries(readerColumns).map(([column_code, label]) => ({column_code, label}));
-  const selectedColumn = columns.find(item => item.column_code === generatedFeed.column);
+  const filters = columns.filter(item => item.column_code && item.column_code !== 'frontline');
+  const selectedColumn = filters.find(item => item.column_code === generatedFeed.column);
   const scrollLeft = $('pulseColumns').querySelector('.home-columns')?.scrollLeft || 0;
-  const columnNav = node('nav', 'reader-tabs home-columns', ...columns.map(item => {
-    const selected = selectedColumn === item;
-    const defaultLane = !selectedColumn && item.column_code === 'frontline';
+  const columnNav = node('nav', 'reader-tabs home-columns', ...[{column_code: '', label: '全部'}, ...filters].map(item => {
+    const selected = (selectedColumn?.column_code || '') === item.column_code;
     const control = button(item.label, () => {
-      generatedFeed.column = selected ? '' : item.column_code;
+      generatedFeed.column = item.column_code;
       generatedFeed.label = ''; generatedFeed.page = 1; renderGeneratedFeed();
-    }, selected || defaultLane ? 'active' : '');
-    control.setAttribute('aria-pressed', String(selected || defaultLane));
+    }, selected ? 'active' : '');
+    control.setAttribute('aria-pressed', String(selected));
     return control;
   }));
   columnNav.setAttribute('aria-label', '首页栏目');
@@ -391,7 +396,7 @@ async function renderGeneratedFeed(background = false, receivedJobs = null) {
     $('pulseColumns').replaceChildren(...(mine ? [] : [columnNav, labels]));
     if (!mine) columnNav.scrollLeft = scrollLeft;
   }
-  $('pulseHighlightsCard').hidden = mine || !$('pulseHighlights').childElementCount;
+  $('pulseHighlightsCard').hidden = mine || !!selectedColumn || generatedFeed.page !== 1 || !$('pulseHighlights').childElementCount;
   if (!background) target.replaceChildren(notice('加载快讯…'));
   const jobParams = { kind: 'brief', limit: 30 };
   try {
@@ -417,7 +422,7 @@ async function renderGeneratedFeed(background = false, receivedJobs = null) {
     const empty = mine ? '还没有快讯。点击「定制快讯」，填写想了解的内容。' : '暂时没有可阅读的快讯。';
     const emptyState = !mine && selectedColumn && feed.status === 'normal'
       ? node('div', 'notice', node('p', '', (generatedFeed.label || selectedColumn.label) + '暂无已发布的快讯。'),
-        button('返回精选', () => {
+        button('返回全部', () => {
           generatedFeed.column = ''; generatedFeed.label = ''; generatedFeed.page = 1; renderGeneratedFeed();
         }))
       : notice(feed.message && feed.message !== 'ok' ? feed.message : empty);
@@ -505,7 +510,7 @@ function renderPulseHighlights(items) {
     control.append(node('strong', '', count ? label + ' · 近七天' + count + '篇' : label), node('span', '', story.lead || story.summary || story.title));
     return control;
   }).filter(Boolean));
-  $('pulseHighlightsCard').hidden = !highlights.childElementCount;
+  $('pulseHighlightsCard').hidden = generatedFeed.mine || !!generatedFeed.column || generatedFeed.page !== 1 || !highlights.childElementCount;
 }
 
 function generatedArticleCard(item, briefGroup = null, searchPosition = 0) {
