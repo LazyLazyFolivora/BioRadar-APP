@@ -66,7 +66,8 @@ export function createMobileGateway(configured, {
         disconnect();
         onSessionExpired?.();
       }
-      throw new GatewayError(payload?.message || '网关请求失败（HTTP ' + response.status + '）。', response.status);
+      const detail = typeof payload?.detail === 'string' ? payload.detail : '';
+      throw new GatewayError(payload?.message || detail || '网关请求失败（HTTP ' + response.status + '）。', response.status);
     }
     if (!payload || typeof payload.status !== 'string' || !Object.hasOwn(payload, 'data')) {
       throw new GatewayError('网关没有返回约定的数据格式。', response.status);

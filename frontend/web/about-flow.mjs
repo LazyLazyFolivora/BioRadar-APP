@@ -40,6 +40,8 @@ const sourceStreams = streamLabels.map(labels => labels.length);
 const sourceBundleHeight = 28;
 const dataflowWidth = 1.1;
 const signalOrange = '#eb4425';
+const phaseDuration = [2100, 2800, 2450, 4700];
+const outputTravel = 1700;
 const atlasLinks = [
   [-.35, -.45], [.41, -.36], [.24, .47], [-.36, .25],
   [-.72, -.31], [-.52, -.72], [.72, -.6], [.78, -.12],
@@ -56,7 +58,7 @@ const radarData = Array.from({ length: 23 }, (_, index) => ({
   selected: [3, 10, 17].includes(index)
 }));
 
-export function createAboutFlow({ node, button, signal, onReport }) {
+export function createAboutFlow({ node, button, signal, drawer, onReport }) {
   const canvas = node('canvas', 'evidence-flow-canvas');
   canvas.setAttribute('aria-hidden', 'true');
   const stage = node('div', 'evidence-flow-stage', canvas);
@@ -81,10 +83,6 @@ export function createAboutFlow({ node, button, signal, onReport }) {
   const staticSteps = node('ol', 'evidence-flow-static');
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   const compact = window.matchMedia('(max-width: 640px)');
-  let playing = !reduced.matches;
-  let tracing = false;
-  let showEvidence = false;
-  let complete = false;
   let selectedSource = 0;
   let exploring = false;
   let index = 0;
@@ -95,13 +93,12 @@ export function createAboutFlow({ node, button, signal, onReport }) {
   let width = 0;
   let height = 0;
   let mechanism = false;
-  let caseReady = false;
 
   const systemsMap = node('div', 'evidence-flow-systems', ...systems.map(([name, role]) =>
-    node('div', '', node('strong', '', role), node('span', '', name), node('small', 'about-system-status'))));
+    node('div', '', node('strong', '', name), node('span', '', role), node('small', 'about-system-status'))));
   const inputs = sources.map(([title], value) => {
     const source = button(title, 'evidence-flow-input', () => {
-      selectedSource = value; exploring = true; tracing = showEvidence = complete = false; index = 0; elapsed = 0;
+      selectedSource = value; exploring = true; index = 0; elapsed = 0;
       sourceDirectory.open = true;
       sourceGroups.forEach((group, index) => { group.open = index === value; });
       reflect(); syncPlayback(); draw();
@@ -114,16 +111,11 @@ export function createAboutFlow({ node, button, signal, onReport }) {
   const changeSummary = node('span', '', '预计完成 2025-12 → 2026-12');
   const change = node('div', 'evidence-flow-change', changeTitle, changeSummary);
   change.hidden = true;
-  const output = button('', 'evidence-flow-result', () => {
-    if (!complete) return;
-    if (showEvidence || mechanism) { onReport(mechanism ? 'mechanism' : undefined); return; }
-    showEvidence = true; tracing = !reduced.matches; elapsed = 0;
-    reflect(); draw(); syncPlayback();
-  });
-  output.setAttribute('aria-label', '资讯卡，查看成卡与证据卷宗');
+  const output = button('', 'evidence-flow-result', () => onReport(mechanism ? 'mechanism' : undefined));
+  output.setAttribute('aria-label', '查看资讯卡与证据卷宗');
   const cardIcon = node('span', 'evidence-flow-card-icon', node('i'), node('i'), node('i'));
   cardIcon.setAttribute('aria-hidden', 'true');
-  output.append(cardIcon);
+  output.append(cardIcon, node('span', 'evidence-flow-result-label', '资讯卡'));
   stage.append(...inputs, atlasLabel, change, output, tooltip);
   const reportTitle = node('h2');
   const reportSummary = node('p');
@@ -134,7 +126,7 @@ export function createAboutFlow({ node, button, signal, onReport }) {
       if (mechanism === Boolean(value)) return;
       mechanism = Boolean(value);
       index = elapsed = 0;
-      exploring = showEvidence = tracing = complete = caseReady = false;
+      exploring = false;
       sourceDirectory.open = false;
       updateCase(); reflect(); draw(); syncPlayback();
     }));
@@ -149,79 +141,57 @@ export function createAboutFlow({ node, button, signal, onReport }) {
     changeSummary.textContent = mechanism ? '有相关性线索 · 因果待验证' : '预计完成 2025-12 → 2026-12';
     staticSteps.replaceChildren(...(mechanism ? mechanismStages : stages).map(([title, description]) =>
       node('li', '', node('strong', '', title), node('p', '', description))));
-    caseReady ||= reduced.matches || compact.matches;
     renderPreview();
   }
 
   function renderPreview() {
     reportTitle.textContent = mechanism ? mechanismExample.title : 'NCT07028268 预计完成日期推迟';
-    reportSummary.textContent = caseReady ? (mechanism ? mechanismExample.gap :
-      '主要完成日期由 2025 年 12 月调整至 2026 年 12 月。登记未说明推迟原因。') :
-      '雷达命中后，情报卡将在这里展示结论和证据入口。';
+    reportSummary.textContent = mechanism ? '样例显示相关性线索，材料仍不足以验证因果。' :
+      '主要完成日期由 2025 年 12 月调整至 2026 年 12 月。登记未说明推迟原因。';
     reportActions.replaceChildren(...(mechanism ? [
       button('查看声明与证据缺口', 'btn btn--accent', () => onReport('mechanism'))
     ] : [
-      button('发生了什么', 'btn btn--accent', () => onReport()),
+      button('查看证据卷宗', 'btn btn--accent', () => onReport()),
       button('上一版原件摘录', 'btn', () => onReport('trial-07028268-prior')),
       button('当前版原件摘录', 'btn', () => onReport('trial-07028268-current'))
     ]));
-    reportActions.hidden = !caseReady;
   }
-  const details = node('div', 'evidence-flow-details');
-  const references = [
-    ['上一版', '2025 年 12 月'],
-    ['当前版', '2026 年 12 月']
-  ];
 
   function reflect() {
     stage.dataset.step = String(index);
     stage.dataset.exploring = String(exploring);
-    stage.dataset.evidence = String(showEvidence);
-    stage.dataset.complete = String(complete);
     inputs.forEach((input, value) => input.setAttribute('aria-pressed', String(exploring && value === selectedSource)));
     [noteTitle.textContent, noteText.textContent] = exploring ? sources[selectedSource] : (mechanism ? mechanismStages : stages)[index];
     if (exploring) noteText.textContent += ' 图中展示 ' + sourceStreams[selectedSource] + ' 条采集通道。';
-    if (showEvidence) {
-      noteTitle.textContent = '证据回溯';
-      noteText.textContent = '沿引用回到同一试验的两版原件。登记材料未说明推迟的原因。';
-    }
-    output.title = showEvidence ? '打开证据卷宗' : complete ? '回溯证据' : '查看成卡';
-    output.setAttribute('aria-label', output.title);
-    output.setAttribute('aria-disabled', String(!complete));
-    details.replaceChildren(...(showEvidence ?
-      references.map(([label, value]) => node('div', '', node('span', '', label), node('strong', '', value))) :
-      exploring ? [node('div', '', node('span', '', 'Fabric'), node('strong', '', '保存原件与版本')),
-        node('div', '', node('span', '', 'Atlas'), node('strong', '', '识别对象与关联记录'))] :
-      complete ? [node('div', '', node('span', '', '命中原因'), node('strong', '', '登记版本差异')),
-        node('div', '', node('span', '', '证据状态'), node('strong', '', '可对照两版登记'))] : []));
-    details.hidden = !details.childElementCount;
   }
 
   const ctx = canvas.getContext('2d');
   function draw() {
     if (!ctx || !width || !height) return;
     ctx.clearRect(0, 0, width, height);
-    const atlasX = width * .43;
-    const atlasY = height * .35;
+    const atlasX = width * .50;
+    const atlasY = height * .49;
     const radX = atlasX;
     const radY = atlasY;
     const joining = index === 1 && !exploring;
-    const joinTime = playing && !reduced.matches ? elapsed : 2800;
+    const joinTime = elapsed;
     const reveal = joining ? Math.max(0, Math.min(1, (joinTime - 950) / 600)) : 1;
-    const radius = Math.min(height * .50, width * .235);
+    const radius = Math.min(height * .65, width * .28);
     const tilt = .59;
-    const scanning = index === 2 && !exploring && !showEvidence;
-    const moving = scanning && playing && !reduced.matches;
+    const scanning = index === 2 && !exploring;
+    const moving = scanning && !reduced.matches;
     const wave = scanning ? (moving ? elapsed / 1930 : .80) : -1;
     const hit = scanning && radarData.some(point => point.selected && wave >= point.distance);
+    const activeName = exploring ? '' : index === 0 ? 'Fabric' : index === 1 ? 'Atlas' :
+      hit ? (mechanism && wave >= .57 ? 'MechEvidence' : 'BioCheck') : 'BioRadar';
     systems.forEach(([name, , step], value) => {
       const unused = name === 'MechEvidence' && !mechanism;
-      const active = !unused && !exploring && (name === 'BioRadar' ? index === 3 || scanning || joining && reveal > 0 :
-        name === 'MechEvidence' ? hit && wave >= .57 : step === 2 ? hit && (!mechanism || wave < .57) : index === step);
+      const active = name === activeName;
       const item = systemsMap.children[value];
       const finished = name === 'BioCheck' && mechanism && scanning && wave >= .57 ||
         index > Math.min(step, 2) && name !== 'BioRadar';
-      const status = unused ? '本案例未使用' : active ? '进行中' : finished ? '已完成' : '待执行';
+      const status = unused ? '本案例未使用' : active ? '进行中' :
+        name === 'BioRadar' && hit ? '已识别' : finished ? '已完成' : '待执行';
       if (item.dataset.active !== String(active)) item.dataset.active = String(active);
       const label = item.lastElementChild;
       if (label.textContent !== status) label.textContent = status;
@@ -229,10 +199,9 @@ export function createAboutFlow({ node, button, signal, onReport }) {
     stage.dataset.hit = String(hit);
     change.hidden = !hit;
     stage.dataset.atlasLabel = String(joining && joinTime >= 2260);
-    const arrivals = [3, 10, 17].map(n => n * 24 + 1700);
-    const arrived = index === 3 && !showEvidence && elapsed >= arrivals[0];
-    stage.dataset.arrival = String(arrived && arrivals.some(time => elapsed <= time + 300 && elapsed >= time));
-    if (arrived && !caseReady) { caseReady = true; renderPreview(); }
+    const arrival = outputTravel + 17 * 24;
+    stage.dataset.arrival = String(index === 3 && elapsed >= arrival && elapsed < arrival + 360);
+    stage.dataset.published = String(index === 3 && elapsed >= arrival);
 
     function dot(x, y, color, size, glow) {
       ctx.fillStyle = ctx.shadowColor = color;
@@ -270,25 +239,25 @@ export function createAboutFlow({ node, button, signal, onReport }) {
         if (distance < (nearest?.distance ?? 5)) nearest = { path, label, distance };
       }
       if (!lit) return;
-      const progress = reduced.matches ? .65 : (elapsed / 1800 + offset) % 1;
-      const t = showEvidence ? 1 - progress : progress;
+      const t = (elapsed / 1800 + offset) % 1;
       const [x, y] = curve(startX, startY, endX, endY, t);
       dot(x, y, '#ffffff', 1.75, 7);
     }
 
     sourceLevels.forEach((level, source) => {
-      const lit = showEvidence ? source === 0 : exploring ? source === selectedSource :
-        (!mechanism || source === 3) && (index === 0 || joining && joinTime < 950);
+      const lit = exploring ? source === selectedSource :
+        source === (mechanism ? 3 : 0) && (index === 0 || joining && joinTime < 950);
       for (let lane = 0; lane < sourceStreams[source]; lane++) {
         const offset = (lane / (sourceStreams[source] - 1) - .5) * sourceBundleHeight;
         trace([width * .11, height * level + offset, atlasX, atlasY],
-          lit ? 'rgba(103,137,190,.86)' : 'rgba(103,137,190,.24)', lit, source / 5 + lane / 7, streamLabels[source][lane]);
+          lit ? 'rgba(103,137,190,.65)' : 'rgba(103,137,190,.15)', lit && lane % 4 === 0,
+          source / 5 + lane / 7, streamLabels[source][lane]);
       }
     });
     const reportX = width * .88;
-    const reportY = height * .5;
-    trace([radX, radY, reportX, reportY], showEvidence ? signalOrange : 'rgba(103,137,190,.62)',
-      showEvidence, 0, '汇聚数据流 · 流向资讯卡');
+    const reportY = radY;
+    trace([radX, radY, reportX, reportY], index === 3 ? 'rgba(103,137,190,.56)' : 'rgba(103,137,190,.24)',
+      false, 0, '汇聚数据流 · 流向资讯卡');
     tooltip.hidden = !nearest;
     if (nearest) {
       tooltip.textContent = nearest.label;
@@ -304,6 +273,17 @@ export function createAboutFlow({ node, button, signal, onReport }) {
       const gap = Math.hypot(x, y) - wave;
       const lift = moving ? Math.exp(-gap * gap * 70) * Math.sin(gap * 20) * 8 : 0;
       return [radX + x * radius, radY + y * radius * tilt - lift];
+    }
+    if (index < 3) {
+      ctx.save();
+      ctx.translate(radX, radY); ctx.scale(1, tilt);
+      const plane = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+      plane.addColorStop(0, 'rgba(103,137,190,.30)');
+      plane.addColorStop(1, 'rgba(103,137,190,0)');
+      ctx.globalAlpha = reveal;
+      ctx.fillStyle = plane;
+      ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+      ctx.restore();
     }
     ctx.lineWidth = .85;
     if (index < 3) for (const flip of [false, true]) {
@@ -331,7 +311,7 @@ export function createAboutFlow({ node, button, signal, onReport }) {
       const growth = Math.max(0, Math.min(1, (joinTime - 1420) / 700));
       const fade = Math.max(0, Math.min(1, (2800 - joinTime) / 380));
       ctx.save();
-      ctx.globalAlpha = playing && !reduced.matches ? fade : 1;
+      ctx.globalAlpha = fade;
       const points = atlasLinks.map(([x, y]) => project(x * (1.55 - .55 * growth), y * (1.55 - .55 * growth)));
       ctx.strokeStyle = 'rgba(103,137,190,.84)'; ctx.lineWidth = 1.15;
       if (growth >= 1) for (const point of points) {
@@ -362,8 +342,9 @@ export function createAboutFlow({ node, button, signal, onReport }) {
       const [x, y] = project(Math.cos(point.direction) * point.distance, Math.sin(point.direction) * point.distance);
       const swept = scanning && Math.abs(wave - point.distance) < .10;
       const selected = point.selected && (index === 3 || scanning && wave >= point.distance);
-      if (selected && index === 3 && !showEvidence) {
-        const t = Math.max(0, Math.min(1, (elapsed - n * 24) / 1700));
+      if (selected && index === 3) {
+        const t = Math.max(0, (elapsed - n * 24) / outputTravel);
+        if (t >= 1) continue;
         if (t < .25) {
           const merge = 1 - (1 - t / .25) ** 2;
           dot(x + (radX - x) * merge, y + (radY - y) * merge, '#ffff00', 3.2, 15);
@@ -390,12 +371,10 @@ export function createAboutFlow({ node, button, signal, onReport }) {
     if (lastFrame == null || delta >= 32) {
       lastFrame = now;
       elapsed += Math.min(delta, 100);
-      if (tracing && elapsed >= 1500) { tracing = false; elapsed = 0; }
-      if (playing && elapsed >= (complete ? 4000 : 2800)) {
+      if (elapsed >= phaseDuration[index]) {
         elapsed = 0;
-        exploring = showEvidence = tracing = false;
+        exploring = false;
         index = (index + 1) % stages.length;
-        complete = index === stages.length - 1;
         reflect();
       }
       draw();
@@ -403,7 +382,7 @@ export function createAboutFlow({ node, button, signal, onReport }) {
     syncPlayback();
   }
   function syncPlayback() {
-    if ((playing || tracing) && visible && !document.hidden && !signal.aborted) {
+    if (!reduced.matches && !compact.matches && !drawer.open && visible && !document.hidden && !signal.aborted) {
       frame ??= requestAnimationFrame(tick);
     } else {
       if (frame != null) cancelAnimationFrame(frame);
@@ -417,21 +396,18 @@ export function createAboutFlow({ node, button, signal, onReport }) {
     syncPlayback();
   });
   resize.observe(stage); intersection.observe(stage);
+  const drawerState = new MutationObserver(syncPlayback);
+  drawerState.observe(drawer, { attributes: true, attributeFilter: ['open'] });
   document.addEventListener('visibilitychange', syncPlayback, { signal });
-  reduced.addEventListener('change', () => {
-    if (reduced.matches && !caseReady) { caseReady = true; renderPreview(); }
-    playing = !reduced.matches;
-    if (!playing) tracing = false;
-    reflect(); syncPlayback(); draw();
-  }, { signal });
-  compact.addEventListener('change', () => {
-    if (compact.matches && !caseReady) { caseReady = true; renderPreview(); }
-  }, { signal });
-  signal.addEventListener('abort', () => { resize.disconnect(); intersection.disconnect(); syncPlayback(); }, { once: true });
+  reduced.addEventListener('change', syncPlayback, { signal });
+  compact.addEventListener('change', syncPlayback, { signal });
+  signal.addEventListener('abort', () => {
+    resize.disconnect(); intersection.disconnect(); drawerState.disconnect(); syncPlayback();
+  }, { once: true });
   updateCase();
   reflect();
 
   return node('section', 'about-workflow-section',
     node('div', 'about-flow', node('h1', '', '发现重要变化，把依据交给研究员'),
-      caseSelector, reportPreview, systemsMap, stage, note, details, staticSteps, sourceDirectory));
+      caseSelector, reportPreview, stage, systemsMap, note, staticSteps, sourceDirectory));
 }

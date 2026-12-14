@@ -18,8 +18,8 @@ export function mountPublicPages({ demo, gateway, node, onLogin }) {
   let page;
 
   find('#homeDomains').replaceChildren(...content.domains.map(domain =>
-    node('article', 'domcard', node('span', 'no', domain.no), node('h3', '', domain.name),
-      node('span', 'range', '业务问题 ' + domain.range), node('p', '', domain.theme))));
+    node('article', 'domcard', node('h3', '', domain.name),
+      node('p', '', domain.theme))));
   find('#homeEngines').replaceChildren(...content.engines.map(([name, role, detail]) =>
     node('article', 'engrow', node('span', 'n', name), node('span', 'r', role), node('span', 'd', detail))));
   observeHomeAnimations();
@@ -69,14 +69,18 @@ export function mountPublicPages({ demo, gateway, node, onLogin }) {
       onLogin();
       location.hash = next;
     } catch (error) {
-      if (!task.signal.aborted) status.textContent = error.message;
+      if (!task.signal.aborted) {
+        status.textContent = error.status === 404 && error.message.includes('身份网关')
+          ? '此网关由统一身份认证管理。当前网页尚未配置校园认证入口，请联系管理员。'
+          : error.message;
+      }
     } finally {
       if (loginTask === task) submit.disabled = false;
     }
   });
 
   return hash => {
-    const appRoute = /^#\/app(?:\/[a-z]+)?$/.test(hash) || /^#\/app\/pulse\/[^/?#]+$/.test(hash);
+    const appRoute = /^#\/app(?:\/[a-z]+)?$/.test(hash) || /^#\/app\/(?:pulse|radar)\/[^/?#]+$/.test(hash);
     const allowed = gateway.connected || demo;
     if (appRoute && !allowed) {
       next = hash;

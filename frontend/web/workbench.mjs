@@ -1,24 +1,29 @@
-import { createAboutFlow, mechanismExample } from './about-flow.mjs?v=20261210-topic-flow';
-import { createMobileGateway } from './mobile-api.mjs?v=20261211-session';
-import { mountPublicPages } from './public-pages.mjs?v=20261210-article-page';
+import { calendarView } from './calendar-view.mjs?v=20261214-calendar';
+import { createAboutFlow, mechanismExample } from './about-flow.mjs?v=20261214-about';
+import { createMobileGateway } from './mobile-api.mjs?v=20261214-account';
+import { mountPublicPages } from './public-pages.mjs?v=20261214-editorial-ui';
 
 const labels = {
   ask: '问雷达', pulse: '资讯', daily: '洞察报告', calendar: '关键日历',
   favorites: '收藏', topics: '专题工作台', radar: '态势总览', about: '关于 BioRadar'
 };
+const askPath = '#/app/pulse/ask';
+const radarBoards = [
+  ['class-1', '1类新药'], ['class-2', '2类新药'], ['fda-cder', 'FDA CDER'], ['compound', '复方药物']
+];
 const columns = {
   '': '全部资讯', clinical: '临床试验', regulatory: '监管审评',
   industry: '产业动态', research: '科研进展', pharmacy: '药学', frontline: '一线'
 };
+const articleColumnLabels = columns;
 const states = {
   partial_coverage: '覆盖不全', unresolved: '对象没认准', ambiguous: '多个候选'
 };
 const intros = {
-  pulse: '浏览临床、监管、产业和科研动态，展开条目核对来源与证据。',
   ask: '查数问图与深度研判。事实和待核线索分开展示，可逐条查证。',
-  calendar: '查看监管期限、临床计划和专利节点。关注记录保存在当前浏览器。',
-  topics: '浏览重点专题，用自然语言描述监测需求，并将专题保存为持续关注项。',
-  favorites: '集中查看已收藏的资讯、专题简报和洞察报告条目。',
+  calendar: '查看监管期限、临床计划和专利节点，按日期核对原件。',
+  topics: '查看已发布的专题简报，或定制监测对象。',
+  favorites: '',
   about: '中国药科大学智库生物医药情报系统。汇集公开信息，组织成可检索、可追溯的对象和证据。'
 };
 const asList = value => Array.isArray(value) ? value : [];
@@ -44,6 +49,113 @@ export function mountWorkbench(ui) {
   const find = selector => document.querySelector(selector);
   const target = find('#mobile-view');
   const connection = find('#gateway');
+  const accountMenu = find('#account-menu');
+  const navigation = find('.workbench-nav');
+  const appShell = find('#page-app');
+  const revealNavigation = find('#workbench-reveal');
+  const mobileMenu = find('#workbench-menu');
+  const mobileMenuButton = find('#workbench-menu-button');
+  const moduleLabel = find('#current-module');
+  const radarMenus = [...navigation.querySelectorAll('.workbench-radar-nav')].map(group => {
+    const trigger = group.querySelector('button');
+    const panel = group.querySelector('.workbench-radar-menu');
+    const desktop = group.closest('.workbench-primary') !== null;
+    const links = radarBoards.map(([board, label]) => {
+      const link = node('a', '', label);
+      link.href = '#/app/radar/' + board;
+      link.dataset.radarBoard = board;
+      return link;
+    });
+    panel.querySelector('.workbench-radar-links').append(...links);
+
+    function setOpen(open) {
+      panel.hidden = !open;
+      trigger.setAttribute('aria-expanded', String(open));
+    }
+    if (desktop) {
+      group.addEventListener('pointerenter', event => {
+        if (event.pointerType === 'mouse') setOpen(true);
+      });
+      group.addEventListener('pointerleave', event => {
+        if (event.pointerType === 'mouse' && !panel.contains(document.activeElement)) setOpen(false);
+      });
+    }
+    trigger.addEventListener('click', event =>
+      setOpen((desktop && event.pointerType === 'mouse') || panel.hidden));
+    group.addEventListener('focusout', event => {
+      if (!group.contains(event.relatedTarget)) setOpen(false);
+    });
+    group.addEventListener('keydown', event => {
+      if (event.key === 'ArrowDown' && event.target === trigger) {
+        event.preventDefault();
+        setOpen(true);
+        links[0].focus();
+      }
+      if (event.key === 'Escape' && !panel.hidden) {
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+        trigger.focus({ preventScroll: true });
+      }
+    });
+    panel.addEventListener('click', event => {
+      if (event.target.closest('a')) setOpen(false);
+    });
+    return { panel, links, setOpen };
+  });
+
+  function markRadarBoard(board) {
+    for (const { links } of radarMenus) {
+      for (const link of links) {
+        if (link.dataset.radarBoard === board) link.setAttribute('aria-current', 'page');
+        else link.removeAttribute('aria-current');
+      }
+    }
+  }
+  let navigationScrollAnchor = window.scrollY;
+
+  function setNavigationCollapsed(collapsed) {
+    navigationScrollAnchor = Math.max(0, window.scrollY);
+    if (navigation.hasAttribute('data-collapsed') === collapsed) return;
+    navigation.toggleAttribute('data-collapsed', collapsed);
+    navigation.inert = collapsed;
+    revealNavigation.hidden = !collapsed;
+    navigation.dispatchEvent(new Event('workbench-navigation-change'));
+  }
+
+  function onNavigationScroll() {
+    if (appShell.hidden) return;
+    const top = Math.max(0, window.scrollY);
+    if (top === 0) {
+      setNavigationCollapsed(false);
+      return;
+    }
+    navigationScrollAnchor = Math.min(navigationScrollAnchor, top);
+    if (navigation.inert || top - navigationScrollAnchor < 32 || top < navigation.offsetHeight) return;
+    const menusOpen = [accountMenu, mobileMenu].some(menu => menu.classList.contains('workbench-menu--open') ||
+      (typeof menu.showPopover === 'function' && menu.matches(':popover-open')));
+    if (drawer.open || menusOpen || radarMenus.some(({ panel }) => !panel.hidden) ||
+        navigation.querySelector(':focus-visible')) {
+      navigationScrollAnchor = top;
+      return;
+    }
+    setNavigationCollapsed(true);
+  }
+
+  function closeMenus() {
+    for (const menu of radarMenus) menu.setOpen(false);
+    for (const menu of [accountMenu, mobileMenu]) {
+      if (typeof menu.hidePopover === 'function') menu.hidePopover();
+      else menu.classList.remove('workbench-menu--open');
+    }
+  }
+
+  function positionMenu(menu, trigger) {
+    const bounds = trigger.getBoundingClientRect();
+    menu.style.setProperty('--menu-top', (bounds.bottom + 8) + 'px');
+    menu.style.setProperty('--menu-right', Math.max(8, innerWidth - bounds.right) + 'px');
+  }
+
   const gateway = createMobileGateway(find('meta[name="bioradar-mobile-api"]').content, {
     persistSession: !demo,
     onSessionExpired: () => {
@@ -62,9 +174,14 @@ export function mountWorkbench(ui) {
   // A failed fixture request is reported by the page that uses it.
   fixtures?.catch(() => {});
   let routeTask, drawerTask, current = '', dailyStarted = false, topic = '';
+  let pulseHero, pulseHeroTask, pulseHeroAccount;
+  const topicPageSize = 12;
+  let topicView = 'all';
+  let topicOffset = 0, topicReportCursors = [''];
   let bookmarks = read('bioradar.workbench.favorites', {});
   let watched = new Set(read('bioradar.calendar.watch', []));
-  let feed = { mine: false, column: '', label: '', cursors: [''] };
+  let feed = { mine: false, column: '', label: '' };
+  let pulseFeedState;
   let pulseMode = 'all', personalTopic = '';
   let pulseScope = {};
   const demoTopics = new Set(read('bioradar.demo.followed-topics', []));
@@ -120,22 +237,85 @@ export function mountWorkbench(ui) {
     const status = gateway.connected ? '已登录 · 移动网关' : demo ? '演示模式' : '未登录';
     find('#account-name').textContent = account;
     find('#account-status').textContent = status;
-    connection.querySelector('.rail__avatar').textContent = Array.from(account)[0];
+    connection.querySelector('.workbench-avatar').textContent = Array.from(account)[0];
     connection.title = account + ' · ' + status;
+    const exitLabel = demo && !gateway.connected ? '返回登录页' : '退出登录';
+    find('#account-exit').textContent = exitLabel;
+    find('#mobile-account-exit').textContent = exitLabel;
   }
+  function clearWorkbenchSession() {
+    gateway.disconnect(); topic = ''; personalTopic = ''; pulseScope = {};
+    topicView = 'all'; topicOffset = 0; topicReportCursors = [''];
+    feed = { mine: false, column: '', label: '' };
+    pulseFeedState = undefined;
+    if (drawer.open) drawer.close();
+    updateAccount();
+    location.hash = '#/login';
+  }
+  let signingOut = false;
+  async function leaveWorkbench() {
+    if (signingOut) return;
+    signingOut = true;
+    try {
+      if (gateway.connected && gateway.capabilities.reader_tools) {
+        await gateway.request('me/logout', { body: {}, signal: AbortSignal.timeout(8000) });
+      }
+      clearWorkbenchSession();
+    } catch (error) {
+      if (error.status === 401) {
+        clearWorkbenchSession();
+      } else {
+        setDrawer('退出登录', message('未能在服务器注销本次会话。' +
+          (error.name === 'TimeoutError' ? '请求超时。' : error.message), leaveWorkbench),
+          action('仅退出此网页', clearWorkbenchSession));
+      }
+    } finally {
+      signingOut = false;
+    }
+  }
+
+  function openDevices() {
+    return drawerLoad('登录设备', signal => gateway.request('me/devices', { signal }), envelope => {
+      const devices = asList(envelope.data?.items);
+      const clock = new Intl.DateTimeFormat('zh-CN', {
+        dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Shanghai'
+      });
+      const date = value => value && Number.isFinite(Date.parse(value)) ? clock.format(new Date(value)) : '';
+      if (!devices.length) return [message('没有可显示的登录设备。')];
+      const task = drawerTask;
+      return devices.map(item => {
+        const details = [date(item.created_at) && '登录 ' + date(item.created_at),
+          date(item.expires_at) && '到期 ' + date(item.expires_at)].filter(Boolean).join(' · ');
+        const status = node('p', 'prov');
+        status.setAttribute('role', 'status');
+        const revoke = !item.current && item.id ? action('下线该设备', async () => {
+          revoke.disabled = true;
+          try {
+            await gateway.request('me/devices/' + segment(item.id) + '/revoke', { body: {}, signal: task.signal });
+            if (!task.signal.aborted) await openDevices();
+          } catch (error) {
+            if (!task.signal.aborted) {
+              status.textContent = error.message;
+              revoke.disabled = false;
+            }
+          }
+        }) : null;
+        return node('section', 'card evidence-section', node('h4', '', item.current ? '当前设备' : '其他设备'),
+          text(details, 'prov'), revoke, status);
+      });
+    });
+  }
+
   function showConnection() {
     if (demo && !gateway.connected) {
       setDrawer('当前账户', text('演示管理员 · 演示模式'),
-        action('返回登录页', () => { drawer.close(); location.hash = '#/login'; }));
+        action('返回登录页', leaveWorkbench));
       return;
     }
     if (gateway.connected) {
-      setDrawer('移动网关', text('当前账号 ' + gateway.account),
-        action('断开连接', () => {
-          gateway.disconnect(); topic = ''; personalTopic = ''; pulseScope = {};
-          feed = { mine: false, column: '', label: '', cursors: [''] };
-          drawer.close(); updateAccount(); location.hash = '#/login';
-        }));
+      setDrawer('账号与连接', text('当前账号 ' + gateway.account),
+        row(gateway.capabilities.reader_tools ? action('登录设备', openDevices) : null,
+          action('退出登录', leaveWorkbench)));
       return;
     }
     const user = node('input', '');
@@ -202,48 +382,61 @@ export function mountWorkbench(ui) {
       if (existing) delete bookmarks[existing];
       else bookmarks[key] = bookmarkRecord(item, id, kind, sample, accountId);
       save('bioradar.workbench.favorites', bookmarks);
-      reflect();
+      for (const control of target.querySelectorAll(`[data-bookmark-key="${CSS.escape(key)}"]`)) reflect(control);
       if (saved) refreshFavoritesAfterRemoval(element);
     });
     element.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h8v11l-4-2.8-4 2.8z"/></svg>';
-    function reflect() {
+    element.dataset.bookmarkKey = key;
+    if (saved) element.dataset.savedBookmark = '';
+    function reflect(control) {
       const active = Boolean(activeKey());
-      element.setAttribute('aria-pressed', String(active));
-      element.setAttribute('aria-label', active ? '取消收藏' : '收藏情报');
-      if (saved) element.title = active ? '取消收藏' : '收藏情报';
+      const label = active ? '取消收藏' : '收藏情报';
+      control.setAttribute('aria-pressed', String(active));
+      control.setAttribute('aria-label', label);
+      if (control.hasAttribute('data-saved-bookmark')) control.title = label;
     }
-    reflect();
+    reflect(element);
     return element;
   }
   function feedCard(item, kind = 'article', saved = false, pulseCard = null) {
     const id = documentId(item);
     if (!saved) restoreBookmarkPreview(item, kind);
     const open = () => {
-      if (kind === 'article' && id) openArticle(id, gateway.connected || saved ? null : item, saved, Boolean(pulseCard));
+      if (kind === 'article' && id) openArticle(id, gateway.connected || saved ? null : item, saved, pulseCard?.variant || Boolean(pulseCard));
       else if (id && gateway.connected) openDocument(id, kind);
       else openSampleSignal(item);
     };
     const clue = item.card_kind === 'lead' || item.result_nature === 'clue';
     const title = button(item.title, 'feed__ttl workbench-story-link', open);
     if (pulseCard) {
-      const { date, topicName } = pulseCard;
-      const column = item.column_code || { reg: 'regulatory', rd: 'research', industry: 'industry' }[item.category];
+      const { date, topicName, variant } = pulseCard;
+      const column = pulseColumn(item);
       const headingTag = kind === 'report' ? 'h2' : 'h3';
       const dateLabel = date && node('time', '', date);
       if (dateLabel) dateLabel.dateTime = date;
       if (id) title.dataset.pulseDocument = id;
-      return node('article', 'pulse-card',
-        node('div', 'pulse-card__labels', tag(topicName, 'tag--info'), tag(columns[column], 'tag--info'), tag(item.backfill && '近 14 天'),
-          tag(item.withdrawn && '已撤回', 'tag--warn'), tag(item.has_correction && '已更正', 'tag--info'),
-          tag(clue ? '线索 · 待核' : ['supported','passed'].includes(item.verify_status || item.biocheck_status) ? '已核验' : '', clue ? 'tag--warn' : '')),
-        bookmark(item, kind), node(headingTag, '', title),
+      const tags = [
+        tag(topicName, 'tag--info'), tag(articleColumnLabels[column], 'tag--info'),
+        tag(item.withdrawn && '已撤回', 'tag--warn'), tag(item.has_correction && '已更正', 'tag--info'),
+        tag(item.backfill && '近 14 天'),
+        tag(clue ? '线索 · 待核' : ['supported', 'passed'].includes(item.verify_status || item.biocheck_status) ? '已核验' : '', clue ? 'tag--warn' : '')
+      ].filter(Boolean);
+      const sources = [
+        text(item.source || item.company_group), dateLabel,
+        item.version_id ? button('查看原件', 'pulse-card__evidence',
+          () => openProvenance(item.version_id, !gateway.connected)) : null
+      ].filter(Boolean);
+      return node('article', variant ? 'pulse-card pulse-card--' + variant : 'pulse-card',
+        node(headingTag, '', title), bookmark(item, kind),
         text(item.lead || item.summary, 'pulse-card__summary'),
-        node('div', 'pulse-card__source', item.source || item.company_group, dateLabel));
+        tags.length || sources.length ? node('div', 'pulse-card__meta',
+          tags.length ? node('div', 'pulse-card__labels', ...tags) : null,
+          sources.length ? node('div', 'pulse-card__source', ...sources) : null) : null);
     }
     const info = node('div', 'feed__meta', tag(item.withdrawn && '已撤回', 'tag--warn'),
       tag(item.has_correction && '已更正', 'tag--info'), tag(item.is_demo && '联调样例'),
-      tag(clue ? '◇ 线索 · 待核' : ['supported','passed'].includes(item.verify_status || item.biocheck_status) ? '✓ 已核验' : ''),
-      tag(columns[item.column_code]), ...asList(item.tags ?? item.badges).map(value => tag(value)),
+      tag(clue ? '◇ 线索 · 待核' : ['supported', 'passed'].includes(item.verify_status || item.biocheck_status) ? '✓ 已核验' : ''),
+      tag(articleColumnLabels[item.column_code]), ...asList(item.tags ?? item.badges).map(value => tag(value)),
       ...entityTags(item.entity_tags));
     if (kind === 'report' && !saved) return node('article', 'card topic-brief',
       node('h3', '', title), text(item.lead || item.summary), info,
@@ -265,18 +458,32 @@ export function mountWorkbench(ui) {
     return card;
   }
 
-  function renderPulseFeed(list, items) {
-    const days = new Map();
+  function appendPulseFeed(list, groups, items) {
     for (const item of items) {
       const raw = item.disclosed_date_cst || item.published_at || '';
       const date = raw.match(/^\d{4}-\d{2}-\d{2}/)?.[0] ?? '日期未提供';
-      if (!days.has(date)) days.set(date, []);
-      days.get(date).push(item);
+      if (!groups.has(date)) {
+        const count = node('span');
+        const entries = node('div', 'pulse-day__entries');
+        groups.set(date, { count, entries });
+        list.append(node('section', 'pulse-day',
+          node('header', 'pulse-day__heading', node('h2', '', date), count), entries));
+      }
+      const { count, entries } = groups.get(date);
+      entries.append(feedCard(item, 'article', false, {}));
+      count.textContent = entries.childElementCount + ' 条';
     }
-    list.replaceChildren(...[...days].map(([date, entries]) =>
-      node('section', 'pulse-day', node('header', 'pulse-day__heading', node('h2', '', date),
-        node('span', '', entries.length + ' 条')),
-        ...entries.map(item => feedCard(item, 'article', false, { date: date === '日期未提供' ? '' : date })))));
+  }
+
+  function pulseColumn(item) {
+    return item.column_code || { reg: 'regulatory', rd: 'research', industry: 'industry', clinical: 'clinical' }[item.category];
+  }
+
+  function pulseAvailability(envelope) {
+    return availability({
+      ...envelope, coverage_statement: envelope.coverage_statement === '仅展示已生成的平台内容，未生成不等于没有事件'
+        ? undefined : envelope.coverage_statement
+    });
   }
 
   async function personalTopics(signal) {
@@ -304,81 +511,88 @@ export function mountWorkbench(ui) {
         message(mine.length ? '这些专题还没有可阅读的简报。' : '在专题工作台定制或关注专题后，简报会汇集到这里。')];
   }
 
-  async function pulse(signal) {
+  async function pulse(signal, restore = false) {
     if (!gateway.connected && !fixtures) return [notConnected()];
     const mode = tabs([['all', '全部资讯'], ['topics', '我的专题']], pulseMode,
       value => { pulseMode = value; renderRoute(); }, 'pilltab pilltab--slide');
     if (pulseMode === 'topics') return [mode, ...await personalTopics(signal)];
-    const mine = feed.mine;
+    const { mine, column, label } = feed;
+    const scope = { ...pulseScope };
     const sample = !gateway.connected && fixtures ? (await fixtures).pulse : null;
-    const sampleOutsideScope = sample && Object.keys(pulseScope).length > 0;
-    const envelope = gateway.connected ? await gateway.request(mine ? 'articles/mine' : 'feed', {
-      params: mine ? { limit: 20, cursor: feed.cursors.at(-1) } :
-        { ...pulseScope, cursor: feed.cursors.at(-1), limit: 20, column: feed.column, label: feed.label }, signal
-    }) : { status: 'normal', data: { items: (sampleOutsideScope ? [] : sample.important_signals).filter(item =>
-      !feed.column || ({ reg: 'regulatory', rd: 'research', industry: 'industry' })[item.category] === feed.column) } };
-    const data = envelope.data ?? {};
+    const sampleOutsideScope = sample && Object.keys(scope).length > 0;
+    const feedKey = JSON.stringify([gateway.accountId, mine, column, label, scope]);
+    function requestPage({ cursor, page }) {
+      const params = mine ? { limit: 20, cursor } : {
+        ...scope, limit: 20, column, label, cursor, ...(page > 1 ? { page } : {})
+      };
+      return gateway.request(mine ? 'articles/mine' : 'feed', { params, signal });
+    }
+    const nextPage = data => data.next_cursor ? { cursor: data.next_cursor } :
+      !mine && data.next_page ? { page: data.next_page } : null;
+    let state = restore && pulseFeedState?.key === feedKey ? pulseFeedState : null;
+    if (!state) {
+      const envelope = sample ? { status: 'normal', data: {
+        items: (sampleOutsideScope ? [] : sample.important_signals).filter(item =>
+          !column || pulseColumn(item) === column).sort((a, b) =>
+          String(b.disclosed_date_cst ?? '').localeCompare(String(a.disclosed_date_cst ?? '')))
+      } } : await requestPage({ page: 1 });
+      signal.throwIfAborted();
+      const firstItems = asList(envelope.data?.items);
+      state = pulseFeedState = { key: feedKey, envelope, firstItems, items: [...firstItems],
+        ids: new Set(firstItems.map(documentId).filter(Boolean).map(String)), next: nextPage(envelope.data ?? {}),
+        requested: new Set() };
+    }
+    const { envelope, items, firstItems } = state;
     const tools = gateway.connected ? node('details', 'pulse-more pulse-operations',
       node('summary', '', '更多操作'), row(
       action(mine ? '平台资讯' : '我的资讯', () => {
-        feed.mine = !mine; feed.cursors = ['']; renderRoute();
+        feed.mine = !mine; renderRoute();
       }),
       gateway.capabilities.async_jobs ? action('任务记录', openJobs) : null,
-      action('通知' + (data.unread_notices ? ' · ' + data.unread_notices : ''), () => openNotifications()),
+      action('通知' + (envelope.data?.unread_notices ? ' · ' + envelope.data.unread_notices : ''), () => openNotifications()),
       action('在跟的研判', () => openJudgments()),
       action('数据说明', openGatewayMeta))) : null;
-    const controls = row(
-      feed.cursors.length > 1 ? action('上一页', () => {
-        feed.cursors.pop(); renderRoute();
-      }) : null,
-      data.next_cursor ? action('下一页', () => {
-        feed.cursors.push(data.next_cursor); renderRoute();
-      }) : null);
-    const telemetry = !sampleOutsideScope && sample?.telemetry_bar;
-    const stats = telemetry && node('div', 'telemetry', ...[
-      ['monthly_new_acceptances', '本月新增受理', 'regulatory'],
-      ['overseas_moves', '海外动作', 'industry'],
-      ['regulatory_alerts', '监管预警', 'regulatory']
-    ].map(([key, label, column]) => {
-      const card = node('button', 'telemetry__cell', node('div', 'telemetry__n', telemetry[key]),
-        node('div', 'telemetry__l', label));
-      card.type = 'button';
-      card.addEventListener('click', () => { pulseMode = 'all'; feed.column = column; feed.label = ''; feed.cursors = ['']; renderRoute(); });
-      return card;
-    }));
-    const items = [...asList(data.items)];
-    if (sample) items.sort((a, b) =>
-      String(b.disclosed_date_cst ?? '').localeCompare(String(a.disclosed_date_cst ?? '')));
     const list = node('div', 'pulse-list');
+    const loader = node('div', 'pulse-loader');
+    const loadStatus = node('p', 'prov');
+    loadStatus.setAttribute('role', 'status');
+    loader.append(loadStatus);
+    loader.hidden = !state.next;
     const count = node('p', 'pulse-filter-count');
     count.setAttribute('role', 'status');
-    const search = node('input', 'workbench-input');
-    search.type = 'search'; search.placeholder = '搜索本页标题或主体'; search.value = pulseQuery;
-    search.setAttribute('aria-label', '搜索本页资讯');
-    const columnSelect = node('select', 'workbench-input', ...Object.entries(columns).map(([value, label]) => {
-      const option = node('option', '', value ? label : '全部领域');
-      option.value = value;
-      return option;
-    }));
-    columnSelect.value = feed.column;
-    columnSelect.setAttribute('aria-label', '资讯领域');
-    columnSelect.addEventListener('change', () => {
-      feed.column = columnSelect.value; feed.label = ''; feed.cursors = ['']; renderRoute();
-    });
-    const tracks = [...new Set(items.map(item => item.track).filter(value => value && value !== '—'))];
-    const trackBar = tracks.length ? node('div', 'chiprow', node('span', 'cl', '赛道'),
-      tabs([['', '全部赛道'], ...tracks.map(track => [track, track])], pulseTrack,
-        value => { pulseTrack = value; renderRoute(); }, 'pulse-chips')) : null;
-    const moreFilters = !mine || trackBar ? node('details', 'pulse-more',
-      node('summary', '', '更多筛选'),
-      node('div', 'pulse-more__filters',
-        !mine ? row(action('视域 · ' + (scopeLabel(pulseScope) || (sample ? '江苏动态' : '全部')), openPulseScope)) : null,
-        !mine && gateway.connected && data.available_labels?.length ? tabs([['', '全部标签'], ...data.available_labels.map(x => [x, x])], feed.label,
-          value => { feed.label = value; feed.cursors = ['']; renderRoute(); }, 'pulse-chips') : null,
-        trackBar)) : null;
-    if (moreFilters) {
-      moreFilters.open = pulseFiltersOpen;
-      moreFilters.addEventListener('toggle', () => { pulseFiltersOpen = moreFilters.open; });
+    const timeline = node('section', 'pulse-timeline',
+      node('header', 'pulse-timeline__head', node('h2', 'pulse-section-title', '近期资讯'), count),
+      list, loader);
+    const highlights = node('section', 'pulse-highlights');
+    const search = node('input', 'workbench-input pulse-search');
+    search.type = 'search'; search.placeholder = '搜索标题或主体'; search.value = pulseQuery;
+    search.setAttribute('aria-label', '搜索已加载资讯');
+    const homeColumns = asList(gateway.capabilities.home_columns);
+    const advertised = homeColumns.length ? homeColumns
+      .filter(item => Object.hasOwn(columns, item.column_code) && item.column_code)
+      .map(item => [item.column_code, columns[item.column_code]]) : Object.entries(columns).slice(1);
+    const domains = !mine ? tabs([['', '全部领域'], ...advertised], column, value => {
+      feed.column = value; feed.label = ''; pulseTrack = ''; renderRoute();
+    }, 'pulse-chips pulse-domains') : null;
+    domains?.setAttribute('role', 'group');
+    domains?.setAttribute('aria-label', '资讯领域');
+    const labelsForDomain = Array.isArray(envelope.data?.available_labels) ? envelope.data.available_labels :
+      asList(homeColumns.find(item => item.column_code === column)?.labels);
+    const trackBar = node('div', 'pulse-track-filter');
+    const tracks = new Set();
+    function updateTracks(added) {
+      const previous = tracks.size;
+      for (const { track } of added) if (track && track !== '—') tracks.add(track);
+      if (tracks.size === previous) return;
+      const options = [['', '全部赛道'], ...Array.from(tracks, value => [value, value])];
+      trackBar.replaceChildren(node('div', 'chiprow', node('span', 'cl', '赛道'),
+        tabs(options, pulseTrack,
+          value => {
+            pulseTrack = value;
+            trackBar.querySelectorAll('button').forEach((control, index) =>
+              control.setAttribute('aria-pressed', String(options[index][0] === value)));
+            updateList();
+          }, 'pulse-chips')));
     }
     const selected = node('div', 'pulse-active');
     const natureButtons = tabs(pulseNatures, pulseNature, value => {
@@ -386,53 +600,179 @@ export function mountWorkbench(ui) {
       pulseNatures.forEach(([key], index) => natureButtons.children[index].setAttribute('aria-pressed', String(key === value)));
       updateList();
     }, 'pulse-chips');
-    function clearFilters() {
-      pulseQuery = ''; pulseNature = ''; pulseTrack = ''; pulseScope = {};
-      feed.column = ''; feed.label = ''; feed.cursors = ['']; renderRoute();
-    }
-    function updateList() {
-      const query = pulseQuery.trim().toLowerCase();
-      const shown = items.filter(item => {
-        const nature = item.result_nature || (item.card_kind === 'lead' ? 'clue' : '');
-        return (!pulseNature || nature === pulseNature) &&
-          (!tracks.includes(pulseTrack) || item.track === pulseTrack) &&
-          (!query || [item.title, item.company_group, item.lead, item.summary].some(value =>
-            String(value ?? '').toLowerCase().includes(query)));
-      });
-      count.textContent = '本页显示 ' + shown.length + ' 条';
-      const applied = [
-        mine ? '我的资讯' : null, !mine && feed.column ? columns[feed.column] : null,
-        !mine ? scopeLabel(pulseScope) : null, !mine ? feed.label : null,
-        pulseNatures.find(([value]) => value && value === pulseNature)?.[1],
-        tracks.includes(pulseTrack) ? pulseTrack : null, query ? '搜索：' + pulseQuery.trim() : null
-      ].filter(Boolean);
-      const hasFilters = applied.some(label => label !== '我的资讯');
-      const clear = selected.querySelector('button');
-      const chips = applied.map(label => tag(label, 'tag--info'));
-      selected.replaceChildren(...chips);
-      if (hasFilters) selected.append(clear || button('清除筛选', 'pulse-clear', clearFilters));
-      renderPulseFeed(list, shown);
-      if (!shown.length) list.append(message(items.length ? '当前筛选条件下没有资讯。' :
-        envelope.message && envelope.message !== 'ok' ? envelope.message : '暂无已发布或生成的资讯。'));
-    }
-    search.addEventListener('input', () => { pulseQuery = search.value; updateList(); });
-    updateList();
     const briefing = node('a', 'btn', '查看洞察报告 →');
     briefing.href = '#/app/daily';
     const alerts = action('监管预警 →', () => {
-        feed.mine = false; feed.column = 'regulatory'; feed.label = ''; feed.cursors = [''];
-        pulseNature = ''; pulseTrack = ''; pulseQuery = ''; renderRoute();
+      feed.mine = false; feed.column = 'regulatory'; feed.label = '';
+      pulseNature = ''; pulseTrack = ''; pulseQuery = ''; renderRoute();
     });
+    const moreFilters = node('details', 'pulse-more pulse-filter__more',
+      node('summary', '', '更多筛选'),
+      node('div', 'pulse-more__filters',
+        !mine ? row(action('视域 · ' + (scopeLabel(scope) || (sample ? '江苏动态' : '全部')), openPulseScope)) : null,
+        !mine && labelsForDomain.length ? tabs([['', '全部标签'], ...labelsForDomain.map(label => [label, label])],
+          label, value => { feed.label = value; pulseTrack = ''; renderRoute(); }, 'pulse-chips') : null,
+        natureButtons, trackBar, node('div', 'pulse-filter__links', briefing, alerts)));
+    moreFilters.open = pulseFiltersOpen;
+    moreFilters.addEventListener('toggle', () => { pulseFiltersOpen = moreFilters.open; });
+    function clearFilters() {
+      pulseQuery = ''; pulseNature = ''; pulseTrack = ''; pulseScope = {};
+      feed.column = ''; feed.label = ''; renderRoute();
+    }
+
+    const groups = new Map();
+    let shownCount = 0;
+    let noResults;
+    function filterItems(batch, query) {
+      return batch.filter(item => {
+        const nature = item.result_nature || (item.card_kind === 'lead' ? 'clue' : '');
+        return (!pulseNature || nature === pulseNature) &&
+          (!tracks.has(pulseTrack) || item.track === pulseTrack) &&
+          (!query || [item.title, item.company_group, item.lead, item.summary].some(value =>
+            String(value ?? '').toLowerCase().includes(query)));
+      });
+    }
+    function updateList(added = null) {
+      const query = pulseQuery.trim().toLowerCase();
+      if (!added) {
+        list.replaceChildren();
+        groups.clear();
+        shownCount = 0;
+      }
+      const shown = filterItems(added ?? items, query);
+      if (shown.length) {
+        noResults?.remove();
+        appendPulseFeed(list, groups, shown);
+        shownCount += shown.length;
+      } else if (!shownCount && !noResults?.isConnected) {
+        noResults = message(items.length || state.next ? '已加载的资讯中暂无匹配结果。' :
+          envelope.message && envelope.message !== 'ok' ? envelope.message : '暂无已发布或生成的资讯。');
+        list.append(noResults);
+      }
+      count.textContent = '已显示 ' + shownCount + ' 条';
+      const applied = [
+        mine ? '我的资讯' : null, !mine && column ? columns[column] : null, !mine ? scopeLabel(scope) : null,
+        !mine ? label : null, pulseNatures.find(([value]) => value && value === pulseNature)?.[1],
+        tracks.has(pulseTrack) ? pulseTrack : null, query ? '搜索：' + pulseQuery.trim() : null
+      ].filter(Boolean);
+      const hasFilters = applied.some(value => value !== '我的资讯');
+      const clear = selected.querySelector('button');
+      selected.replaceChildren(...applied.map(value => tag(value, 'tag--info')));
+      if (hasFilters) selected.append(clear || button('清除筛选', 'pulse-clear', clearFilters));
+      if (added) return;
+      const featured = mine || hasFilters ? [] : sample ? firstItems
+        .filter(item => Number.isInteger(item.rank) && item.rank > 0)
+        .sort((a, b) => a.rank - b.rank).slice(0, 4) :
+        ['regulatory', 'clinical'].map(key =>
+          firstItems.find(item => pulseColumn(item) === key && !item.withdrawn)).filter(Boolean);
+      highlights.hidden = featured.length === 0;
+      highlights.replaceChildren();
+      if (featured.length) {
+        const item = featured[0];
+        const id = documentId(item);
+        const lead = feedCard(item, 'article', false, {
+          date: (item.disclosed_date_cst || item.published_at)?.slice(0, 10), variant: 'lead'
+        });
+        const img = node('img', 'pulse-lead-image');
+        img.src = './report-lab-blue.webp'; img.alt = '生物医药研发示意图';
+        const caption = node('figcaption', 'prov', '研发示意图 · NIH NCATS / Daniel Soñé');
+        lead.prepend(node('figure', 'pulse-lead-figure', img, caption));
+        const excerpt = node('div', 'pulse-lead-excerpt');
+        lead.append(excerpt);
+        const handle = item.cover_media?.handle || item.cover_media_sha256;
+        if (!sample && handle && /^[\w-]{1,128}$/.test(handle)) {
+          gateway.request('media/' + segment(handle), { signal, binary: true }).then(blob => {
+            if (signal.aborted || !lead.isConnected || !blob.type.startsWith('image/')) return;
+            const url = URL.createObjectURL(blob);
+            img.addEventListener('load', () => {
+              img.alt = item.cover_media?.caption || '资讯配图';
+              caption.textContent = img.alt;
+              URL.revokeObjectURL(url);
+            }, { once: true });
+            img.addEventListener('error', () => {
+              URL.revokeObjectURL(url);
+              img.src = './report-lab-blue.webp';
+            }, { once: true });
+            img.src = url;
+          }).catch(() => {});
+        }
+        if (sample && item.version_id) {
+          fixtures.then(data => {
+            if (signal.aborted) return;
+            const quote = data.provenance?.[item.version_id]?.quoted_excerpt;
+            if (quote) excerpt.replaceChildren(node('p', '', quote));
+          }).catch(() => {});
+        } else if (id) {
+          gateway.request('articles/' + segment(id), { signal }).then(({ data }) => {
+            if (signal.aborted) return;
+            const paragraphs = asList(data?.blocks).filter(block => block.type === 'paragraph' && block.text);
+            const summary = item.lead || item.summary;
+            excerpt.replaceChildren(...paragraphs.filter(block => block.text !== summary).slice(0, 2)
+              .map(block => node('p', '', block.text)));
+          }).catch(() => {});
+        }
+        highlights.append(node('h2', 'pulse-section-title', '重点资讯'), lead);
+      }
+    }
+
+    let loading = false;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) void loadMore();
+    }, { rootMargin: '0px 0px 250px' });
+    signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+    function readyForMore() {
+      if (signal.aborted) return;
+      if (!state.next) {
+        loadStatus.textContent = items.length ? '已加载全部资讯' : '';
+        return;
+      }
+      loadStatus.textContent = '继续下滑加载更多资讯';
+      observer.observe(loader);
+    }
+    async function loadMore() {
+      if (loading || !state.next || signal.aborted) return;
+      const next = state.next;
+      loading = true;
+      observer.disconnect();
+      loader.replaceChildren(loadStatus);
+      loadStatus.textContent = '正在加载更多资讯…';
+      try {
+        const response = await requestPage(next);
+        signal.throwIfAborted();
+        state.requested.add(JSON.stringify(next));
+        const following = nextPage(response.data ?? {});
+        state.next = following && !state.requested.has(JSON.stringify(following)) ? following : null;
+        const added = asList(response.data?.items).filter(item => {
+          const id = documentId(item);
+          if (!id) return true;
+          if (state.ids.has(String(id))) return false;
+          state.ids.add(String(id));
+          return true;
+        });
+        items.push(...added);
+        const previousTrack = tracks.has(pulseTrack);
+        updateTracks(added);
+        updateList(previousTrack === tracks.has(pulseTrack) ? added : null);
+        readyForMore();
+      } catch (error) {
+        if (signal.aborted) return;
+        loadStatus.textContent = error.message || '暂时无法加载更多资讯。';
+        loader.append(action(error.status === 400 && next.cursor ? '重新加载资讯' : '重试',
+          error.status === 400 && next.cursor ? renderRoute : loadMore));
+      } finally {
+        loading = false;
+      }
+    }
+    search.addEventListener('input', () => { pulseQuery = search.value; updateList(); });
+    updateTracks(items);
+    updateList();
+    if (state.next) readyForMore();
     return [node('div', 'pulse-toolbar', mode, node('div', 'pulse-toolbar__actions',
-      gateway.connected && gateway.capabilities.generated_content ? primary('定制资讯', composeBrief) : null, tools)),
-      node('section', 'pulse-filter',
-        node('div', 'pulse-filter__main', !mine ? columnSelect : null, search, moreFilters),
-        node('div', 'pulse-filter__status',
-          natureButtons, selected, count),
-        node('div', 'pulse-filter__links', briefing, alerts, sample ? text('移动端离线样例', 'prov') : null)),
+      gateway.connected && gateway.capabilities.generated_content ? primary('定制资讯', composeBrief) : null, tools,
+      sample ? text('移动端离线样例', 'prov') : null)),
+      node('section', 'pulse-filter', domains, search, moreFilters, selected),
       sampleOutsideScope ? message('离线样例仅覆盖江苏重点监测范围。可清除筛选回到样例范围。') : null,
-      stats, availability(envelope), list,
-      controls.childElementCount ? controls : null];
+      pulseAvailability(envelope), node('div', 'pulse-editorial', highlights, timeline)];
   }
 
   const scopeNames = new Map();
@@ -467,7 +807,7 @@ export function mountWorkbench(ui) {
       }
       const apply = node('button', 'btn btn--accent', '应用视域'); apply.type = 'submit';
       const useScope = scope => {
-        pulseScope = scope; feed.cursors = ['']; drawer.close(); renderRoute();
+        pulseScope = scope; pulseTrack = ''; drawer.close(); renderRoute();
       };
       if (form.childElementCount) form.append(row(apply, action('清除筛选', () => useScope({}))));
       form.addEventListener('submit', event => {
@@ -478,66 +818,160 @@ export function mountWorkbench(ui) {
     });
   }
 
+  function selectTopic(id) {
+    topic = id;
+    topicReportCursors = [''];
+    renderRoute();
+  }
+
+  function topicFollowControl(entry) {
+    const id = entry.topic_id;
+    const followed = gateway.connected ? entry.subscribed : demoTopics.has(id);
+    const control = action(followed ? '取消关注' : '关注专题', async () => {
+      control.disabled = true;
+      try {
+        if (gateway.connected) {
+          await gateway.request('topics/' + segment(id) + '/subscribe', { body: { push: !followed } });
+        } else {
+          if (followed) demoTopics.delete(id); else demoTopics.add(id);
+          save('bioradar.demo.followed-topics', [...demoTopics]);
+        }
+        personalTopic = '';
+        await renderRoute();
+        target.querySelector(`[data-follow-topic="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+      } catch (error) {
+        control.disabled = false;
+        if (control.isConnected) setDrawer('专题关注', message(error.message));
+      }
+    });
+    control.dataset.followTopic = id;
+    control.setAttribute('aria-pressed', String(Boolean(followed)));
+    return control;
+  }
+
+  function topicReportList(reports) {
+    return node('section', 'sec topics-section', node('div', 'sec__t', node('h2', '', '专题简报')),
+      reports.length ? node('div', 'topic-brief-grid', ...reports.map(item =>
+        feedCard(item, item.kind === 'brief' || item.doc_type === 'article' ? 'article' : 'report'))) :
+        message('暂无专题简报。'));
+  }
+
+  function topicEditorial(entries, official = []) {
+    const name = entry => entry.label || entry.title || entry.name;
+    const date = entry => (entry.latest_report?.published_at || entry.latest_report?.disclosed_date_cst || '').slice(0, 10);
+    const ordered = entries.slice().sort((a, b) => date(b).localeCompare(date(a)));
+    const published = ordered.filter(entry => entry.latest_report);
+    const lead = published[0];
+    const short = (entry, label = name(entry)) => node('li', '',
+      button(label, 'workbench-story-link', () => selectTopic(entry.topic_id)),
+      text(date(entry), 'prov'));
+    const groups = new Map();
+    for (const entry of ordered) {
+      const column = pulseColumn(entry.latest_report || {}) || entry.column_code || entry.scope?.column;
+      const group = entry.source === 'user' ? '个人定制' : articleColumnLabels[column] || '跨领域专题';
+      if (!groups.has(group)) groups.set(group, []);
+      groups.get(group).push(entry);
+    }
+    return [
+      lead && topicView === 'all' ? node('div', 'topic-editorial',
+        node('section', 'topic-editorial-lead', node('h2', '', '本期推荐专题'),
+          button(name(lead), 'topic-card-title workbench-story-link', () => selectTopic(lead.topic_id)),
+          text(lead.latest_report.title), text(lead.latest_report.lead || lead.latest_report.summary),
+          text(date(lead), 'prov'),
+          node('div', 'topic-lead-actions', action('查看简报与证据', () =>
+            gateway.connected ? openDocument(documentId(lead.latest_report), 'report') : openSampleSignal(lead.latest_report)))),
+        node('section', '', node('h2', '', '最近更新'),
+          node('ul', 'topic-editorial-list', ...published.slice(0, 5).map(entry => short(entry, entry.latest_report.title))))) : null,
+      official.length ? node('section', 'topic-editorial-group',
+        node('h2', '', '官方专题'), node('ul', 'topic-editorial-list', ...official.map(entry => short(entry)))) : null,
+      ...[...groups].map(([group, items]) => node('section', 'topic-editorial-group',
+        node('h2', '', group),
+        node('ul', 'topic-editorial-list', ...items.map((entry, index) => node('li', '',
+          button(name(entry), 'topic-card-title workbench-story-link', () => selectTopic(entry.topic_id)),
+          text(entry.latest_report?.title || '暂无简报', 'prov'), text(date(entry), 'prov'),
+          index === 0 && entry.latest_report ? text(entry.latest_report.lead || entry.latest_report.summary, 'topic-group-summary') : null,
+          index === 0 && documentId(entry.latest_report || {}) ? button('查看简报与证据', 'workbench-story-link',
+            () => gateway.connected ? openDocument(documentId(entry.latest_report), 'report') : openSampleSignal(entry.latest_report)) : null,
+          !gateway.connected ? topicFollowControl(entry) : null))))),
+      !entries.length && !official.length ? message(topicView === 'mine' ? '暂无个人专题。' : '暂无可阅读的专题。') : null
+    ];
+  }
+
+  async function liveTopicContents(signal) {
+    const topicId = topic;
+    if (topicId) {
+      let envelope;
+      try {
+        envelope = await gateway.request('topics/' + segment(topicId), {
+          params: { limit: topicPageSize, cursor: topicReportCursors.at(-1) }, signal
+        });
+      } catch (error) {
+        if (error.status !== 404) throw error;
+        return [row(action('← 返回全部专题', () => selectTopic(''))), message('该专题暂不可查看。')];
+      }
+      const data = envelope.data ?? {};
+      const page = data.reports ?? {};
+      return [row(action('← 返回全部专题', () => selectTopic(''))),
+        node('section', 'sec topics-section',
+          node('div', 'sec__t', node('h2', '', data.label || data.title || '专题')),
+          row(data.follow_supported !== false ? topicFollowControl({ ...data, topic_id: topicId }) : null,
+            gateway.capabilities.generated_content && data.follow_supported === undefined ?
+              primary('运行专题', () => submitJob('topics/' + segment(topicId) + '/runs', {})) : null)),
+        availability(envelope), topicReportList(asList(page.items)),
+        topicReportCursors.length > 1 || page.next_cursor ? row(
+          topicReportCursors.length > 1 ? action('上一页', () => { topicReportCursors.pop(); renderRoute(); }) : null,
+          page.next_cursor ? action('下一页', () => { topicReportCursors.push(page.next_cursor); renderRoute(); }) : null) : null];
+    }
+
+    const offset = topicOffset;
+    const envelope = await gateway.request('topics', {
+      params: { directory: true, view: topicView, limit: topicPageSize, offset }, signal
+    });
+    const data = envelope.data ?? {};
+    // The backend filters public topics by readable, published reports, and includes personal topics even if empty.
+    const entries = asList(data.live_topics);
+    if (!entries.length && offset > 0 && !signal.aborted) {
+      topicOffset = Math.max(0, offset - topicPageSize);
+      return liveTopicContents(signal);
+    }
+    const pageIds = new Set(entries.map(entry => entry.topic_id));
+    const official = offset === 0 && topicView === 'all' ? [data.judgment_banner, ...asList(data.official_topics)]
+      .filter(entry => entry?.topic_id && !pageIds.has(entry.topic_id)) : [];
+    function pageTo(next) { topicOffset = next; renderRoute(); }
+    return [availability(envelope), ...topicEditorial(entries, official),
+      offset > 0 || data.next_offset != null ? row(
+        offset > 0 ? action('上一页', () => pageTo(Math.max(0, offset - topicPageSize))) : null,
+        data.next_offset != null ? action('下一页', () => pageTo(data.next_offset)) : null) : null];
+
+  }
+
   async function topics(signal) {
     const compose = node('section', 'mcpcta',
-      node('div', '', node('h4', '', '自然语言定制专题'), text('描述希望持续监测的对象或研究问题，生成专题配方后可检查并保存。')),
+      node('div', '', node('h4', '', '自然语言定制专题'), text('填写药物、靶点、企业或研究问题，保存为专题。')),
       primary('定制专题 →', () => gateway.connected && gateway.capabilities.generated_content
         ? composeTopic() : setDrawer('定制专题', message('请连接已开启生成能力的移动网关。', showConnection))));
-    if (!gateway.connected && !fixtures) return [compose, notConnected()];
-    const envelope = gateway.connected ? await gateway.request('topics', { params: { topic_id: topic }, signal }) :
-      { data: (await fixtures).topics };
-    const data = envelope.data ?? {};
-    const availableTopics = asList(data.live_topics);
-    const selected = availableTopics.find(item => item.topic_id === topic);
-    const filters = [['', '全部专题'], ...availableTopics.map(item => [item.topic_id, item.label || item.name || item.topic_name])];
-    const reports = asList(data.reports).filter(item => !topic || item.topic_id === topic);
-    function followControl(entry) {
-      const id = entry.topic_id;
-      const followed = gateway.connected ? entry.subscribed : demoTopics.has(id);
-      const control = action(followed ? '取消关注' : '关注专题', async () => {
-        control.disabled = true;
-        try {
-          if (gateway.connected) {
-            await gateway.request('topics/' + segment(id) + '/subscribe', { body: { push: !followed } });
-          } else {
-            if (followed) demoTopics.delete(id); else demoTopics.add(id);
-            save('bioradar.demo.followed-topics', [...demoTopics]);
-          }
-          personalTopic = '';
-          await renderRoute();
-          for (const replacement of target.querySelectorAll('[data-follow-topic]')) {
-            if (replacement.dataset.followTopic === id) { replacement.focus({ preventScroll: true }); break; }
-          }
-        } catch (error) {
-          control.disabled = false;
-          setDrawer('专题关注', message(error.message));
-        }
-      });
-      control.dataset.followTopic = id;
-      control.setAttribute('aria-pressed', String(Boolean(followed)));
-      return control;
+    const switcher = !topic ? tabs([['all', '全部专题'], ['mine', '我的专题']], topicView, value => {
+      topicView = value; topicOffset = 0; selectTopic('');
+    }, 'pilltab pilltab--slide') : null;
+    if (gateway.connected) return [compose, switcher,
+      gateway.capabilities.async_jobs ? row(action('任务记录', openJobs)) : null,
+      ...await liveTopicContents(signal)];
+    if (!fixtures) return [compose, notConnected()];
+
+    const data = (await fixtures).topics;
+    const reports = asList(data.reports);
+    const entries = asList(data.live_topics).map(entry => ({
+      ...entry, latest_report: reports.find(report => report.topic_id === entry.topic_id)
+    }));
+    if (topic) {
+      const entry = entries.find(item => item.topic_id === topic);
+      return [compose, offlineNote(), row(action('← 返回专题目录', () => selectTopic(''))),
+        entry ? node('h2', '', entry.label || entry.title) : null,
+        entry ? row(topicFollowControl(entry)) : null,
+        topicReportList(reports.filter(report => report.topic_id === topic))];
     }
-    const topicCards = node('section', 'sec topics-section', node('div', 'sec__t', node('h2', '', '可关注的专题')),
-      tabs(filters, topic, value => { topic = value; renderRoute(); }),
-      node('div', 'topicgrid', ...availableTopics.map((entry, index) => {
-        const id = entry.topic_id;
-        const latest = asList(data.reports).find(item => item.topic_id === id);
-        const title = button(filters[index + 1][1], 'tcard__name topic-card-title', () => { topic = id; renderRoute(); });
-        title.setAttribute('aria-pressed', String(topic === id));
-        return node('article', 'tcard topic-summary', node('h3', '', title),
-          latest ? node('p', 'tcard__latest', latest.title) :
-            !topic || topic === id ? node('p', 'tcard__latest', '暂无简报') : null,
-          latest && text((latest.disclosed_date_cst || latest.published_at || '').slice(0, 10), 'prov'),
-          node('div', 'topic-card-actions', followControl(entry)));
-      })));
-    return [compose, gateway.connected ? row(
-      gateway.capabilities.async_jobs ? action('任务记录', openJobs) : null) : offlineNote(),
-    topicCards, availability(envelope),
-    selected && gateway.connected && gateway.capabilities.generated_content ?
-      row(primary('运行专题', () => submitJob('topics/' + segment(topic) + '/runs', {}))) : null,
-    node('section', 'sec topics-section', node('div', 'sec__t', node('h2', '', '专题简报')),
-      node('div', 'topic-brief-grid', ...reports.map(item => feedCard(item, 'report')))),
-    !reports.length && message('暂无专题简报。')];
+    return [compose, switcher, offlineNote(), ...topicEditorial(topicView === 'mine'
+      ? entries.filter(entry => demoTopics.has(entry.topic_id)) : entries)];
   }
 
   function sampleSignalContents(item, headingTag = 'h4') {
@@ -605,7 +1039,9 @@ export function mountWorkbench(ui) {
   const articleSamples = new Map();
   function openArticle(id, sample, fromFavorites = false, fromPulse = false) {
     if (sample) articleSamples.set(String(id), sample);
-    if (fromPulse) history.replaceState({ ...history.state, pulseReturn: { id: String(id), top: window.scrollY } }, '');
+    if (fromPulse) history.replaceState({
+      ...history.state, pulseReturn: { id: String(id), highlight: typeof fromPulse === 'string', top: window.scrollY }
+    }, '');
     location.hash = '#/app/pulse/' + segment(id);
     history.replaceState({ ...history.state, fromFavorites, fromPulse }, '');
   }
@@ -615,6 +1051,64 @@ export function mountWorkbench(ui) {
     return drawerLoad('专题简报',
       signal => gateway.request('reports/' + segment(id), { signal }),
       envelope => documentContents(envelope, id, true));
+  }
+
+  async function renderRelatedArticles(output, article, id, sampleItems, signal) {
+    const limit = 5;
+    const column = pulseColumn(article);
+    const topicId = article.topic_id || asList(article.topic_ids).find(Boolean);
+    const selected = new Map();
+    function addMatches(items, reason) {
+      const sorted = [...asList(items)].sort((a, b) =>
+        String(b.published_at || b.disclosed_date_cst || '').localeCompare(a.published_at || a.disclosed_date_cst || ''));
+      for (const item of sorted) {
+        if (selected.size >= limit) break;
+        const itemId = documentId(item);
+        if (itemId && String(itemId) !== id && !selected.has(String(itemId)) && !item.withdrawn &&
+            item.doc_type !== 'report' && !['topic_report', 'report', 'special'].includes(item.kind)) {
+          selected.set(String(itemId), { item, reason });
+        }
+      }
+    }
+    try {
+      if (sampleItems) {
+        if (column) addMatches(sampleItems.filter(item => pulseColumn(item) === column), '同领域');
+      } else {
+        const since = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' })
+          .format(Date.now() - 30 * 86400000);
+        const requests = [];
+        if (topicId) requests.push(['同专题', { topic_id: topicId }]);
+        if (column) requests.push(['同领域', { column }]);
+        const results = await Promise.allSettled(requests.map(async ([reason, filter]) => ({
+          reason, items: (await gateway.request('feed', {
+            params: { ...filter, limit: 12, since, kind: 'news' }, signal
+          })).data?.items
+        })));
+        signal.throwIfAborted();
+        for (const result of results) {
+          if (result.status === 'fulfilled') addMatches(result.value.items, result.value.reason);
+        }
+        if (!selected.size && results.some(result => result.status === 'rejected' &&
+            ![404, 422].includes(result.reason?.status))) {
+          output.replaceChildren(message('相关资讯暂时无法加载。',
+            () => renderRelatedArticles(output, article, id, sampleItems, signal)));
+          return;
+        }
+      }
+      if (signal.aborted) return;
+      if (!selected.size) {
+        output.replaceChildren(text('暂无同专题或同领域的近期资讯。', 'prov'));
+        return;
+      }
+      output.replaceChildren(node('ul', 'article-related__list', ...[...selected].map(([itemId, { item, reason }]) => {
+        const link = node('a', '', item.title);
+        link.href = '#/app/pulse/' + segment(itemId);
+        const date = (item.published_at || item.disclosed_date_cst)?.slice(0, 10);
+        return node('li', '', node('span', 'article-related__meta', [reason, date].filter(Boolean).join(' · ')), link);
+      })));
+    } catch (error) {
+      if (!signal.aborted) output.replaceChildren(message(error.message));
+    }
   }
 
   function documentContents(envelope, id, report = false) {
@@ -675,7 +1169,7 @@ export function mountWorkbench(ui) {
       ...asList(block.alternatives).map(value => text('其他解释 · ' + value)), linkToSource('查看出处 ↗', block.source_url));
     else if (block.type === 'judgment_box') fragment = renderJudgment(documentData.judgment);
     else if (block.text) fragment = node('aside', 'callout', text(block.text));
-    if (fragment && block.id) fragment.id = 'block-' + block.id;
+    if (fragment && (block.block_id || block.id)) fragment.id = 'block-' + (block.block_id || block.id);
     return fragment;
   });
   const changes = asList(documentData.changes ?? documentData.corrections).map(change =>
@@ -689,22 +1183,13 @@ export function mountWorkbench(ui) {
   const contents = blocks.length ? blocks : asList(documentData.sections).map(section =>
     node('section', 'evidence-section', node('h4', '', section.title), text(section.text || section.body),
       ...footnotes(section.citation_ids)));
-  const evidenceSources = sourceRows.length ? node('details', 'evidence-source-list',
-    node('summary', '', '证据与原件（' + sourceRows.length + '）'), ...sourceRows) : null;
-  if (!report && documentData.evidence_sections?.length) {
-    const evidence = node('details', 'evidence-source-list',
-      node('summary', '', '查看证据'),
-      ...documentData.evidence_sections.map(group => node('section', 'evidence-section',
-        node('h4', '', group.title), ...asList(group.lines).map(line => text(line)))),
-      ...sourceRows);
-    evidence.firstElementChild.style.textAlign = 'right';
-    return [availability(envelope), documentData.withdrawn && message('本文已撤回。'),
-      evidence, node('h1', 'evidence-title', documentData.title), text(documentData.published_at, 'prov'),
-      ...changes, ...asList(documentData.blocks).flatMap((block,i) =>
-        block.type === 'paragraph' ? [text(block.text)] : block.type === 'figure' ? [blocks[i]] : []),
-      detailFeedback(documentData.doc_id || documentData.id || id, documentData.feedback)];
-  }
-  if (evidenceSources) evidenceSources.open = true;
+  const evidenceSections = report ? [] : asList(documentData.evidence_sections);
+  const evidenceSources = sourceRows.length || evidenceSections.length ? node('details', 'evidence-source-list',
+    node('summary', '', evidenceSections.length ? '查看证据' : '证据与原件（' + sourceRows.length + '）'),
+    ...evidenceSections.map(group => node('section', 'evidence-section',
+      node('h4', '', group.title), ...asList(group.lines).map(line => text(line)))),
+    ...sourceRows) : null;
+  if (evidenceSources) evidenceSources.open = !evidenceSections.length;
   const fullText = contents.length ? node('details', 'evidence-source-list',
     node('summary', '', '完整正文'),
     asList(documentData.toc).length ? row(...documentData.toc.map(item => action(item.text,
@@ -942,86 +1427,71 @@ export function mountWorkbench(ui) {
     });
   }
 
-  let month, day = '', calType = '';
+  const calendarState = { day: '', type: '', gridOpen: false };
   async function calendar(signal) {
     const fixture = fixtures ? (await fixtures).calendar : null;
-    month ??= fixture?.month ?? new Intl.DateTimeFormat('sv-SE', {
-      timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit'
-    }).format(new Date());
-    const response = fixture ? { data: fixture } : gateway.connected ? await gateway.request('calendar', {
-      params: { month, type: !calType || calType === 'watched' ? 'all' : calType }, signal
-    }) : null;
-    const synced = response?.data?.synced_at;
-    const earliest = response?.data?.earliest_month;
-    const freshness = synced && message('最近同步 · ' + new Date(synced).toLocaleString('zh-CN', {
-      timeZone: 'Asia/Shanghai', hour12: false
-    }));
-    const items = asList(response?.data?.milestones).filter(item => typeof item.date === 'string' && item.date.startsWith(month) &&
-      (!calType || item.type === calType || (calType === 'js' && item.is_js) ||
-        (calType === 'watched' && watched.has(item.milestone_id))));
-    const days = [...new Set(items.filter(item => item.date_precision === 'exact').map(item => item.date))].sort();
-    function move(offset) {
-      const date = new Date(month + '-01T00:00:00Z');
-      date.setUTCMonth(date.getUTCMonth() + offset); month = date.toISOString().slice(0, 7); day = ''; renderRoute();
-    }
-    const previous = action('‹', () => move(-1));
-    const next = action('›', () => move(1));
-    previous.setAttribute('aria-label', '上个月');
-    previous.disabled = Boolean(earliest && month <= earliest);
-    next.setAttribute('aria-label', '下个月');
-    const dateStrip = node('div', 'weekstrip', ...['', ...days].map(value => {
-      const label = value ? '周' + '日一二三四五六'[new Date(value + 'T12:00:00Z').getUTCDay()] : '全部节点';
-      const cell = node('button', 'weekcell', node('b', '', value ? value.slice(-2) : '本月'), label);
-      cell.type = 'button';
-      cell.setAttribute('aria-pressed', String(day === value));
-      if (value) cell.setAttribute('aria-label', value + ' ' + label);
-      cell.addEventListener('click', () => { day = value; renderRoute(); });
-      return cell;
-    }));
-    return [fixture ? offlineNote() : response ? availability(response) : notConnected(), freshness,
-      row(node('div', 'calmove', previous, node('strong', '', month), next),
-      tabs([['', '全部'], ['js', '江苏动态'], ['reg', '监管'], ['patent', '专利'], ['trial', '临床'], ['tcm', '中药'], ['watched', '已关注']],
-        calType, value => { calType = value; day = ''; renderRoute(); })),
-    dateStrip,
-    ...['exact', 'estimated_month'].flatMap(precision => {
-      const group = items.filter(item => item.date_precision === precision && (!day || item.date === day));
-      return group.length ? [node('section', 'calgroup', node('h2', '', precision === 'exact' ? '精确日期' : '预计月份'),
-        ...group.map(item => node('article', 'calitem', node('div', 'd',
-          precision === 'exact' ? item.date.slice(5) : item.date.slice(0, 7),
-          node('small', '', precision === 'exact' ? '精确日期' : '预计月份')),
-        node('div', '', node('h4', '', item.title), node('div', 'row', tag(item.badge_label, 'tag--info'), tag(item.org_name)), row(
-          item.version_id ? action('查看原件', () => openProvenance(item.version_id, true)) : null,
-          action(watched.has(item.milestone_id) ? '取消关注' : '关注节点', () => {
-            if (watched.has(item.milestone_id)) watched.delete(item.milestone_id); else watched.add(item.milestone_id);
-            save('bioradar.calendar.watch', [...watched]); renderRoute();
-          }))))))] : [];
-    }), response && !items.length && message('当前月份或筛选条件下未收录节点。')];
+    return calendarView({ state: calendarState, fixture, gateway, watched,
+      storeWatch: () => save('bioradar.calendar.watch', [...watched]), signal,
+      node, action, button, tag, text, tabs, message, availability, offlineNote, notConnected, openProvenance,
+      reload: async control => {
+        await renderRoute();
+        if (current !== 'calendar') return;
+        const nav = target.querySelector('[data-calendar-nav="' + control + '"]:not(:disabled)');
+        (nav || target.querySelector('.calendar-month-title'))?.focus({ preventScroll: true });
+      }
+    });
   }
   async function radar(signal) {
-    const { createSituation } = await import('./situation/view.mjs?v=20261211-ask-motion');
-    return [await createSituation(signal, { gateway: demo ? null : gateway, refresh: renderRoute })];
+    const slug = location.hash.split('/')[3];
+    const initialView = Math.max(0, radarBoards.findIndex(([id]) => id === slug));
+    const { createSituation } = await import('./situation/view.mjs?v=20261214-editorial-ui');
+    return [await createSituation(signal, {
+      gateway: demo ? null : gateway, refresh: renderRoute, initialView,
+      onViewChange(view) {
+        if (signal.aborted) return;
+        const board = radarBoards[view][0];
+        const hash = '#/app/radar/' + board;
+        history.replaceState(history.state, '', hash);
+        renderedHash = hash;
+        markRadarBoard(board);
+      }
+    })];
   }
 
-  function askHeading(signal) {
+  function clearPulseHero() {
+    pulseHeroTask?.abort();
+    pulseHero = pulseHeroTask = pulseHeroAccount = undefined;
+  }
+
+  function pulseAskHero() {
+    if (pulseHero && pulseHeroAccount === gateway.accountId) return pulseHero;
+    clearPulseHero();
+    pulseHeroAccount = gateway.accountId;
+    const { signal } = pulseHeroTask = new AbortController();
     const arrow = node('span', '', '→');
     arrow.setAttribute('aria-hidden', 'true');
-    const viewRadar = node('a', 'ask-heading-link', '查看全球态势', arrow);
+    const viewRadar = node('a', 'ask-heading-link',
+      node('span', 'ask-heading-link-label', '查看全球生物医药态势数据'), arrow);
     viewRadar.href = '#/app/radar';
+    const enterArrow = node('span', '', '→');
+    enterArrow.setAttribute('aria-hidden', 'true');
+    const enterAsk = node('a', 'ask-heading-entry', '问雷达', enterArrow);
+    enterAsk.href = askPath;
     const canvas = node('canvas', 'ask-heading-globe');
     canvas.setAttribute('aria-hidden', 'true');
-    import('./situation/view.mjs?v=20261211-ask-motion')
+    import('./situation/view.mjs?v=20261214-type')
       .then(({ mountGlobePreview }) => {
         if (!signal.aborted) return mountGlobePreview(canvas, signal, { gateway: demo ? null : gateway });
       })
       .catch(() => { if (!signal.aborted) canvas.hidden = true; });
-    return node('header', 'view__head ask-heading',
-      node('div', 'ask-heading-copy', node('h1', '', '问雷达'),
-        node('p', 'ask-heading-slogan', '查清数据，沿证据做判断。'),
-        text(intros.ask, 'lede')),
+    pulseHero = node('section', 'view__head ask-heading',
+      node('div', 'ask-heading-copy', node('h2', '', enterAsk),
+        node('p', 'ask-heading-slogan', '查询药物、试验与监管记录')),
       node('div', 'ask-heading-visual', canvas, viewRadar));
+    return pulseHero;
   }
 
-  function ask() {
+  function ask(signal) {
     let mode = 'query';
     const input = node('input', 'workbench-input'); input.type = 'search'; input.placeholder = '输入问题，查看可核对的事实和线索';
     const answer = node('div');
@@ -1030,19 +1500,88 @@ export function mountWorkbench(ui) {
     send.type = 'submit'; send.setAttribute('aria-label', '发送问题');
     const form = node('form', 'askbar', input, send);
     const controls = node('div', 'ask-switch');
-    const help = node('p', 'ask-mode-help');
+    const helpLabel = node('span', 'ask-wave-label');
+    const help = node('p', 'ask-mode-help', helpLabel);
     const examples = node('div', 'asksamples');
-    const update = () => controls.replaceChildren(tabs([['query', '查数问图'], ['deep', '深度研判']], mode, value => {
-      mode = value; answer.replaceChildren(); update(); updateExamples();
-    }, 'pilltab pilltab--slide'));
+    const layer = node('div', 'ask-wave-layer');
+    layer.setAttribute('aria-hidden', 'true');
+    const clear = action('清空问答', () => { input.value = ''; answer.replaceChildren(); });
+    const composer = node('section', 'ask-composer', controls, help, form, examples, row(clear), layer);
+    const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
+    const activeWaves = new Set();
+    function clearWaves() {
+      for (const animation of activeWaves) animation.cancel();
+      activeWaves.clear();
+      layer.replaceChildren();
+    }
+    signal.addEventListener('abort', clearWaves, { once: true });
+    function markWaveLabel(control) {
+      control.replaceChildren(node('span', 'ask-wave-label', control.textContent));
+      return control;
+    }
+    markWaveLabel(clear);
+    function update() {
+      const switcher = tabs([['query', '查数问图'], ['deep', '深度研判']], mode, value => {
+        mode = value; answer.replaceChildren(); update(); updateExamples();
+      }, 'pilltab pilltab--slide');
+      for (const control of switcher.children) markWaveLabel(control);
+      controls.replaceChildren(switcher);
+    }
     function updateExamples() {
-      help.textContent = mode === 'query' ? '查询对象、事件和指标，查看可追溯的出处。' :
+      helpLabel.textContent = mode === 'query' ? '查询对象、事件和指标，查看可追溯的出处。' :
         '按支持证据、反面解释和缺口组织材料，供研究员研判。';
       const questions = mode === 'query' ? ['江苏 ADC 赛道位次如何？', '查询尼莫地平片持有人'] :
         ['评估 GLP-1 与 MASH 的机制证据'];
-      examples.replaceChildren(...questions.map(question => button(question, 'asksample', () => {
+      examples.replaceChildren(...questions.map(question => markWaveLabel(button(question, 'asksample', () => {
         input.value = question; form.requestSubmit();
-      })));
+      }))));
+    }
+    function sendWave() {
+      if (motionPreference.matches || typeof send.animate !== 'function') return;
+      clearWaves();
+      const surface = layer.getBoundingClientRect();
+      const buttonBounds = send.getBoundingClientRect();
+      const x = buttonBounds.left + buttonBounds.width / 2;
+      const y = buttonBounds.top + buttonBounds.height / 2;
+      const radius = Math.hypot(Math.max(x - surface.left, surface.right - x),
+        Math.max(y - surface.top, surface.bottom - y));
+      const duration = 880;
+      const labels = Array.from(composer.querySelectorAll('.ask-wave-label'),
+        label => [label, label.getBoundingClientRect()]);
+      const animate = (element, frames, options, remove = false) => {
+        const animation = element.animate(frames, options);
+        activeWaves.add(animation);
+        const finish = () => {
+          activeWaves.delete(animation);
+          if (remove) element.remove();
+        };
+        animation.onfinish = animation.oncancel = finish;
+      };
+      for (const delay of [0, 145]) {
+        const ring = node('span', 'ask-wave-ring');
+        ring.style.width = 2 * radius + 'px';
+        ring.style.left = x - surface.left - radius + 'px';
+        ring.style.top = y - surface.top - radius + 'px';
+        layer.append(ring);
+        animate(ring, [
+          { transform: 'scale(.025)', opacity: 0 },
+          { opacity: delay ? .55 : 1, offset: .12 },
+          { opacity: delay ? .3 : .58, offset: .55 },
+          { transform: 'scale(1)', opacity: 0 }
+        ], { duration, delay, fill: 'backwards' }, true);
+      }
+      for (const [label, bounds] of labels) {
+        const dx = bounds.left + bounds.width / 2 - x;
+        const dy = bounds.top + bounds.height / 2 - y;
+        const delay = Math.hypot(dx, dy) / radius * duration;
+        animate(label, [
+          { transform: 'none', filter: 'none' },
+          { transform: `translate(${Math.sign(dx) * 2}px, ${Math.sign(dy) * 3}px) skewX(-7deg) scaleY(1.13)`,
+            filter: 'url(#ask-glyph-wave)', offset: .23 },
+          { transform: 'translateY(-1px) skewX(4deg) scaleY(.94)', filter: 'url(#ask-glyph-wave)', offset: .56 },
+          { transform: 'none', filter: 'none' }
+        ], { duration: 330, delay, easing: 'ease-out' });
+      }
     }
     update();
     updateExamples();
@@ -1051,6 +1590,7 @@ export function mountWorkbench(ui) {
       event.preventDefault();
       const query = input.value.trim();
       if (!query || send.disabled) return;
+      sendWave();
       const task = routeTask; const requestedMode = mode;
       send.disabled = true; answer.replaceChildren(message('正在读取证据…'));
       try {
@@ -1078,8 +1618,7 @@ export function mountWorkbench(ui) {
         if (!task.signal.aborted) answer.replaceChildren(message(error.status === 404 ? '当前移动网关未提供问雷达接口。' : error.message));
       } finally { send.disabled = false; }
     });
-    return [offlineNote(), controls, help, form, examples,
-      row(action('清空问答', () => { input.value = ''; answer.replaceChildren(); })), answer,
+    return [offlineNote(), composer, answer,
       text('研判按出处组织事实、待核线索和证据缺口，结论由研究员作出。', 'askdisc')];
   }
   function about(signal) {
@@ -1112,7 +1651,7 @@ export function mountWorkbench(ui) {
           action('当前版原件摘录', () => openCase('trial-07028268-current'))),
         link('阅读洞察报告 →', 'daily'));
     }
-    return [createAboutFlow({ node, button, signal, onReport: openCase })];
+    return [createAboutFlow({ node, button, signal, drawer, onReport: openCase })];
   }
   async function refreshFavoritesAfterRemoval(control) {
     const before = [...target.querySelectorAll('.favorite-list article h2 button')];
@@ -1166,23 +1705,38 @@ export function mountWorkbench(ui) {
   const views = { pulse, topics, radar, calendar, ask, about, favorites: favoritePage };
   async function renderRoute() {
     routeTask?.abort();
-    if (!showPage(location.hash)) return;
+    if (location.hash === '#/app/ask') history.replaceState(history.state, '', askPath);
+    const hash = location.hash;
+    if (!showPage(hash)) {
+      clearPulseHero();
+      return;
+    }
     updateAccount();
-    const articleRoute = location.hash.match(/^#\/app\/pulse\/([^/?#]+)$/);
-    const pulseReturn = location.hash === '#/app/pulse' && renderedHash !== location.hash ? history.state?.pulseReturn : null;
-    renderedHash = location.hash;
-    const requested = articleRoute ? 'pulse' : location.hash.match(/^#\/app\/([a-z]+)$/)?.[1];
+    const isAsk = hash === askPath;
+    const articleRoute = !isAsk && hash.match(/^#\/app\/pulse\/([^/?#]+)$/);
+    const radarRoute = hash.match(/^#\/app\/radar\/([^/?#]+)$/);
+    const returnedFromAsk = hash === '#/app/pulse' && renderedHash === askPath;
+    const pulseReturn = hash === '#/app/pulse' && renderedHash !== hash && !returnedFromAsk
+      ? history.state?.pulseReturn : null;
+    renderedHash = hash;
+    const requested = isAsk ? 'ask' : articleRoute ? 'pulse' : radarRoute ? 'radar' : hash.match(/^#\/app\/([a-z]+)$/)?.[1];
     current = Object.hasOwn(labels, requested) ? requested : 'daily';
+    if (hash !== '#/app/pulse') clearPulseHero();
     const task = routeTask = new AbortController();
     find('#view').dataset.page = articleRoute ? 'article' : current;
     find('#daily-view').hidden = current !== 'daily';
     target.hidden = current === 'daily';
     find('#archive').hidden = current !== 'daily';
     document.title = labels[current] + ' · BioRadar';
-    for (const link of document.querySelectorAll('.rail__link[data-view]')) {
-      if (link.dataset.view === current) link.setAttribute('aria-current', 'page');
+    const routeLinks = navigation.querySelectorAll('[data-view]');
+    moduleLabel.textContent = [...routeLinks].find(link => link.dataset.view === current)?.textContent || labels[current];
+    for (const link of routeLinks) {
+      if (link.dataset.view === (isAsk ? 'pulse' : current)) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     }
+    if (current === 'radar') {
+      markRadarBoard(radarBoards.find(([board]) => board === radarRoute?.[1])?.[0] ?? radarBoards[0][0]);
+    } else markRadarBoard('');
     if (articleRoute) {
       document.title = '资讯正文 · BioRadar';
       const fromFavorites = history.state?.fromFavorites;
@@ -1194,23 +1748,42 @@ export function mountWorkbench(ui) {
         history.back();
       });
       const body = node('article', 'card article-reading', message('正在加载资讯…'));
-      target.replaceChildren(back, body);
+      const relatedBody = node('div', 'article-related__body');
+      const related = node('aside', 'card article-related', node('h2', '', '相关资讯'), relatedBody);
+      related.hidden = true;
+      target.replaceChildren(back, node('div', 'article-layout', body, related));
       window.scrollTo({ top: 0, behavior: 'instant' });
       try {
         const id = decodeURIComponent(articleRoute[1]);
-        let content;
+        let content, article, sampleItems;
         if (gateway.connected) {
-          content = documentContents(await gateway.request('articles/' + segment(id), { signal: task.signal }), id);
+          const envelope = await gateway.request('articles/' + segment(id), { signal: task.signal });
+          task.signal.throwIfAborted();
+          article = envelope.data;
+          content = documentContents(envelope, id);
         } else {
           const fixture = await fixtures;
-          const sample = articleSamples.get(id) ?? asList(fixture?.pulse?.important_signals)
-            .find(item => String(item.doc_id || item.article_id || item.report_id || item.id || item.event_id) === id);
-          content = sample ? sampleSignalContents(sample, 'h1') : [message('找不到这条资讯。')];
+          sampleItems = asList(fixture?.pulse?.important_signals);
+          article = articleSamples.get(id) ?? sampleItems.find(item => String(documentId(item)) === id);
+          content = article ? sampleSignalContents(article, 'h1') : [message('找不到这条资讯。')];
         }
         if (!task.signal.aborted) {
           body.replaceChildren(...content.filter(Boolean));
           const title = body.querySelector('h1');
-          if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
+          if (title) {
+            title.tabIndex = -1;
+            if (article) {
+              const heading = node('header', 'article-reading-title');
+              title.replaceWith(heading);
+              heading.append(title, bookmark({ ...article, id }, 'article'));
+            }
+            title.focus({ preventScroll: true });
+          }
+          if (article) {
+            related.hidden = false;
+            relatedBody.replaceChildren(node('p', 'prov', '正在查找相关资讯…'));
+            void renderRelatedArticles(relatedBody, article, id, sampleItems, task.signal);
+          }
         }
       } catch (error) {
         if (!task.signal.aborted) {
@@ -1224,16 +1797,26 @@ export function mountWorkbench(ui) {
       if (!dailyStarted) { dailyStarted = true; startDaily(); }
       return;
     }
-    const title = current === 'about' || current === 'radar' ? [] :
-      [current === 'ask' ? askHeading(task.signal) : heading(current === 'pulse' ? '资讯 · 监测台' : labels[current], intros[current])];
+    const title = current === 'about' || current === 'radar' ? [] : [heading(labels[current], intros[current])];
+    if (hash === '#/app/pulse') {
+      title[0].classList.add('pulse-title');
+      title.push(pulseAskHero());
+    }
+    if (isAsk) {
+      const back = node('a', 'btn article-back', '返回资讯');
+      back.href = '#/app/pulse';
+      title.unshift(back);
+    }
     target.replaceChildren(...title, message('正在加载…'));
-    if (current === 'radar') window.scrollTo(0, 0);
+    if (current === 'radar' || isAsk || returnedFromAsk) window.scrollTo({ top: 0, behavior: 'instant' });
     try {
-      const contents = await views[current](task.signal);
+      const contents = await views[current](task.signal, Boolean(pulseReturn));
       if (!task.signal.aborted) {
         target.replaceChildren(...title, ...contents.filter(Boolean));
         if (pulseReturn) {
-          target.querySelector(`[data-pulse-document="${CSS.escape(pulseReturn.id)}"]`)?.focus({ preventScroll: true });
+          const selector = `[data-pulse-document="${CSS.escape(pulseReturn.id)}"]`;
+          const group = target.querySelector(pulseReturn.highlight ? '.pulse-highlights' : '.pulse-timeline');
+          (group?.querySelector(selector) || target.querySelector(selector))?.focus({ preventScroll: true });
           window.scrollTo({ top: pulseReturn.top, behavior: 'instant' });
         }
       }
@@ -1242,9 +1825,62 @@ export function mountWorkbench(ui) {
       if (!task.signal.aborted) target.replaceChildren(...title, message(error.message, renderRoute));
     }
   }
-  connection.addEventListener('click', showConnection);
+  for (const [menu, trigger] of [[accountMenu, connection], [mobileMenu, mobileMenuButton]]) {
+    if (typeof menu.showPopover === 'function') {
+      menu.addEventListener('beforetoggle', event => {
+        if (event.newState === 'open') positionMenu(menu, trigger);
+      });
+    } else {
+      trigger.addEventListener('click', () => {
+        const open = menu.classList.contains('workbench-menu--open');
+        closeMenus();
+        if (!open) {
+          positionMenu(menu, trigger);
+          menu.classList.add('workbench-menu--open');
+        }
+      });
+    }
+    menu.addEventListener('click', event => {
+      const action = event.target.closest('[data-account-action]');
+      if (event.target.closest('a') || action) closeMenus();
+      if (action?.dataset.accountAction === 'details') {
+        trigger.focus({ preventScroll: true });
+        showConnection();
+      }
+      if (action?.dataset.accountAction === 'exit') leaveWorkbench();
+    });
+  }
+  window.addEventListener('resize', closeMenus);
+  window.addEventListener('scroll', onNavigationScroll, { passive: true });
+  document.addEventListener('pointermove', event => {
+    if (!appShell.hidden && navigation.inert && !drawer.open && event.pointerType === 'mouse' && event.clientY <= 12) {
+      setNavigationCollapsed(false);
+    }
+  }, { passive: true });
+  revealNavigation.addEventListener('click', event => {
+    setNavigationCollapsed(false);
+    if (event.detail === 0) navigation.querySelector('.workbench-brand').focus({ preventScroll: true });
+  });
+  document.addEventListener('click', event => {
+    if (!navigation.contains(event.target)) closeMenus();
+    if (appShell.hidden || !navigation.inert || drawer.open || !window.getSelection()?.isCollapsed) return;
+    const surface = event.target;
+    if (surface.matches('body, main, div, section, article, aside, header, footer') &&
+        !surface.closest('button, a, label, [role="button"], [contenteditable]') &&
+        ![...surface.childNodes].some(child => child.nodeType === Node.TEXT_NODE && child.textContent.trim())) {
+      setNavigationCollapsed(false);
+    }
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') closeMenus();
+  });
   find('#object-search').addEventListener('click', openSearch);
   drawer.addEventListener('close', () => drawerTask?.abort());
-  window.addEventListener('hashchange', () => { if (drawer.open) drawer.close(); renderRoute(); });
+  window.addEventListener('hashchange', () => {
+    closeMenus();
+    setNavigationCollapsed(false);
+    if (drawer.open) drawer.close();
+    renderRoute();
+  });
   renderRoute();
 }
