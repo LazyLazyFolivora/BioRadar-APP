@@ -56,6 +56,7 @@ class Jobs:
         window: dict | None = None,
         date_range: dict | None = None,
         publication_mode: str = "manual",
+        editorial_sources: list[dict] | None = None,
         retry_of: str | None = None,
         resume: bool = False,
         _session=None,
@@ -79,6 +80,8 @@ class Jobs:
             "publication_mode": publication_mode,
             "retry_of": retry_of,
         }
+        if editorial_sources:
+            request["editorial_sources"] = editorial_sources
         if resume:
             request["resume"] = True
         fingerprint = digest(request)
@@ -237,7 +240,11 @@ class Jobs:
                         check_content_moderation(
                             draft["title"], draft["summary"], body, automatic=True,
                             review_medical=job.input_json["config"]["policy"].get("review_medical_phrases", False))
-                        if job.kind == "brief":
+                        if job.input_json.get("editorial_sources"):
+                            from .production import check_release
+
+                            check_release(session, job, output)
+                        elif job.kind == "brief":
                             from .publication import check_platform_brief_auto_approval
 
                             check_platform_brief_auto_approval(cards, output["review"], is_demo=output["is_demo"])

@@ -79,6 +79,10 @@ class Settings(BaseSettings):
     upstream_consumer_id: str = Field(default="", max_length=128)
     upstream_updates_http: bool = False
     upstream_sync_interval_seconds: int = Field(default=60, ge=5, le=3600)
+    editorial_consumer: str = Field(default="", max_length=128)
+    editorial_daily_briefs: int = Field(default=30, ge=0, le=30)
+    editorial_daily_reports: int = Field(default=15, ge=0, le=15)
+    editorial_publication: Literal["manual", "auto"] = "manual"
     mcp_headers: dict[str, str] = Field(default_factory=dict)
     mcp_student_token: SecretStr = Field(
         default=SecretStr(""), validation_alias="BIORADAR_MCP_STUDENT_TOKEN", exclude=True, repr=False

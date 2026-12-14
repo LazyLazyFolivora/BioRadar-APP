@@ -27,7 +27,7 @@ from .upstream import digest, normalized_status
 
 PUBLICATION_LOCK = 48131621
 logger = logging.getLogger(__name__)
-INVALIDATING_NOTICES = {"correction", "retraction", "lead_refuted_withdrawn"}
+INVALIDATING_NOTICES = {"correction", "retraction", "withdrawal", "lead_refuted_withdrawn"}
 
 
 def metadata_only(old, new):

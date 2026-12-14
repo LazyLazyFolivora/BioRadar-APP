@@ -601,7 +601,14 @@ class Pipeline:
                 "覆盖边界和未查到的类型如实记录即可，不需要穷尽全部事件、翻完所有分页或补齐所有监管状态。"
             )
         saved_evidence = await asyncio.to_thread(store.read, "evidence") if store else None
-        if saved_evidence:
+        if payload.get("editorial_sources"):
+            from .production import load_sources
+
+            cards = await asyncio.to_thread(load_sources, self.db, settings, payload["editorial_sources"])
+            evidence = Evidence(cards=cards, stop_reason="synced_cards")
+            saved_evidence = evidence.summary()
+            await report_progress(f"已核对 {len(cards)} 张定时选题事实卡")
+        elif saved_evidence:
             evidence = Evidence(**saved_evidence)
             await report_progress("已恢复上次完成的检索证据")
         elif daily_brief:

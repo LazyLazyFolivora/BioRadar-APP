@@ -12,6 +12,10 @@ from .sync import assert_current_materials
 def check_platform_brief_auto_approval(cards, review, *, is_demo):
     if is_demo or review.get("supported") is not True or review.get("mode") == "fixture" or not cards:
         raise ModerationHold(409, "快讯缺少正式成稿核对或引用证据，请人工审核")
+    check_verified_cards(cards)
+
+
+def check_verified_cards(cards):
     for card in cards:
         verify = card.get("verify") or {}
         receipt = verify.get("receipt") or {}
