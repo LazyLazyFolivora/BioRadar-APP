@@ -31,6 +31,13 @@ def settings(**kwargs):
 
 
 class SchedulingTests(unittest.TestCase):
+    def test_deepseek_versions_share_admission(self):
+        with patch("radar_backend.model_admission.Redis.from_url"):
+            def key(path):
+                return ModelAdmission(settings(llm_base_url=path)).key
+            self.assertEqual(key("https://api.deepseek.com"), key("https://api.deepseek.com/v1/"))
+            self.assertNotEqual(key("https://api.deepseek.com"), key("https://model.test/v1"))
+
     def test_sustained_backlog_expands_to_32_and_stops_there(self):
         s = settings()
         state = initial_state(s, 100)

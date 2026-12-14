@@ -13,6 +13,7 @@ from uuid import uuid4
 from redis import Redis, WatchError
 from redis.exceptions import RedisError
 
+from .config import DEEPSEEK_BASE
 from .errors import PipelineError
 
 research_identity = ContextVar("research_identity", default=("interactive", "topic"))
@@ -103,7 +104,11 @@ class ModelAdmission:
         self.settings = settings
         self.client = Redis.from_url(settings.redis_coordination_url, socket_timeout=2,
                                      socket_connect_timeout=2, decode_responses=True, protocol=2)
-        endpoint = hashlib.sha256(settings.llm_base_url.rstrip('/').encode()).hexdigest()[:24]
+        # Both official URL forms use the same provider quota.
+        origin = settings.llm_base_url.rstrip("/")
+        if origin == DEEPSEEK_BASE + "/v1":
+            origin = DEEPSEEK_BASE
+        endpoint = hashlib.sha256(origin.encode()).hexdigest()[:24]
         self.key = f"{settings.redis_namespace}:coord:{endpoint}"
 
     def initialize(self, *, reset=False):

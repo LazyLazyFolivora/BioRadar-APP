@@ -183,8 +183,12 @@ class ProductionTests(unittest.TestCase):
             assert session.get(ContentCitation, (cid, 2, 1)).upstream_card_revision == "2"
             for table in (Notification, NotificationOutbox, DocumentChange):
                 assert session.scalar(sa.select(table)) is None
-        changed = dict(updated, seq=3, revision=3, key_point="实质变更")
-        assert ingest_page(db, ns, "test", 2, page(2, [changed]))["invalidated"] == 1
+        labeled = dict(updated, seq=3, revision=3, topic_fields={"subtag": "审评审批"})
+        assert ingest_page(db, ns, "test", 2, page(2, [labeled]))["invalidated"] == 0
+        with db.session() as session:
+            assert session.scalar(sa.select(Notification)) is None
+        changed = dict(labeled, seq=4, revision=4, key_point="实质变更")
+        assert ingest_page(db, ns, "test", 3, page(3, [changed]))["invalidated"] == 1
         with db.session() as session:
             assert session.get(Content, cid).status == "withdrawn"
             assert session.scalar(sa.select(Notification.kind)) == "withdrawal"
@@ -331,6 +335,37 @@ class ProductionTests(unittest.TestCase):
                 asyncio.run(run_cycle(jobs))
         with patch("radar_backend.production.http_updates", new=AsyncMock(return_value=page(0, rows[:2]))):
             assert asyncio.run(run_cycle(jobs)) == []
+
+    def test_home_subtags_and_cursor(self):
+        from radar_backend.navigation import HOME_COLUMNS
+        from radar_backend.storage import Content, ContentCitation, ContentRevision
+        from radar_backend.services import ContentService
+
+        service = ContentService(self.jobs.db, self.jobs.config)
+        labels = [(c["column_code"], subtag) for c in HOME_COLUMNS for subtag in c["labels"]]
+        assert len(labels) == 22
+        with self.jobs.db.session.begin() as session:
+            for column, label in labels:
+                cid = str(uuid4())
+                session.add(Content(id=cid, kind="brief", source="platform", requested_at=now(),
+                                    published_at=now(), dedupe_key=cid))
+                session.flush()
+                session.add(ContentRevision(content_id=cid, revision=1, title=label, summary="摘要",
+                                            body="正文", sections_json=[], document_json={"columns": [column]}))
+                session.flush()
+                session.add(ContentCitation(content_id=cid, revision=1, citation_no=1,
+                                            upstream_card_id=cid, result_nature="fact",
+                                            snapshot_json={"topic_fields":{"subtag":label},
+                                                           "column_code":column, "tags":["化学药"]}))
+        for column, label in labels:
+            result = service.page("reader", column=column, label=label, brief_only=True)
+            assert [i.title for i in result.items] == [label]
+            assert label in result.available_labels
+        first = service.page("reader", brief_only=True, limit=20)
+        assert first.next_cursor and len(first.items) == 20
+        second = service.page("reader", brief_only=True, limit=20, cursor=first.next_cursor)
+        assert len(second.items) == 2 and second.next_cursor is None
+        assert len({i.id for i in first.items + second.items}) == 22
 
     def test_no_default_daily_limit_and_frontline_facts(self):
         jobs = self.jobs

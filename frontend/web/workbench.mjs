@@ -233,16 +233,16 @@ export function mountWorkbench(ui) {
       if (dateLabel) dateLabel.dateTime = date;
       if (id) title.dataset.pulseDocument = id;
       return node('article', 'pulse-card',
-        node('div', 'pulse-card__labels', tag(topicName, 'tag--info'), tag(columns[column], 'tag--info'),
+        node('div', 'pulse-card__labels', tag(topicName, 'tag--info'), tag(columns[column], 'tag--info'), tag(item.backfill && '近 14 天'),
           tag(item.withdrawn && '已撤回', 'tag--warn'), tag(item.has_correction && '已更正', 'tag--info'),
-          tag(clue ? '线索 · 待核' : item.biocheck_status === 'passed' ? '已核验' : '', clue ? 'tag--warn' : '')),
+          tag(clue ? '线索 · 待核' : ['supported','passed'].includes(item.verify_status || item.biocheck_status) ? '已核验' : '', clue ? 'tag--warn' : '')),
         bookmark(item, kind), node(headingTag, '', title),
         text(item.lead || item.summary, 'pulse-card__summary'),
         node('div', 'pulse-card__source', item.source || item.company_group, dateLabel));
     }
     const info = node('div', 'feed__meta', tag(item.withdrawn && '已撤回', 'tag--warn'),
       tag(item.has_correction && '已更正', 'tag--info'), tag(item.is_demo && '联调样例'),
-      tag(clue ? '◇ 线索 · 待核' : item.biocheck_status === 'passed' ? '✓ 已核验' : ''),
+      tag(clue ? '◇ 线索 · 待核' : ['supported','passed'].includes(item.verify_status || item.biocheck_status) ? '✓ 已核验' : ''),
       tag(columns[item.column_code]), ...asList(item.tags ?? item.badges).map(value => tag(value)),
       ...entityTags(item.entity_tags));
     if (kind === 'report' && !saved) return node('article', 'card topic-brief',

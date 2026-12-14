@@ -50,9 +50,17 @@ def metadata_only(old, new):
         "cover_media_kind", "cover_media_license", "cover_media_attribution",
         "cover_media_id", "preprint_notice", "is_preprint",
     }
-    return {k: v for k, v in old.items() if k not in ignored} == {
-        k: v for k, v in new.items() if k not in ignored
-    }
+    def facts(card):
+        result = {k: v for k, v in card.items() if k not in ignored}
+        # A new navigation label can arrive on cards with no previous topic_fields.
+        fields = result.get("topic_fields")
+        if isinstance(fields, dict):
+            result["topic_fields"] = {k: v for k, v in fields.items() if k != "subtag"}
+            if not result["topic_fields"]:
+                result.pop("topic_fields")
+        return result
+
+    return facts(old) == facts(new)
 
 
 def upstream_namespace(settings):

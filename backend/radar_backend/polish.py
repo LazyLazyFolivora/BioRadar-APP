@@ -6,6 +6,7 @@ from typing import Any
 from pydantic import BaseModel, Field, ValidationError
 
 from . import polish_prompts as prompts
+from .card_contract import source_excerpt
 from .check_polished_article import audit_article, build_safe_card_payload
 from .config import DEEPSEEK_BASE
 from .errors import PipelineError
@@ -58,8 +59,9 @@ def normalize(card):
         readers = {str(i): x for i, x in enumerate(readers, 1)}
     return {
         **card,
-        "summary": (card.get("lead") or {}).get("claim_zh") if card.get("card_type") == "lead_card"
-                   else card.get("key_point") or card.get("summary") or card.get("summary_zh"),
+        "summary": (card.get("lead") or {}).get("claim_zh")
+        if card.get("card_type") == "lead_card"
+        else card.get("key_point") or card.get("summary") or card.get("summary_zh"),
         "column": card.get("column_code"),
         "type": card.get("card_type"),
         "subtag": (card.get("topic_fields") or {}).get("subtag"),
@@ -100,6 +102,7 @@ def reader_evidence(card):
     ]
     result = {
         "citations": refs,
+        "excerpt": source_excerpt(card),
         "verify_label": verify.get("label"),
         "web_suggested_title": card.get("web_suggested_title"),
     }
@@ -132,6 +135,10 @@ def evidence_sections(citations, trace):
         for item in data.get("conflicts", []):
             add("与原件不一致", item["text"], "原件对照", item["comparison"])
         add("核验结果", data.get("verify_label"), citation["verify_status"])
+        if excerpt := data.get("excerpt"):
+            add("原件引文", excerpt["source_name"], excerpt["text"], excerpt["version_id"])
+        for fact in citation.get("key_facts", []):
+            add("原件要点", fact.get("text"), fact.get("version_id"))
         for ref in data.get("citations", []):
             add(
                 "原件引文",
@@ -144,7 +151,13 @@ def evidence_sections(citations, trace):
         add("原卡标题", title.get("display_title"), title.get("group_badge"))
         add("原卡事实", title.get("summary"))
         for name in title.get("names", []):
-            add("名称", name.get("origin"), name.get("zh"), name.get("raw"))
+            origin = name.get("origin")
+            add(
+                "名称",
+                {"graph": "图谱中文名", "model": "模型译名", "llm": "模型译名"}.get(origin, origin),
+                name.get("zh"),
+                name.get("raw"),
+            )
         for key, label in [
             ("L2_numbers", "数字"),
             ("L3_original_points", "原件看点"),
@@ -233,11 +246,9 @@ async def polish(model, card, frontline=False):
                         },
                     )
                 issues = [k for k in CHECKS if review.get(k) is not True] + [str(review.get("issues"))[:800]]
-            retry = (
-                prompts.RETRY.replace("{issue_1}", encode(issues))
-                .replace("{issue_2}", "不可自行补写")
-                .replace("{previous_draft_json}", encode(draft))
-            )
+            retry = "\n\n" + prompts.RETRY.replace("{issue_1}", encode(issues)).replace(
+                "{issue_2}", "不可自行补写"
+            ).replace("{previous_draft_json}", encode(draft))
         except (ValidationError, ValueError, TypeError, KeyError):
             retry = "请严格按规定的 JSON 格式输出，确保每段均可回溯。"
     # Never expose a failed rewrite. Keep original material for manual review.
