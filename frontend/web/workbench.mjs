@@ -1,4 +1,4 @@
-import { calendarView } from './calendar-view.mjs?v=20261214-calendar';
+﻿import { calendarView } from './calendar-view.mjs?v=20261214-calendar';
 import { createAboutFlow, mechanismExample } from './about-flow.mjs?v=20261214-about';
 import { createMobileGateway } from './mobile-api.mjs?v=20261214-account';
 import { mountPublicPages } from './public-pages.mjs?v=20261214-editorial-ui';
@@ -702,14 +702,6 @@ export function mountWorkbench(ui) {
             const quote = data.provenance?.[item.version_id]?.quoted_excerpt;
             if (quote) excerpt.replaceChildren(node('p', '', quote));
           }).catch(() => {});
-        } else if (id) {
-          gateway.request('articles/' + segment(id), { signal }).then(({ data }) => {
-            if (signal.aborted) return;
-            const paragraphs = asList(data?.blocks).filter(block => block.type === 'paragraph' && block.text);
-            const summary = item.lead || item.summary;
-            excerpt.replaceChildren(...paragraphs.filter(block => block.text !== summary).slice(0, 2)
-              .map(block => node('p', '', block.text)));
-          }).catch(() => {});
         }
         highlights.append(node('h2', 'pulse-section-title', '重点资讯'), lead);
       }
@@ -720,10 +712,16 @@ export function mountWorkbench(ui) {
       if (entries.some(entry => entry.isIntersecting)) void loadMore();
     }, { rootMargin: '0px 0px 250px' });
     signal.addEventListener('abort', () => observer.disconnect(), { once: true });
-    function readyForMore() {
+    function readyForMore(pause = false) {
       if (signal.aborted) return;
       if (!state.next) {
         loadStatus.textContent = items.length ? '已加载全部资讯' : '';
+        return;
+      }
+      loader.replaceChildren(loadStatus);
+      if (pause) {
+        loadStatus.textContent = '这一批暂无匹配资讯。';
+        loader.append(action('继续查找', loadMore));
         return;
       }
       loadStatus.textContent = '继续下滑加载更多资讯';
@@ -753,7 +751,8 @@ export function mountWorkbench(ui) {
         const previousTrack = tracks.has(pulseTrack);
         updateTracks(added);
         updateList(previousTrack === tracks.has(pulseTrack) ? added : null);
-        readyForMore();
+        const filtering = pulseQuery.trim() || pulseNature || tracks.has(pulseTrack);
+        readyForMore(Boolean(filtering && !filterItems(added, pulseQuery.trim().toLowerCase()).length));
       } catch (error) {
         if (signal.aborted) return;
         loadStatus.textContent = error.message || '暂时无法加载更多资讯。';
@@ -763,7 +762,11 @@ export function mountWorkbench(ui) {
         loading = false;
       }
     }
-    search.addEventListener('input', () => { pulseQuery = search.value; updateList(); });
+    search.addEventListener('input', () => {
+      pulseQuery = search.value;
+      updateList();
+      if (!loading && state.next && loader.querySelector('button')) readyForMore();
+    });
     updateTracks(items);
     updateList();
     if (state.next) readyForMore();
@@ -1444,7 +1447,7 @@ export function mountWorkbench(ui) {
   async function radar(signal) {
     const slug = location.hash.split('/')[3];
     const initialView = Math.max(0, radarBoards.findIndex(([id]) => id === slug));
-    const { createSituation } = await import('./situation/view.mjs?v=20261214-editorial-ui');
+    const { createSituation } = await import('./situation/view.mjs?v=20261214-review-fixes');
     return [await createSituation(signal, {
       gateway: demo ? null : gateway, refresh: renderRoute, initialView,
       onViewChange(view) {

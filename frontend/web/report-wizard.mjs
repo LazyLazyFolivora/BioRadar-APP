@@ -99,6 +99,7 @@ export function createReportWizard(host, header) {
     const viewport = create('article', 'card report-manuscript');
     const panels = steps.map(([key]) => sections.get(key));
     const progress = steps.map(() => 0);
+    const seen = steps.map(() => 0);
     const controls = [];
     const connectors = [];
     let active = 0, frame = 0, jump;
@@ -174,8 +175,18 @@ export function createReportWizard(host, header) {
       if (jump && Math.abs(window.scrollY - jump.top) > 70) jump = undefined;
       active = jump?.index ?? Math.max(0, bounds.findLastIndex(section => section.top <= inset + 6));
       bounds.forEach((section, index) => {
-        const fraction = atEnd ? 1 : Math.max(0, Math.min(1, (inset - section.top) / Math.max(1, section.height)));
-        progress[index] = Math.max(progress[index], fraction);
+        if (section.top >= window.innerHeight) return;
+        if (section.bottom < inset - 6) {
+          if (seen[index] >= section.height - 1 && seen[index] > 0) progress[index] = 1;
+          return;
+        }
+        const height = Math.max(1, section.height);
+        const start = Math.max(0, inset - section.top);
+        if (start > seen[index] + 12) return;
+        seen[index] = Math.max(seen[index], Math.min(height, window.innerHeight - section.top));
+        const passed = Math.max(0, Math.min(1, (inset + 6 - section.top) / height));
+        const complete = seen[index] >= height - 1 && (atEnd || section.bottom <= inset + 8);
+        progress[index] = Math.max(progress[index], complete ? 1 : Math.min(.99, passed));
       });
       paintSteps();
     }

@@ -146,3 +146,10 @@ th{background:#eaf0fa;position:sticky;top:0}
 .panel-head { gap: 8px; }
 .network-main svg { background: var(--paper); }
 .chart-tip { background: #24262b; box-shadow: 0 4px 16px rgb(0 0 0 / .15); }
+
+/* Shared tracks keep rank labels, bars and values aligned across every row. */
+@supports (grid-template-columns: subgrid) {
+  .barlist { display:grid; column-gap:8px; grid-template-columns:minmax(100px,1.05fr) minmax(0,1.6fr) minmax(0,max-content); }
+  .barlist > .bar-row { grid-column:1/-1; grid-template-columns:subgrid; column-gap:inherit; }
+  .barlist > .bar-row > b { max-width:16ch; overflow-wrap:anywhere; }
+}
