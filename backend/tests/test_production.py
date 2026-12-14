@@ -1,11 +1,12 @@
 import asyncio
 import os
+import unittest
+from contextlib import contextmanager
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
-import pytest
 import sqlalchemy as sa
 
 from radar_backend.card_contract import BEIJING, CARD_V1
@@ -18,10 +19,10 @@ from radar_backend.storage import Base, Database, GenerationJob, Topic, now
 from radar_backend.sync import cursor_state, ingest_page, upstream_namespace
 
 
-@pytest.fixture
+@contextmanager
 def jobs():
     if not os.getenv("RADAR_TEST_DATABASE_URL"):
-        pytest.skip("requires isolated PostgreSQL")
+        raise unittest.SkipTest("requires isolated PostgreSQL")
     admin = sa.create_engine(os.environ["RADAR_TEST_DATABASE_URL"])
     schema = "editorial_" + uuid4().hex
     with admin.begin() as c:
@@ -89,104 +90,118 @@ def page(seq, cards):
     )
 
 
-def test_groups_require_distinct_related_events():
-    a, b = card(1), card(2)
-    assert list(groups([a, b]))
-    assert not list(groups([a, {**b, "event_key": "e1"}]))
-    assert not list(groups([a, {**b, "entity_tags": []}]))
+class SelectionTests(unittest.TestCase):
+    def test_groups_require_distinct_related_events(self):
+        a, b = card(1), card(2)
+        assert list(groups([a, b]))
+        assert not list(groups([a, {**b, "event_key": "e1"}]))
+        assert not list(groups([a, {**b, "entity_tags": []}]))
+
+    def test_missing_citation_held(self):
+        job = SimpleNamespace(kind="topic_report", input_json={"editorial_sources": [card(1), card(2)]})
+        with self.assertRaises(ModerationHold):
+            check_release(
+                None,
+                job,
+                dict(
+                    citations=[dict(card(1), evidence_version_id="v1")],
+                    review=dict(supported=True),
+                    is_demo=False,
+                ),
+            )
 
 
-def test_hourly_limits_and_revalidation(jobs):
-    settings = jobs.config.settings
-    ns = upstream_namespace(settings)
-    cards = [
-        card(1),
-        card(2),
-        card(3, "research"),
-        card(4, "clinical"),
-        card(5, "pharmacy"),
-        card(6, "industry"),
-        card(7),
-        card(8),
-    ]
-    with patch("radar_backend.production.http_updates", new=AsyncMock(return_value=page(0, cards))):
-        ids = asyncio.run(run_cycle(jobs))
-    assert len(ids) == 3
-    assert cursor_state(jobs.db, ns, "test") == (8, 0)
-    assert enqueue(jobs, ns) == []
-    with jobs.db.session.begin() as session:
-        rows = session.scalars(sa.select(GenerationJob)).all()
-        assert sorted(j.kind for j in rows) == ["brief", "brief", "topic_report"]
-        refs = next(j.input_json["editorial_sources"] for j in rows if j.kind == "topic_report")
-        day = now().astimezone(BEIJING).replace(hour=0, minute=0, second=0, microsecond=0)
-        for j in rows:
-            j.status = "failed"
-            j.created_at = day
-    with patch("radar_backend.production.now", return_value=day + timedelta(hours=23)):
+class ProductionTests(unittest.TestCase):
+    def setUp(self):
+        self.jobs = self.enterContext(jobs())
+
+    def test_hourly_limits_and_revalidation(self):
+        jobs = self.jobs
+        settings = jobs.config.settings
+        ns = upstream_namespace(settings)
+        cards = [
+            card(1),
+            card(2),
+            card(3, "research"),
+            card(4, "clinical"),
+            card(5, "pharmacy"),
+            card(6, "industry"),
+            card(7),
+            card(8),
+        ]
+        with patch("radar_backend.production.http_updates", new=AsyncMock(return_value=page(0, cards))):
+            ids = asyncio.run(run_cycle(jobs))
+        assert len(ids) == 3
+        assert cursor_state(jobs.db, ns, "test") == (8, 0)
         assert enqueue(jobs, ns) == []
-    with patch("radar_backend.production.now", return_value=day + timedelta(days=1)):
-        assert len(enqueue(jobs, ns)) == 3
-    assert len(load_sources(jobs.db, settings, refs)) == 2
-    notice = dict(
-        card(9), card_type="update_notice_card", notice_kind="withdrawal", original_card_id=refs[0]["card_id"]
-    )
-    ingest_page(jobs.db, ns, "test", 8, {**page(8, [notice]), "is_preview": False})
-    with pytest.raises(PipelineError):
-        load_sources(jobs.db, settings, refs)
-
-
-def test_empty_unverified_and_preview(jobs):
-    rows = [dict(card(1), verify={}), dict(card(2), card_type="lead_card"), dict(card(3), is_preview=True)]
-    with patch("radar_backend.production.http_updates", new=AsyncMock(return_value=page(0, rows))):
-        with pytest.raises(PipelineError):
-            asyncio.run(run_cycle(jobs))
-    with patch("radar_backend.production.http_updates", new=AsyncMock(return_value=page(0, rows[:2]))):
-        assert asyncio.run(run_cycle(jobs)) == []
-
-
-def test_missing_citation_held():
-    job = SimpleNamespace(kind="topic_report", input_json={"editorial_sources": [card(1), card(2)]})
-    with pytest.raises(ModerationHold):
-        check_release(
-            None,
-            job,
-            dict(
-                citations=[dict(card(1), evidence_version_id="v1")],
-                review=dict(supported=True),
-                is_demo=False,
-            ),
+        with jobs.db.session.begin() as session:
+            rows = session.scalars(sa.select(GenerationJob)).all()
+            assert sorted(j.kind for j in rows) == ["brief", "brief", "topic_report"]
+            refs = next(j.input_json["editorial_sources"] for j in rows if j.kind == "topic_report")
+            day = now().astimezone(BEIJING).replace(hour=0, minute=0, second=0, microsecond=0)
+            for j in rows:
+                j.status = "failed"
+                j.created_at = day
+        with patch("radar_backend.production.now", return_value=day + timedelta(hours=23)):
+            assert enqueue(jobs, ns) == []
+        with patch("radar_backend.production.now", return_value=day + timedelta(days=1)):
+            assert len(enqueue(jobs, ns)) == 3
+        assert len(load_sources(jobs.db, settings, refs)) == 2
+        notice = dict(
+            card(9),
+            card_type="update_notice_card",
+            notice_kind="withdrawal",
+            original_card_id=refs[0]["card_id"],
         )
+        ingest_page(jobs.db, ns, "test", 8, {**page(8, [notice]), "is_preview": False})
+        with self.assertRaises(PipelineError):
+            load_sources(jobs.db, settings, refs)
 
+    def test_empty_unverified_and_preview(self):
+        jobs = self.jobs
+        rows = [
+            dict(card(1), verify={}),
+            dict(card(2), card_type="lead_card"),
+            dict(card(3), is_preview=True),
+        ]
+        with patch("radar_backend.production.http_updates", new=AsyncMock(return_value=page(0, rows))):
+            with self.assertRaises(PipelineError):
+                asyncio.run(run_cycle(jobs))
+        with patch("radar_backend.production.http_updates", new=AsyncMock(return_value=page(0, rows[:2]))):
+            assert asyncio.run(run_cycle(jobs)) == []
 
-def test_full_day_budget_across_restarts(jobs):
-    settings = jobs.config.settings
-    settings.editorial_daily_reports = 15
-    settings.editorial_daily_briefs = 30
-    ns = upstream_namespace(settings)
-    with jobs.db.session.begin() as session:
-        for key in ("editorial-metabolic", "editorial-trials", "editorial-adc-landscape"):
-            session.add(Topic(source="platform", title=key, prompt=key, preset_key=key))
-    start = now().astimezone(BEIJING).replace(hour=0, minute=0, second=0, microsecond=0)
-    cards = []
-    for i in range(1, 101):
-        col, name = [
-            ("clinical", "ADC"),
-            ("clinical", "肥胖"),
-            ("clinical", "新登记"),
-            ("regulatory", "申请获受理"),
-            ("research", "科研"),
-        ][i % 5]
-        cards.append(dict(card(i, col), title=f"{name}{i}", event_time=start.isoformat()))
-    ingest_page(jobs.db, ns, "test", 0, {**page(0, cards), "is_preview": False})
-    for hour in range(24):
-        tick = start + timedelta(hours=hour)
-        with patch("radar_backend.production.now", return_value=tick):
-            ids = enqueue(jobs, ns)
-            with jobs.db.session.begin() as session:
-                for job in session.scalars(sa.select(GenerationJob).where(GenerationJob.id.in_(ids))):
-                    job.status = "failed"
-                    job.created_at = tick
-            assert not enqueue(Jobs(jobs.db, jobs.config), ns)
-    with jobs.db.session() as session:
-        counts = session.execute(sa.select(GenerationJob.kind, sa.func.count()).group_by(GenerationJob.kind))
-        assert dict(counts.all()) == {"brief": 30, "topic_report": 15}
+    def test_full_day_budget_across_restarts(self):
+        jobs = self.jobs
+        settings = jobs.config.settings
+        settings.editorial_daily_reports = 15
+        settings.editorial_daily_briefs = 30
+        ns = upstream_namespace(settings)
+        with jobs.db.session.begin() as session:
+            for key in ("editorial-metabolic", "editorial-trials", "editorial-adc-landscape"):
+                session.add(Topic(source="platform", title=key, prompt=key, preset_key=key))
+        start = now().astimezone(BEIJING).replace(hour=0, minute=0, second=0, microsecond=0)
+        cards = []
+        for i in range(1, 101):
+            col, name = [
+                ("clinical", "ADC"),
+                ("clinical", "肥胖"),
+                ("clinical", "新登记"),
+                ("regulatory", "申请获受理"),
+                ("research", "科研"),
+            ][i % 5]
+            cards.append(dict(card(i, col), title=f"{name}{i}", event_time=start.isoformat()))
+        ingest_page(jobs.db, ns, "test", 0, {**page(0, cards), "is_preview": False})
+        for hour in range(24):
+            tick = start + timedelta(hours=hour)
+            with patch("radar_backend.production.now", return_value=tick):
+                ids = enqueue(jobs, ns)
+                with jobs.db.session.begin() as session:
+                    for job in session.scalars(sa.select(GenerationJob).where(GenerationJob.id.in_(ids))):
+                        job.status = "failed"
+                        job.created_at = tick
+                assert not enqueue(Jobs(jobs.db, jobs.config), ns)
+        with jobs.db.session() as session:
+            counts = session.execute(
+                sa.select(GenerationJob.kind, sa.func.count()).group_by(GenerationJob.kind)
+            )
+            assert dict(counts.all()) == {"brief": 30, "topic_report": 15}
