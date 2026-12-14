@@ -673,6 +673,33 @@ function skillEditor(id) {
   });};
   modal(old?"编辑研究方法":"新建研究方法",form);
 }
+function deepSeekTest(credentials,revision) {
+  let version=0;
+  const result=el("span",{role:"status"});
+  const test=button("测试连接",async()=>{
+    const f=test.form.elements;
+    const key=f.deepseek_api_key.value.trim();
+    if(!key && !credentials.deepseek_api_key_set){
+      result.textContent="请先填写 DeepSeek 专用 API Key";
+      f.deepseek_api_key.focus();
+      return;
+    }
+    const request=++version;
+    const model=f.deepseek_model.value;
+    result.textContent="正在测试 "+model+"…";
+    try {
+      const data=await post("/configuration/test-deepseek",{model,expected_revision:revision,...(key?{api_key:key}:{})});
+      if(request===version)result.textContent=data.model+" 连接成功，JSON 回复正常，耗时 "+data.elapsed_ms+" ms";
+    } catch(error) {
+      if(request===version)result.textContent="测试失败 · "+error.message;
+    }
+  });
+  const row=el("div",{class:"wide",id:"deepseekTest"},test," ",result,
+    el("p",{class:"muted"},"发送一次简短请求，可能产生少量费用。测试不会保存配置或切换线上模型。"));
+  row.invalidate=()=>{version++;result.textContent="";};
+  return row;
+}
+
 function setupModelProvider(form,credentials) {
   const f=form.elements;
   const profiles={
@@ -683,6 +710,9 @@ function setupModelProvider(form,credentials) {
   };
   const mode=()=>f.llm_mode.value==="deepseek"?"deepseek":"compatible";
   let active=mode();
+  const probe=form.querySelector("#deepseekTest");
+  f.deepseek_api_key.addEventListener("input",probe.invalidate);
+  f.deepseek_model.addEventListener("change",probe.invalidate);
   function update() {
     const next=mode(), official=next==="deepseek";
     if(next!==active){
@@ -697,6 +727,8 @@ function setupModelProvider(form,credentials) {
     for(const key of ["deepseek_model","deepseek_api_key"])
       f[key].closest("label").hidden=!official;
     form.querySelector("#deepseekHelp").hidden=!official;
+    probe.hidden=!official;
+    probe.invalidate();
     f.deepseek_model.value=official?f.llm_model.value:profiles.deepseek.llm_model;
     f.deepseek_api_key.required=official && !credentials.deepseek_api_key_set;
     f.llm_model.required=!official;
@@ -711,7 +743,7 @@ function setupModelProvider(form,credentials) {
 }
 
 async function settings() {
-  const {document,credentials}=await loadConfig();const c=document.connections,p=document.policy;
+  const {document,credentials,revision}=await loadConfig();const c=document.connections,p=document.policy;
   const budgetFields={max_calls:"工具调用次数（0=按类型）",max_seconds:"查询时限秒数（0=按类型）",max_cards:"材料数量（0=按类型）",max_tool_chars:"结果分页字符数（0=自动，不丢弃原文）",no_progress_limit:"无进展停止阈值（0=按类型）"};
   const numberField=(title,name,value,min,max)=>field(title,name,value,{type:"number",min,...(max===undefined?{}:{max}),required:true});
   const form=el("form",{},
@@ -734,6 +766,7 @@ async function settings() {
       el("label",{class:"check-label"},el("input",{name:"clear_llm_key",type:"checkbox"}),"清除现有 API Key"),
       field("DeepSeek API Key","deepseek_api_key","",{type:"password",autocomplete:"new-password",
         hint:credentials.deepseek_api_key_set?"已配置，留空保留当前 DeepSeek 密钥。":"首次启用需填写 DeepSeek 专用密钥。"}),
+      deepSeekTest(credentials,revision),
       numberField("模型实际上下文容量","llm_context_window",c.llm_context_window,2048),
       numberField("工作窗口（0=使用模型完整上下文）","llm_work_tokens",c.llm_work_tokens,0),
       numberField("单次输出初始额度（不足时自动扩展）","llm_output_tokens",c.llm_output_tokens,256),

@@ -14,6 +14,7 @@ from sqlalchemy import and_, func, select
 from .content_moderation import moderation_report
 from . import featured
 from .auth import password_hash, password_valid
+from .deepseek_probe import DeepSeekProbe, probe_deepseek
 from .runtime_config import ConfigUpdate, RuntimeConfigService, configuration_snapshot
 from .schemas import Envelope, LoginRequest, TimeRangeRequest
 from .services import job_view
@@ -363,6 +364,10 @@ def make_admin_router(db, config, jobs, dashboards=None, releases=None):
     @router.get("/configuration", response_model=Envelope[dict])
     def get_config(admin: Admin):
         return Envelope(data=configs.get())
+
+    @router.post("/configuration/test-deepseek", response_model=Envelope[dict])
+    async def test_deepseek(payload: DeepSeekProbe, admin: Admin):
+        return Envelope(data=await probe_deepseek(configs, payload))
 
     @router.put("/configuration", response_model=Envelope[dict])
     def save_config(payload: ConfigUpdate, admin: Admin):
