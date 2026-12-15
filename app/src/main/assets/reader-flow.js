@@ -286,8 +286,12 @@ async function openHostedTopic(id, title, once = false) {
   try {
     const {data} = await mobileApi.request((once ? '/custom-topics/jobs/' : '/custom-topics/') + encodeURIComponent(id));
     if (!current('content', serial)) return;
-    const blocks = data.result ? [renderRadarBrief(data.result, data.title||title,
-      ref=>openProvenance(ref.version_id,ref.provenance_proof))] : [];
+    const report = data.result ? renderRadarBrief(data.result, data.title||title,
+      ref=>openProvenance(ref.version_id,ref.provenance_proof)) : null;
+    const blocks = report ? [report] : [];
+    if (report) ReportPdf.addHeaderAction($('contentHeaderActions'), {
+      title:data.result.title || data.title || title, root:report
+    });
     if (data.result && !data.trigger?.period && (data.query || once)) {
       blocks.push(button('基于此问题创建周期专题',()=>openHostedTopicComposer(data.query || data.result.title || ''),'text-button'));
     }
@@ -376,15 +380,13 @@ function mountHostedTopics(target, serial) {
         const id = String(data.job_id);
         const title = data.result?.title || data.title || captions.get(id) || '深度调研专报';
         const pending = !['failed','succeeded'].includes(data.status);
-        const stage = data.progress?.message || data.stage;
+        const cancel = ['queued','running','pending'].includes(data.status)
+          && /^[1-9][0-9]*$/.test(id) && hostedCancelButton(id,title,false,active);
         return node('article','card content-article',
           node('strong','research-title',title),
           pending ? node('div','research-wait',thinkingDots(), '深度调研中，可能需要 10–30 分钟')
             : notice(data.status === 'failed' ? data.error || '调研失败' : '调研已完成，正在同步专题。'),
-          node('div','hosted-topic-actions',node('small','inline-status',
-            '任务 #' + id + (pending && stage ? ' · ' + stage : '')),
-            ['queued','running','pending'].includes(data.status) && /^[1-9][0-9]*$/.test(id)
-              && hostedCancelButton(id,title,false,active)));
+          cancel && node('div','hosted-topic-actions',cancel));
       }),
       !reports.length && !working.length && !own.length && !jobs.some(job=>!job)
         && node('p','inline-status','还没有托管专题或调研专报。'),

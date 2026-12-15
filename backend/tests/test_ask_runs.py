@@ -111,6 +111,7 @@ class AskRunTests(unittest.TestCase):
 
                 asyncio.run(follow())
                 assert sent[1]["follow_token"] == "secret"
+                assert all(payload["user_profile"] == "" for payload in sent)
                 assert len(client.get(root + "/history/" + thread, headers=a).json()["data"]["turns"]) == 2
                 assert client.post(root + "/history/" + thread + "/delete", headers=a).status_code == 200
                 assert client.get(path, headers=a).status_code == 404
@@ -204,7 +205,7 @@ class AskRunTests(unittest.TestCase):
                 return httpx.Response(200, json={"job_id": "16", "status": "cancelled"})
             if req.method == "POST":
                 assert req.headers["Idempotency-Key"] == request_key
-                assert payload == {"user_id": "a", "mode": "track", "query": "江苏省ADC进展", "period": "daily"}
+                assert payload == {"user_id": "a", "user_profile": "", "mode": "track", "query": "江苏省ADC进展", "period": "daily"}
                 return httpx.Response(202, json={"job_id": "16"})
             return httpx.Response(200, json={"items": []})
 

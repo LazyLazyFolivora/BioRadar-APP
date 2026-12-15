@@ -339,7 +339,8 @@ def verify_hosted_topics(page, output):
     assert box.get_by_text('删除专题',exact=True).count() == 1
     assert box.locator('.research-title').inner_text() == '中国药科大学参与的临床试验和新药进展'
     assert '深度调研中，可能需要 10–30 分钟' in box.inner_text()
-    assert '任务 #22 · 正在核对证据' in box.inner_text()
+    assert '任务 #' not in box.inner_text()
+    assert '正在核对证据' not in box.inner_text()
     assert box.locator('.research-wait .thinking-dots').count() == 1
     assert box.locator('.research-wait').evaluate('n=>n.scrollWidth<=n.clientWidth')
     page.screenshot(path=str(output/'hosted-topics.png'))
@@ -374,7 +375,7 @@ def verify_hosted_topics(page, output):
     submit.click()
     box.locator('.research-title').wait_for(timeout=5000)
     assert box.locator('.research-title').inner_text() == '中国药科大学参与的临床试验和新药进展'
-    assert '任务 #39' in box.inner_text()
+    assert '任务 #39' not in box.inner_text()
     page.evaluate("window.job39={status:'failed',error:'生成失败'};renderReports()")
     box.get_by_text('生成失败', exact=True).wait_for()
     assert not box.locator('.research-wait').count()
@@ -527,6 +528,34 @@ def verify_hosted_ask(page):
     assert page.locator('.radar-brief details').evaluate('n=>n.open')
     assert page.locator('.radar-brief details a').get_attribute('href')=='https://example.org/r'
     assert page.locator('.radar-brief').evaluate('n=>n.scrollWidth<=n.clientWidth')
+    page.evaluate("""() => {
+      window.pdfCapture = null;
+      window.AndroidMobile = {
+        beginPdfDocument(id, title) { window.pdfCapture = {id, title, chunks: []}; },
+        appendPdfDocument(id, chunk) {
+          if (window.pdfCapture?.id === id) window.pdfCapture.chunks.push(chunk);
+        },
+        finishPdfDocument(id) {
+          const capture = window.pdfCapture;
+          if (capture?.id !== id) return;
+          capture.html = capture.chunks.join('');
+          delete capture.chunks;
+          setTimeout(() => window.bioPdfEvent(id, {status: 'ready'}), 0);
+        },
+        cancelPdfDocument() {}
+      };
+    }""")
+    page.get_by_role('button', name='生成并预览 PDF', exact=True).click()
+    page.wait_for_function('Boolean(window.pdfCapture?.html)')
+    capture = page.evaluate('window.pdfCapture')
+    assert capture['title'] == '调研样稿'
+    assert '成因与反证' in capture['html'] and '联网原文' in capture['html']
+    assert 'https://example.org/r' in capture['html']
+    assert 'pdf-expanded' in capture['html']
+    assert '<details' not in capture['html'] and '<button' not in capture['html']
+    page.wait_for_function("() => { const b=document.querySelector('#contentHeaderActions .pdf-header-action'); return b && !b.disabled && b.textContent === 'PDF'; }")
+    assert page.locator('#contentHeaderActions .pdf-header-action').inner_text() == 'PDF'
+    page.evaluate('delete window.AndroidMobile')
     page.evaluate('mobileApi.writeLocal(hostedJobKey(),[])')
     page.reload()
 
@@ -951,6 +980,49 @@ def verify_reader_topics(page, width, output):
     assert '尚在计划阶段' in page.locator('#contentBody').inner_text()
     page.get_by_role('button', name='导出 DOCX', exact=True).click()
     assert page.evaluate('exportRequested') == 'docx'
+    page.evaluate("""() => {
+      window.pdfCapture = null;
+      window.AndroidMobile = {
+        beginPdfDocument(id, title) { window.pdfCapture = {id, title, chunks: []}; },
+        appendPdfDocument(id, chunk) {
+          if (window.pdfCapture?.id === id) window.pdfCapture.chunks.push(chunk);
+        },
+        finishPdfDocument(id) {
+          const capture = window.pdfCapture;
+          if (capture?.id !== id) return;
+          capture.html = capture.chunks.join('');
+          delete capture.chunks;
+          setTimeout(() => window.bioPdfEvent(id, {status: 'ready'}), 0);
+        },
+        cancelPdfDocument() {}
+      };
+    }""")
+    page.get_by_role('button', name='生成并预览 PDF', exact=True).click()
+    page.wait_for_function('Boolean(window.pdfCapture?.html)')
+    capture = page.evaluate('window.pdfCapture')
+    assert capture['title'] == 'ADC 竞争研究报告'
+    assert '<!doctype html>' in capture['html']
+    assert '@page { size: A4;' in capture['html']
+    assert '核心判断' in capture['html'] and '公开研究资料' in capture['html']
+    assert 'pdf-footer' in capture['html'] and '药研雷达 · 专题报告' in capture['html']
+    assert '<button' not in capture['html'] and '<script' not in capture['html']
+    page.wait_for_function("() => { const b=document.querySelector('#contentHeaderActions .pdf-header-action'); return b && !b.disabled && b.textContent === 'PDF'; }")
+    assert page.locator('#contentHeaderActions .pdf-header-action').inner_text() == 'PDF'
+    action_bounds = page.locator('#contentHeaderActions > *').evaluate_all(
+        "els => els.map(e => { const r = e.getBoundingClientRect(); return [r.left, r.right]; })")
+    assert action_bounds and all(left >= 0 and right <= width + 1 for left, right in action_bounds)
+    figure_html = page.evaluate("""async () => {
+      const holder = document.createElement('div');
+      holder.innerHTML = '<article class="radar-brief"><div class="brief-body"><h2>图表专题</h2>' +
+        '<figure class="report-chart"><figcaption>数据对比</figcaption><div class="report-chart-slot">' +
+        '<button><img alt="图表" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j4MsAAAAASUVORK5CYII=" onerror="window.pdfUnsafe=1"></button>' +
+        '</div></figure><script>window.pdfUnsafe=2</script><button onclick="window.pdfUnsafe=3">危险按钮</button></div></article>';
+      return await ReportPdf.buildDocument('图表测试', holder.firstElementChild);
+    }""")
+    assert 'data:image/png;base64,' in figure_html and '数据对比' in figure_html
+    assert '<script' not in figure_html and '<button' not in figure_html
+    assert 'onerror' not in figure_html and 'onclick' not in figure_html
+    page.evaluate('delete window.AndroidMobile')
     page.evaluate('closeContentPanel()')
     page.locator('#reportList .reader-tabs').get_by_role('button', name='我的定制专题', exact=True).click()
     page.get_by_text('还没有定制专题。', exact=False).wait_for()
@@ -1307,6 +1379,9 @@ def main():
     allowed = set(re.findall(r'"(/[^"\s]+)",\s*"(?:application/javascript|text/css)"', native))
     references = re.findall(r'(?:src|href)="([^"\s]+\.(?:js|css))"', html)
     assert all('/'+path in allowed for path in references), 'Native WebView must serve every entry script/style'
+    manifest = (ROOT / 'app/src/main/AndroidManifest.xml').read_text('utf-8')
+    assert '.ReportPdfActivity' in manifest and '.ReportPdfProvider' in manifest
+    assert 'android:grantUriPermissions="true"' in manifest
     parser = argparse.ArgumentParser()
     parser.add_argument("--browser", default="chrome", choices=["chrome", "chromium"])
     args = parser.parse_args()

@@ -1,6 +1,7 @@
 """Authenticated proxy for the v1.3.4 hosted ask and topic endpoints."""
 
 import asyncio
+import hmac
 import json
 import logging
 import re
@@ -13,7 +14,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import jwt
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
@@ -21,6 +22,7 @@ from sqlalchemy.dialects.postgresql import insert
 from .ask_history import EXPIRED, History
 from .ask_runs import ACTIVE, Runs
 from .auth import Auth
+from .media import MAX_IMAGE_BYTES
 from .schemas import Envelope
 from .storage import HostedResearch
 
@@ -30,6 +32,13 @@ RESOURCE_ID = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.:-]{0,199}")
 VERSION_ID = re.compile(r"[0-9a-f]{64}")
 ASK_TIMEOUT = 150
 MAX_SSE_BYTES = 4 * 1024 * 1024
+CHARTS_PATH = "/api/v1/upstream/custom-topics/charts/"
+CHART_FILE = re.compile(r"[0-9a-f]{64}\.png")
+
+
+def upstream_query(query: str) -> dict[str, str]:
+    # Cold start. Never forward a profile or account supplied by the handset.
+    return {"query": query, "user_profile": ""}
 
 
 class HostedQuery(BaseModel):
@@ -48,7 +57,7 @@ class ResearchRequest(HostedQuery):
             self.mode == "once" and self.period not in (None, "once")
         ):
             raise HTTPException(422, "单次调研与周期追踪参数冲突")
-        body = {"query": self.query}
+        body = upstream_query(self.query)
         if self.mode == "once" or self.period == "once":
             body["mode"] = "once"
         elif self.mode or self.period:
@@ -82,6 +91,12 @@ def research_title(query: str) -> str:
     return subject or "深度调研专报"
 
 
+def chart_signature(settings, owner, filename, expires):
+    # Bind the chart to the authenticated reader without including account data in URLs.
+    message = f"hosted-chart\n{owner}\n{filename}\n{expires}"
+    return hmac.digest(settings.auth_secret.encode(), message.encode(), "sha256").hex()
+
+
 def prepare_report(settings, owner, result):
     # The WebView has a native bridge. Only pass plain text and structured blocks.
     result = dict(result)
@@ -90,7 +105,47 @@ def prepare_report(settings, owner, result):
         heading = re.search(r"<h1\b[^>]*>([^<>]{1,220})</h1>", markup, re.I)
         if heading:
             result["title"] = unescape(heading[1]).strip()
+    blocks = result.get("answer_blocks")
+    if isinstance(blocks, list):
+        expires = int(time.time()) + 3600
+        result["answer_blocks"] = list(blocks)
+        for index, block in enumerate(blocks):
+            if not isinstance(block, dict) or block.get("type") != "figure":
+                continue
+            figure = dict(block)
+            result["answer_blocks"][index] = figure
+            url = figure.pop("image_url", None)
+            figure.pop("image_proof", None)
+            if not isinstance(url, str) or not url.startswith(CHARTS_PATH):
+                continue
+            filename = url[len(CHARTS_PATH):]
+            if CHART_FILE.fullmatch(filename):
+                figure["image_url"] = "/custom-topics/charts/" + filename
+                figure["image_proof"] = f"{expires}." + chart_signature(settings, owner, filename, expires)
     return sign_citations(settings, owner, result)
+
+
+async def load_chart(settings, owner, filename):
+    try:
+        async with asyncio.timeout(30), upstream_client(settings, owner) as client:
+            async with client.stream("GET", CHARTS_PATH + filename, headers={"Accept": "image/png"}) as response:
+                if response.status_code == 404:
+                    raise HTTPException(404, "图表不存在")
+                mime = response.headers.get("content-type", "").split(";")[0].strip().lower()
+                if response.status_code != 200 or mime != "image/png":
+                    raise HTTPException(502, "上游图表暂不可用")
+                image = bytearray()
+                async for chunk in response.aiter_bytes(65536):
+                    if len(image) + len(chunk) > MAX_IMAGE_BYTES:
+                        raise HTTPException(413, "图表过大")
+                    image.extend(chunk)
+    except (httpx.HTTPError, TimeoutError) as exc:
+        raise HTTPException(502, "图表加载失败，请稍后重试") from exc
+    if not image.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR") or not image.endswith(b"IEND\xaeB\x60\x82"):
+        raise HTTPException(502, "图表格式有误")
+    return Response(bytes(image), media_type="image/png", headers={
+        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Vary": "Authorization",
+    })
 
 
 def sign_citations(settings, owner, data):
@@ -192,7 +247,10 @@ async def stop_session(client, owner, session_id):
 async def ask(client, owner, query, follow_token=None, emit=None):
     session_id, result, completed = None, None, False
     try:
-        async with client.stream("POST", "/api/v1/upstream/ask", json={"user_id": owner, "query": query, **({"follow_token": follow_token} if follow_token else {})},
+        body = {"user_id": owner, **upstream_query(query)}
+        if follow_token:
+            body["follow_token"] = follow_token
+        async with client.stream("POST", "/api/v1/upstream/ask", json=body,
                                  headers={"Accept": "text/event-stream"},
                                  timeout=httpx.Timeout(ASK_TIMEOUT, connect=10)) as response:
             if response.status_code in (401, 403):
@@ -497,6 +555,14 @@ def hosted_router(settings, db, config):
         if not data.get("title") and db is not None:
             data["title"] = await asyncio.to_thread(research_title_for, owner, job_id)
         return Envelope(data=data, mock=bool(data.get("mock")))
+
+    @router.get("/custom-topics/charts/{filename}", response_class=Response)
+    async def topic_chart(filename: str, owner: User, proof: str = Query("", max_length=80)):
+        match = re.fullmatch(r"([0-9]{10})\.([0-9a-f]{64})", proof)
+        if (not CHART_FILE.fullmatch(filename) or not match or int(match[1]) <= time.time()
+                or not hmac.compare_digest(match[2], chart_signature(settings, owner, filename, match[1]))):
+            raise HTTPException(404, "图表不存在或访问已过期")
+        return await load_chart(settings, owner, filename)
 
     @router.get("/custom-topics/{topic_id}", response_model=Envelope[dict])
     async def topic_detail(topic_id: str, owner: User):

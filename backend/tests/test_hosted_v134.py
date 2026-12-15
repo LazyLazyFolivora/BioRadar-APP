@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import time
 import unittest
@@ -28,6 +29,63 @@ def token(settings, owner):
 
 
 class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
+    def test_ordered_report_charts_use_scoped_png_proxy(self):
+        settings = Settings(_env_file=None, auth_secret="s" * 42,
+                            hosted_upstream_url="https://upstream.test", app_service_token="service-secret")
+        name = "a" * 64 + ".png"
+        path = hosted_upstream.CHARTS_PATH + name
+        png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        blocks = [
+            {"type": "paragraph", "text": "第一段"},
+            {"type": "figure", "image_url": path, "chart_data": {"labels": ["A"]}, "citation_ids": ["F1"]},
+            {"type": "table", "columns": ["次数"], "rows": [[0]]},
+            {"type": "figure", "image_url": "https://other.test" + path, "image_proof": "invalid"},
+        ]
+        fetched = []
+        def upstream(request):
+            assert request.headers["authorization"] == "Bearer service-secret"
+            assert request.method == "GET" and request.url.host == "upstream.test"
+            if request.url.path.endswith("/jobs/39"):
+                return httpx.Response(200, json={"job_id":"39", "status":"succeeded", "result":{"answer_blocks":blocks}})
+            if request.url.path.endswith("/app-39"):
+                return httpx.Response(200, json={"topic_id":"app-39", "visibility":"private",
+                    "owner_user_id":"owner-a", "result":{"answer_blocks":blocks}})
+            assert request.url.path == path and not request.url.query
+            fetched.append(request.url.path)
+            return httpx.Response(200, content=png if len(fetched)==1 else b"not png",
+                                  headers={"Content-Type":"image/png"})
+
+        real_client = httpx.AsyncClient
+        def mock_client(**kwargs):
+            return real_client(transport=httpx.MockTransport(upstream), **kwargs)
+
+        app = FastAPI()
+        app.include_router(hosted_upstream.hosted_router(settings, None, None))
+        owner = {"Authorization": token(settings, "owner-a")}
+        other = {"Authorization": token(settings, "owner-b")}
+        prefix = "/api/v1/mobile"
+        with patch.object(httpx, "AsyncClient", mock_client), TestClient(app) as client:
+            for suffix in ("/jobs/39", "/app-39"):
+                reply = client.get(prefix + "/custom-topics" + suffix, headers=owner)
+                data = reply.json()["data"]["result"]["answer_blocks"]
+                assert [block["type"] for block in data] == ["paragraph","figure","table","figure"]
+                assert data[1]["chart_data"] == blocks[1]["chart_data"] and data[1]["citation_ids"] == ["F1"]
+                assert data[3] == {"type":"figure"}
+                assert "service-secret" not in reply.text and "/upstream/" not in reply.text
+                url = prefix + data[1]["image_url"]
+                params = {"proof":data[1]["image_proof"]}
+            assert client.get(url, params=params).status_code == 401
+            assert client.get(url, headers=other, params=params).status_code == 404
+            assert client.get(url, headers=owner).status_code == 404
+            assert client.get(url.replace(name, "b"*64+".png"), headers=owner, params=params).status_code == 404
+            assert not fetched
+            image = client.get(url, headers=owner, params=params)
+            assert image.content == png and image.headers["content-type"] == "image/png"
+            assert "no-store" in image.headers["cache-control"]
+            assert client.get(url, headers=owner, params=params).status_code == 502
+            with patch.object(hosted_upstream, "MAX_IMAGE_BYTES", 4):
+                assert client.get(url, headers=owner, params=params).status_code == 413
+
     def test_hosted_routes_use_authenticated_owner_for_all_requests(self):
         settings = Settings(_env_file=None, auth_secret="test-secret-" + "x" * 36,
                             hosted_upstream_url="http://upstream.test", app_service_token="service-secret")
@@ -38,6 +96,7 @@ class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
             assert request.headers["authorization"] == "Bearer service-secret"
             if request.method == "POST":
                 assert json.loads(request.content)["user_id"] == "owner-a"
+                assert json.loads(request.content)["user_profile"] == ""
             else:
                 assert request.url.params["user_id"] == "owner-a"
             if request.url.path.endswith("/ask"):
@@ -75,7 +134,7 @@ class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
             owner = {"Authorization": token(settings, "owner-a")}
             prefix = "/api/v1/mobile"
             assert client.post(prefix + "/ask", json={"query": "未登录"}).status_code == 401
-            answer = client.post(prefix + "/ask", headers=owner, json={"query": "ADC", "user_id": "owner-b"})
+            answer = client.post(prefix + "/ask", headers=owner, json={"query": "ADC", "user_id": "owner-b", "user_profile": "ignored"})
             assert answer.status_code == 200
             stream = client.post(prefix + "/ask", headers={**owner,"Accept":"text/event-stream"},
                                  json={"query":"ADC"})
@@ -88,7 +147,7 @@ class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
             denied = client.post(prefix + "/provenance/hosted", headers={"Authorization": token(settings, "owner-b")},
                                  json={"version_id": citation["version_id"], "proof": citation["provenance_proof"]})
             assert denied.status_code == 404
-            created = client.post(prefix + "/custom-topics", headers=owner, json={"query": "持续汇总 ADC"})
+            created = client.post(prefix + "/custom-topics", headers=owner, json={"query": "持续汇总 ADC", "user_profile": "ignored"})
             assert created.status_code == 202
             assert client.get(prefix + "/custom-topics/jobs/job-1", headers=owner).json()["data"]["topic_id"] == "topic-a"
             listed = client.get(prefix + "/custom-topics?user_id=owner-b", headers=owner).json()["data"]["items"]
@@ -101,7 +160,7 @@ class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
                 response = client.post(prefix + "/custom-topics", headers=owner, json={"query": "ADC", "period": period})
                 assert response.status_code == 202
                 assert json.loads(seen[-1].content) == {
-                    "user_id": "owner-a", "query": "ADC", "mode": "track", "period": period
+                    "user_id": "owner-a", "query": "ADC", "user_profile": "", "mode": "track", "period": period
                 }
         assert len(seen) == 9
 
@@ -232,10 +291,10 @@ def test_topic_request_period_and_token_separation():
     from pydantic import ValidationError
     import pytest
     from radar_backend.hosted_upstream import ResearchRequest
-    assert ResearchRequest(query="问题", period="once").upstream_body() == {"query":"问题", "mode":"once"}
+    assert ResearchRequest(query="问题", period="once").upstream_body() == {"query":"问题", "user_profile":"", "mode":"once"}
     assert ResearchRequest(query="问题", period="monthly").upstream_body() == {
-        "query":"问题", "mode":"track", "period":"monthly"}
-    assert ResearchRequest(query="原问题").upstream_body() == {"query":"原问题"}
+        "query":"问题", "user_profile":"", "mode":"track", "period":"monthly"}
+    assert ResearchRequest(query="原问题").upstream_body() == {"query":"原问题", "user_profile":""}
     with pytest.raises(ValidationError,match="distinct"):
         Settings(_env_file=None,auth_secret="test-secret-"+"x"*36,mcp_student_token="same",
                  app_service_token="same")
