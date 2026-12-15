@@ -18,15 +18,15 @@ async function openTopicLibrary(kind = 'brief', query = '', offset = 0) {
   try {
     const response = await mobileApi.request('/topic-library', { params: { kind, q: query, offset, limit: 20 } });
     if (!current('content', serial)) return;
-    libraryBody(body, form, notice('点开主题直接阅读，关注后接收新文章提醒。'),
-      ...list(response.data.items).map(item => node('article', 'card content-article',
+    const topicRow = item => node('article', 'card content-article',
         button(item.title, () => openLibraryTopic(item.topic_id), 'text-button content-title'),
         node('p', 'content-preview', item.prompt), node('p', 'inline-status', item.recommendation_reason),
         item.latest_published_at && node('p', 'inline-status', '最近发布：' + readerTime(item.latest_published_at)),
-        button('查看主题与已有内容', () => openLibraryTopic(item.topic_id)))),
+        button('查看主题与已有内容', () => openLibraryTopic(item.topic_id)));
+    libraryBody(body, form, notice('点开主题直接阅读，关注后接收新文章提醒。'),
+      ...list(response.data.items).map(topicRow),
       !list(response.data.items).length && notice('暂无匹配的推荐主题。'),
-      node('div', 'form-row content-actions', offset > 0 && button('上一页', () => openTopicLibrary(kind, query, Math.max(0, offset - 20))),
-        response.data.next_offset != null && button('下一页', () => openTopicLibrary(kind, query, response.data.next_offset))));
+      pageTail(serial, '/topic-library', {kind,q:query,limit:20}, response.data.next_offset, topicRow, 'offset'));
   } catch (error) { if (current('content', serial)) body.replaceChildren(form, notice(message(error), '', () => openTopicLibrary(kind, query, offset))); }
 }
 
@@ -52,7 +52,7 @@ async function openLibraryTopic(id, cursors = [null]) {
       item.status === 'active' ? node('div', 'form-row content-actions', follow, customize) : notice('此主题已停止推荐。'),
       notice('关注后，平台发布新文章时会在应用内通知你。'),
       ...list(item.reports?.items).map(report => generatedArticleCard(report)), !list(item.reports?.items).length && notice('暂无已发布的内容。'),
-      node('div', 'form-row content-actions', cursors.length > 1 && button('上一页', () => openLibraryTopic(id, cursors.slice(0, -1))),
-        item.reports?.next_cursor && button('下一页', () => openLibraryTopic(id, [...cursors, item.reports.next_cursor]))));
+      pageTail(serial, '/topics/'+encodeURIComponent(id), {limit:20}, item.reports?.next_cursor,
+        report => generatedArticleCard(report), 'cursor'));
   } catch (error) { if (current('content', serial)) body.replaceChildren(notice(message(error), '', () => openLibraryTopic(id, cursors))); }
 }

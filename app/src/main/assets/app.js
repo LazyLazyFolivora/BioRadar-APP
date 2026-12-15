@@ -103,6 +103,70 @@ function closeLayer(id) {
   layer.classList.remove('open');
   layer.setAttribute('aria-hidden', 'true');
 }
+// A removed list must stop observing and ignore any response still in flight.
+customElements.define('list-tail', class extends HTMLElement {
+  connectedCallback() {
+    if (!this.load || this.observer) return;
+    if (!window.IntersectionObserver) {
+      this.replaceChildren(button('加载更多', this.load));
+      return;
+    }
+    let root = this.parentElement;
+    while (root && !/auto|scroll/.test(getComputedStyle(root).overflowY)) root = root.parentElement;
+    this.observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) this.load();
+    }, {root, rootMargin:'0px 0px 180px 0px'});
+    this.observer.observe(this);
+  }
+  disconnectedCallback() {
+    this.observer?.disconnect();
+    this.observer = null;
+  }
+});
+
+function listTail(next, fetchPage, render, active = () => true) {
+  if (next == null || next === '') return null;
+  const tail = node('list-tail', '', '继续下滑加载更多');
+  tail.setAttribute('role', 'status');
+  const visited = new Set();
+  let busy = false;
+  tail.load = async () => {
+    if (busy || !tail.isConnected || !active()) return;
+    busy = true;
+    tail.observer?.unobserve(tail);
+    tail.textContent = '正在加载…';
+    try {
+      const page = await fetchPage(next);
+      if (!tail.isConnected || !active()) return;
+      const rows = list(page.items).flatMap(item => render(item)).filter(Boolean);
+      tail.before(...rows);
+      visited.add(next);
+      next = page.next;
+      if (next == null || next === '' || visited.has(next) || !page.items.length) {
+        tail.textContent = '已全部加载';
+        return;
+      }
+      busy = false;
+      if (tail.observer) {
+        tail.textContent = '继续下滑加载更多';
+        tail.observer.observe(tail);
+      } else tail.replaceChildren(button('加载更多', tail.load));
+    } catch {
+      busy = false;
+      tail.replaceChildren(button('加载失败，点击重试', tail.load));
+    }
+  };
+  return tail;
+}
+
+function pageTail(serial, path, params, next, render, key = 'page', channel = 'content') {
+  return listTail(next, async value => {
+    const {data} = await mobileApi.request(path, {params:{...params, [key]:value}});
+    const page = key === 'cursor' ? data.reports : data;
+    return {items:page.items, next:page['next_' + key]};
+  }, render, () => current(channel, serial));
+}
+
 function nextSerial(channel) {
   const value = (state.serials.get(channel) || 0) + 1;
   state.serials.set(channel, value);
@@ -561,12 +625,12 @@ async function renderPulse() {
     topicStrip('homeQuickTopics', data.pinned_topics);
     target.replaceChildren(...[overlapStatus(response), ...signals.map(signalRow),
       !signals.length && fallbackEmpty(response, '该筛选下暂无重要事件。')].filter(Boolean));
-    if (Number(response.total) > pageSize || state.pulsePage > 1) {
-      const prev = button('上一页', () => { state.pulsePage--; renderPulse(); });
-      const next = button('下一页', () => { state.pulsePage++; renderPulse(); });
-      prev.disabled = state.pulsePage <= 1;
-      next.disabled = Number(response.total) <= state.pulsePage * pageSize;
-      target.append(node('div', 'form-row', prev, next));
+    if (Number(response.total) > pageSize) {
+      const filters = {...state.scope, category:state.pulseCategory, track:state.pulseTrack, page_size:pageSize};
+      target.append(listTail(2, async page => {
+        const result = await mobileApi.request('/pulse', {params:{...filters, page}});
+        return {items:result.data.important_signals, next:page * pageSize < result.total ? page + 1 : null};
+      }, signalRow, () => current('pulse', serial)));
     }
     const ticker = [['本月新受理', 'monthly_new_acceptances', 'radar'], ['出海动态', 'overseas_moves', 'topics'],
       ['监管预警', 'regulatory_alerts', 'pulse']];
@@ -626,7 +690,7 @@ async function legacyRenderReports() {
       const next = paged ? data.next_offset : topics.length > offset + limit ? offset + limit : null;
       const recommended = !offset && (paged ? data.recommended_report : list(data.reports)[0]);
       const suggested = !offset && !recommended && entries.find(topic => topic.source === 'platform');
-      const move = to => { state.topicOffset = to; renderReports(); };
+      const topicRow = topic => button(topic.label, () => selectTopic(topic.topic_id), 'topic-directory-item');
       target.replaceChildren(...[
         mobileApi.canGenerate && button('推荐主题 · 直接阅读或加入定制', () => openTopicLibrary('topic_report')),
         recommended && node('section', 'topic-recommendation', node('h2', '', '推荐阅读'), reportCard(recommended)),
@@ -635,11 +699,13 @@ async function legacyRenderReports() {
           notice('首篇报告发布后可在此阅读。')),
         node('h2', 'topic-directory-heading', '全部专题'),
         overlapStatus(response),
-        ...entries.map(topic => button(topic.label, () => selectTopic(topic.topic_id), 'topic-directory-item')),
+        ...entries.map(topicRow),
         !entries.length && fallbackEmpty(response, '暂无专题。'),
-        node('div', 'form-row content-actions',
-          offset > 0 && button('上一页', () => move(Math.max(0, offset - limit))),
-          next != null && button('下一页', () => move(next)))
+        listTail(next, async offset => {
+          if (!paged) return {items:topics.slice(offset,offset+limit), next:offset+limit < topics.length ? offset+limit : null};
+          const {data} = await mobileApi.request('/topics',{params:{...state.scope,offset,limit}});
+          return {items:data.live_topics,next:data.next_offset};
+        }, topicRow, () => current('topics',serial))
       ].filter(Boolean));
       return;
     }
@@ -664,9 +730,7 @@ async function legacyRenderReports() {
       selected?.source === 'platform' && mobileApi.canGenerate && button('加入我的定制并设置生成计划', () => openLibraryTopic(topicId)),
       ...reports.map(reportCard),
       !reports.length && fallbackEmpty(response, '该专题暂无可阅读的报告。'),
-      node('div', 'form-row content-actions',
-        cursor && button('上一页', () => { state.reportCursors.pop(); renderReports(); }),
-        data.reports?.next_cursor && button('下一页', () => { state.reportCursors.push(data.reports.next_cursor); renderReports(); }))
+      pageTail(serial, '/topics/'+encodeURIComponent(topicId), {limit}, data.reports?.next_cursor, reportCard, 'cursor', 'topics')
     ].filter(Boolean));
   } catch (error) {
     if (current('topics', serial)) target.replaceChildren(notice(message(error), '', renderReports));
@@ -856,13 +920,9 @@ function renderCalendar() {
     ...filtered.slice(0, 30).map(milestoneCard),
     !filtered.length && fallbackEmpty(response, '当前日期范围没有匹配的节点。')].filter(Boolean));
   if (filtered.length > 30) {
-    let offset = 30;
-    const more = button('加载更多', () => {
-      more.before(...filtered.slice(offset, offset + 30).map(milestoneCard));
-      offset += 30;
-      if (offset >= filtered.length) more.remove();
-    });
-    $('calList').append(more);
+    $('calList').append(listTail(30, offset => ({
+      items:filtered.slice(offset, offset+30), next:offset+30 < filtered.length ? offset+30 : null
+    }), milestoneCard));
   }
 }
 function milestoneCard(item) {
@@ -914,6 +974,7 @@ function setAiMode(mode) {
   if (hint) hint.textContent = mode === 'deep' ? '围绕一个问题综合证据与线索' : '查询对象、事件和可核对的计数';
 }
 function renderAnswer(output,query,response) {
+    output.classList.add('ask-answer');
     const answer=response.data || {};
     const citations = new Map(list(answer.citations).map(item => [item.id || item.citation_id, item]));
     const citationButton = (id, label) => {
@@ -921,8 +982,8 @@ function renderAnswer(output,query,response) {
       return citation?.version_id ? button(label || citation.label || '查看原件', () => openProvenance(citation.version_id, citation.provenance_proof), 'cite-btn') : null;
     };
     const passages = values => node('ul', 'ai-list', list(values).map(part =>
-      node('li', '', part.text, list(part.citation_ids).map(id => citationButton(id)))));
-    const blocks = list(answer.answer_blocks).length ? hostedResultBlocks(answer, false) : [];
+      node('li', '', askMarkdown(part.text), list(part.citation_ids).map(id => citationButton(id)))));
+    const blocks = list(answer.answer_blocks).length ? hostedResultBlocks(answer) : [];
     const facts = blocks.length ? [] : list(answer.facts);
     const clues = blocks.length ? [] : list(answer.clues);
     const coverage = answer.coverage_statement || response.coverage_statement;
@@ -933,7 +994,10 @@ function renderAnswer(output,query,response) {
       ...blocks,
       coverage && response.status === 'normal' && notice(coverage, 'coverage'),
       !facts.length && !clues.length && !blocks.length && fallbackEmpty(response, '暂未找到可展示的结论。'),
-      citations.size && !blocks.length && node('div', 'source-carousel', [...citations.keys()].map(id => citationButton(id))),
+      !blocks.length && list(answer.citations).length && askSources(answer.citations, n => {
+        const item = answer.citations[n-1];
+        return citationButton(item.id || item.citation_id) || socialSource(item.source_url || item.url || item.label) || node('span');
+      }),
       (facts.length || clues.length || blocks.length) && button('把此问题转为活专题', () =>
         mobileApi.hostedTopics ? openHostedTopicComposer(query) : openMcpBuilder(query))
     ].filter(Boolean));
@@ -946,8 +1010,7 @@ async function openAskHistory(offset=0) {
   try {
     const {data}=await mobileApi.request('/ask/history',{params:{offset,limit:20}});
     if (!current('content',serial)) return;
-    panel.replaceChildren(node('section','card',
-      ...data.items.map(item => node('div','article-section',
+    const historyRow = item => node('div','article-section',
         button(item.question,()=>restoreAsk(item.conversation_id)),
         node('div','article-meta',readerTime(item.updated_at),item.can_follow?' · 可追问':' · 仅可查阅'),
         button('删除',async()=>{
@@ -958,10 +1021,13 @@ async function openAskHistory(offset=0) {
             if (state.conversation===item.conversation_id) resetChat();
             openAskHistory(data.items.length===1?Math.max(0,offset-20):offset);
           } catch(error) {toast(message(error));}
-        }))),
+        }));
+    panel.replaceChildren(node('section','card', data.items.map(historyRow),
       !data.items.length && notice('还没有问答记录。'),
-      offset>0 && button('上一页',()=>openAskHistory(offset-20)),
-      data.has_more && button('下一页',()=>openAskHistory(offset+20))));
+      data.has_more && listTail(offset+20, async offset => {
+        const {data} = await mobileApi.request('/ask/history',{params:{offset,limit:20}});
+        return {items:data.items, next:data.has_more ? offset+20 : null};
+      }, historyRow, () => current('content', serial))));
   } catch(error) {if(current('content',serial))panel.replaceChildren(notice(message(error)));}
 }
 
@@ -1070,11 +1136,22 @@ async function askRadar(query) {
       query, mode: state.mode, conversation_id: state.conversation, space_code: state.scope.space_code
     } : {query};
     if (!mobileApi.demo && state.conversation) body.conversation_id = state.conversation;
-    let draft = '';
+    let draft = '', scheduled = false;
+    const pending = output.firstChild;
     const response = await mobileApi.request('/ask', {body, signal: controller.signal, onFrame(frame) {
       if (turn !== state.chatTurn || controller.signal.aborted) return;
       if (frame.kind==='delta') draft += frame.text;
-      output.firstChild.textContent = draft || frame.text;
+      if (!draft) pending.textContent = frame.text;
+      else if (!scheduled) {
+        scheduled = true;
+        setTimeout(() => {
+          scheduled = false;
+          if (pending.isConnected && !controller.signal.aborted) {
+            pending.className = 'ask-preview';
+            pending.replaceChildren(askMarkdown(draft));
+          }
+        }, 100);
+      }
     }});
     if (turn !== state.chatTurn) return;
     const answer = response.data || {};
@@ -1221,7 +1298,14 @@ function submitSearch(event, scope = $('searchScopes').querySelector('.active')?
     const rows = [...upstreamRows.values()].filter(item => !localCards.has(item.id)).map(searchEntry);
     remoteBody.replaceChildren(...rows);
     if (remoteFailure) remoteBody.append(notice('上游搜索暂不可用。', '', () => loadRemote(nextOffset)));
-    else if (hasMore) remoteBody.append(button('查看更多', () => loadRemote(nextOffset)));
+    else if (hasMore) remoteBody.append(listTail(nextOffset, async offset => {
+      const {data} = await mobileApi.request('/search', {params:{q,scope,offset,limit:20}});
+      const items = list(data.items).filter(item => !upstreamRows.has(item.id));
+      items.forEach(item => upstreamRows.set(item.id,item));
+      nextOffset = offset+20;
+      hasMore = data.has_more && items.length > 0;
+      return {items, next:hasMore ? nextOffset : null};
+    }, item => localCards.has(item.id) ? null : searchEntry(item), () => current('search',serial)));
     else if (!rows.length) remoteBody.append(notice('没有更多匹配结果。'));
   }
   async function loadRemote(offset) {

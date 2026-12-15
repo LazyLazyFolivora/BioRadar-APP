@@ -252,7 +252,9 @@ def verify_keyword_search(page, output):
 
 def verify_home_evidence(page):
     page.evaluate("""async () => {
+      switchTab('pulse');
       window.oldRequest = mobileApi.request;
+      window.moreCalls = 0;
       const item={id:'evidence', title:'证据测试', published_at:'2026-12-09', column_code:'pharmacy',
         citations:[{id:'c1', card_id:'s', label:'测试来源'}],
         evidence_sections:[{title:'与原件不一致',lines:['原句对照']},{title:'段落溯源',lines:['W1 [出处未核实]']}],
@@ -260,7 +262,10 @@ def verify_home_evidence(page):
       mobileApi.request=async(path,{params}={})=>{
         if(path==='/feed'){
           window.lastFeedParams=params;
-          return {data:{items:[item], available_labels:['中药'], next_cursor:params.cursor?null:'opaque'}};
+          if(params.cursor && ++window.moreCalls===1) throw new Error('offline');
+          const items = params.cursor ? [item,{...item,id:'last',title:'追加的快讯'}] :
+            [item,...Array.from({length:19},(_,i)=>({...item,id:'article'+i,title:'第一批快讯 '+i}))];
+          return {data:{items, available_labels:['中药'], next_cursor:params.cursor?null:'opaque'}};
         }
         if(path==='/articles/evidence')return {data:item};
         return {data:{items:[]}};
@@ -269,10 +274,14 @@ def verify_home_evidence(page):
       await renderGeneratedFeed();
     }""")
     assert page.locator('#pulseColumns .chip-filter').all_text_contents()==['中药']
-    page.locator('#pulseSignalList').get_by_text('下一页',exact=True).click()
-    assert page.evaluate("lastFeedParams.cursor==='opaque' && !('page' in lastFeedParams)")
-    page.locator('#pulseSignalList').get_by_text('上一页',exact=True).click()
-    assert page.evaluate("!lastFeedParams.cursor")
+    rows = page.locator('#pulseSignalList .feed-article')
+    assert rows.count() == 20
+    page.evaluate("appBody.scrollTop=appBody.scrollHeight")
+    page.get_by_text('加载失败，点击重试',exact=True).click()
+    page.get_by_text('追加的快讯',exact=True).first.wait_for()
+    assert page.evaluate("lastFeedParams.cursor==='opaque' && lastFeedParams.column==='pharmacy' && !('page' in lastFeedParams)")
+    assert rows.count() == 21 and page.evaluate("appBody.scrollTop>0 && moreCalls===2")
+    assert page.locator('#pulseSignalList list-tail').inner_text() == '已全部加载'
     page.evaluate("openGeneratedArticle('evidence')")
     assert page.locator('#contentBody .content-paragraph').first.inner_text()=='纯净正文。'
     page.locator('#contentBody').get_by_text('查看证据',exact=True).click()
@@ -295,7 +304,7 @@ def verify_hosted_ask(page):
         if(options.body.query==='停止测试') return new Promise((resolve,reject) =>
           options.signal.addEventListener('abort',()=>reject(new DOMException('aborted','AbortError'))));
         return {status:'normal',data:{conversation_id:'chat-one',can_follow:true,coverage_statement:'仅覆盖已公开公告',
-          answer_blocks:[{type:'paragraph',text:'公告摘要',citation_ids:['c1']}],
+          answer_blocks:[{type:'paragraph',text:'公告摘要 **4 家** [1]\\n\\n- 第一项\\n- 第二项\\n\\n|名称|数量|\\n|---|---|\\n|样本|4|',citation_ids:['c1']}],
           citations:[{id:'c1',label:'测试出处',version_id:'v1',provenance_proof:'proof'}]}};
       };
       resetChat();switchTab('ask');
@@ -306,6 +315,12 @@ def verify_hosted_ask(page):
     assert page.evaluate('window.askBody') == {'query':'百利天恒公告'}
     assert '公告摘要' in page.locator('#chatFeed').inner_text()
     page.locator('#chatFeed .cite-btn').first.wait_for()
+    assert page.locator('#chatFeed .ask-md strong').inner_text() == '4 家'
+    assert page.locator('#chatFeed .ask-md li').count() == 2
+    assert page.locator('#chatFeed .ask-table td').count() == 2
+    page.locator('#chatFeed .ask-sources summary').click()
+    assert '测试出处' in page.locator('#chatFeed .ask-source').inner_text()
+    assert page.locator('#chatFeed .ask-answer').evaluate('el => el.scrollWidth <= el.clientWidth')
     page.locator('#aiInput').fill('停止测试')
     page.locator('#aiInput').press('Enter')
     page.get_by_role('button',name='停止问答').click()
