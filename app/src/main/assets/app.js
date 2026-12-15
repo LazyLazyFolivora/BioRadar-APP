@@ -1046,6 +1046,11 @@ function sendCustomAsk() {
 }
 async function askRadar(query) {
   if (!query) return;
+  if (!mobileApi.demo && state.mode === 'deep_synthesis') {
+    if (!mobileApi.hostedTopics) { $('aiInput').value=query; toast('托管调研尚未开通'); return; }
+    openHostedTopicComposer(query, true);
+    return;
+  }
   if (state.mode === 'deep_synthesis' && query.length > 5950) { $('aiInput').value = query; toast('深度研判问题请控制在 5950 字以内'); return; }
   activeAsk?.abort();
   const controller = new AbortController();
@@ -1063,10 +1068,14 @@ async function askRadar(query) {
   try {
     const body = mobileApi.demo ? {
       query, mode: state.mode, conversation_id: state.conversation, space_code: state.scope.space_code
-    } : {query: state.mode === 'deep_synthesis'
-      ? '请综合证据进行研判，区分事实与推断，说明来源及覆盖局限。\n' + query : query};
+    } : {query};
     if (!mobileApi.demo && state.conversation) body.conversation_id = state.conversation;
-    const response = await mobileApi.request('/ask', {body, signal: controller.signal});
+    let draft = '';
+    const response = await mobileApi.request('/ask', {body, signal: controller.signal, onFrame(frame) {
+      if (turn !== state.chatTurn || controller.signal.aborted) return;
+      if (frame.kind==='delta') draft += frame.text;
+      output.firstChild.textContent = draft || frame.text;
+    }});
     if (turn !== state.chatTurn) return;
     const answer = response.data || {};
     state.conversation = answer.can_follow === false ? null : answer.conversation_id || null;
@@ -1628,6 +1637,21 @@ for (const item of document.querySelectorAll('.overlay-page, .scope-backdrop, .s
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && window.bioBack()) event.preventDefault();
 });
+function preloadDashboard() {
+  const screen = $('launchScreen');
+  const stage = document.querySelector('.stage');
+  stage.inert = true;
+  const finish = () => {
+    clearTimeout(deadline);
+    screen.hidden = true;
+    stage.inert = false;
+  };
+  const deadline = setTimeout(finish, 3500);
+  $('launchSkip').onclick = finish;
+  // Login restoration and the feed start immediately, even on a slow connection.
+  BioDashboard.preload().then(finish, finish);
+}
+preloadDashboard();
 refreshConnection();
 setupTouchFeedback();
 setupHomeSituation();

@@ -6,7 +6,7 @@ import logging
 import re
 import time
 from contextlib import suppress
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -30,6 +30,18 @@ MAX_SSE_BYTES = 4 * 1024 * 1024
 class HostedQuery(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     query: str = Field(min_length=1, max_length=6000)
+
+
+class ResearchRequest(HostedQuery):
+    period: Literal["once", "weekly", "monthly"] | None = None
+
+    def instruction(self):
+        # The upstream creation contract takes a natural-language query only.
+        frequency = {"once":"仅生成一次专报，不启用周期刷新或新卡触发",
+                     "weekly":"每周刷新专题", "monthly":"每月刷新专题"}
+        if self.period is None:
+            return self.query
+        return f"{self.query}\n请按决策参考专报六段式输出。更新要求：{frequency[self.period]}。"
 
 
 class AskRequest(HostedQuery):
@@ -62,6 +74,9 @@ def sign_citations(settings, owner, data):
 
 def upstream_client(settings, owner):
     token = settings.app_service_token.get_secret_value().strip()
+    if token and any(k.lower() == "authorization" and v.strip() == "Bearer " + token
+                     for k, v in settings.effective_mcp_headers().items()):
+        raise HTTPException(503, "托管服务与拉卡凭据不能相同")
     if not token:
         raise HTTPException(503, "托管问答和专题服务尚未配置")
     if not IDENTITY.fullmatch(owner):
@@ -132,7 +147,7 @@ async def stop_session(client, owner, session_id):
     logger.warning("hosted_ask_stop_unconfirmed session_id=%s", session_id)
 
 
-async def ask(client, owner, query, follow_token=None):
+async def ask(client, owner, query, follow_token=None, emit=None):
     session_id, result, completed = None, None, False
     try:
         async with client.stream("POST", "/api/v1/upstream/ask", json={"user_id": owner, "query": query, **({"follow_token": follow_token} if follow_token else {})},
@@ -150,11 +165,17 @@ async def ask(client, owner, query, follow_token=None):
             async for event, data in sse_frames(response):
                 if not isinstance(data, dict):
                     continue
+                if emit and event in ("delta", "token", "message", "progress"):
+                    chunk = data.get("delta") or data.get("text") or data.get("content")
+                    if isinstance(chunk, str):
+                        await emit({"kind": "progress" if event == "progress" else "delta", "text": chunk})
                 if event == "session" and session_id is None:
                     candidate = data.get("session_id")
                     if not isinstance(candidate, str) or not RESOURCE_ID.fullmatch(candidate):
                         raise ValueError("Invalid upstream session ID")
                     session_id = candidate
+                    if emit:
+                        await emit({"kind":"progress","text":"会话已建立，正在查询证据…"})
                 elif event == "result":
                     result = data
                 elif event == "done":
@@ -214,14 +235,42 @@ def hosted_router(settings, db, config):
 
     @router.post("/ask", response_model=Envelope[dict])
     async def hosted_ask(payload: AskRequest, owner: User, request: Request):
+        if "text/event-stream" in request.headers.get("accept", ""):
+            from fastapi.responses import StreamingResponse
+
+            async def events():
+                queue = asyncio.Queue(maxsize=64)
+                task = asyncio.create_task(run_ask(payload, owner, request, queue.put))
+                try:
+                    while not task.done() or not queue.empty():
+                        try:
+                            item = await asyncio.wait_for(queue.get(), timeout=0.25)
+                        except asyncio.TimeoutError:
+                            continue
+                        yield "data: " + json.dumps(item) + "\n\n"
+                    try:
+                        result = await task
+                        frame = {"kind": "result", "body": result.model_dump(mode="json")}
+                    except HTTPException as error:
+                        frame = {"kind": "error", "status": error.status_code, "message": error.detail}
+                    yield "data: " + json.dumps(frame, ensure_ascii=False) + "\n\n"
+                finally:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+
+            return StreamingResponse(events(), media_type="text/event-stream",
+                                     headers={"Cache-Control":"no-store", "X-Accel-Buffering":"no"})
+        return await run_ask(payload, owner, request)
+
+    async def run_ask(payload, owner, request, emit=None):
         identity = str(payload.conversation_id) if payload.conversation_id else None
         follow, version, expired = None, None, False
         if identity:
             follow, version = await asyncio.to_thread(history.reserve, owner, identity, ASK_TIMEOUT + 30)
         try:
             async with upstream_client(settings, owner) as client:
-                answer = asyncio.create_task(ask(client, owner, payload.query, follow))
-                disconnect = asyncio.create_task(wait_for_disconnect(request))
+                answer = asyncio.create_task(ask(client, owner, payload.query, follow, emit))
+                disconnect = asyncio.create_task(asyncio.sleep(ASK_TIMEOUT + 1) if emit else wait_for_disconnect(request))
                 try:
                     done, _ = await asyncio.wait({answer, disconnect}, timeout=ASK_TIMEOUT,
                                                  return_when=asyncio.FIRST_COMPLETED)
@@ -268,8 +317,8 @@ def hosted_router(settings, db, config):
                         mock=bool(data.get("mock")))
 
     @router.post("/custom-topics", status_code=202, response_model=Envelope[dict])
-    async def create_topic(payload: HostedQuery, owner: User):
-        data = await json_call(settings, owner, "POST", topics_path, query=payload.query, expected=202)
+    async def create_topic(payload: ResearchRequest, owner: User):
+        data = await json_call(settings, owner, "POST", topics_path, query=payload.instruction(), expected=202)
         if not isinstance(data.get("job_id"), str) or not RESOURCE_ID.fullmatch(data["job_id"]):
             raise HTTPException(502, "托管专题未返回任务编号")
         return Envelope(data=data, mock=bool(data.get("mock")))

@@ -130,15 +130,25 @@ def ingest_page(db, namespace, consumer_id, since_seq, payload):
         or payload.get("since_seq") != since_seq
     ):
         raise PipelineError("sync_schema_error", "增量信封不符合已验证协议，未确认消费")
+    # Backfilled cards can be older than since_seq. They never advance the live ACK.
     end = since_seq
+    live, historical = [], []
     for card in cards:
         _validate_card(card, preview)
+        if card["schema_version"] == CARD_V13 and card.get("_backfill") is True:
+            if card["card_type"] == "update_notice_card":
+                raise PipelineError("sync_schema_error", "通知不可作为回补卡")
+            historical.append(card)
+            continue
+        live.append(card)
         if card["seq"] <= end:
             raise PipelineError("sync_schema_error", "增量卡片顺序异常，未确认消费")
         end = card["seq"]
-    if payload.get("next_since_seq") != end:
+    if payload.get("next_since_seq") != end and not (
+        historical and payload.get("next_since_seq") == max([end, *(c["seq"] for c in historical)])
+    ):
         raise PipelineError("sync_schema_error", "增量游标超过已收到的材料，未确认消费")
-    events = {card["seq"]: card for card in cards}
+    events = {card["seq"]: card for card in live}
     for notice in notices:
         _validate_card(notice, preview)
         if notice["card_type"] != "update_notice_card" or events.setdefault(notice["seq"], notice) != notice:
@@ -154,6 +164,15 @@ def ingest_page(db, namespace, consumer_id, since_seq, payload):
             session.add(cursor)
         if cursor.committed_seq != since_seq:
             raise PipelineError("sync_conflict", "另一轮同步已推进游标，请重试")
+        # A historical copy must never overwrite a live card or replace a live rank.
+        if not preview:
+            for item in historical:
+                if session.get(UpstreamCardState, (namespace,item["card_id"])) is None:
+                    session.add(UpstreamCardState(namespace=namespace,card_id=item["card_id"],
+                        last_seq=0,revision=str(item["revision"]),blocked=False,payload=item,
+                        event_time=event_timestamp(item.get("event_time")),column_code=item.get("column_code")))
+                    session.flush()
+                    inserted+=1
         for _, card in sorted(events.items()):
             key = (namespace, consumer_id, preview, card["seq"])
             existing = session.get(UpstreamEvent, key)
@@ -371,6 +390,10 @@ async def sync_once(db, settings, client, consumer_id, limit=20):
             "response_format": "detailed",
         },
     )
+    if settings.upstream_updates_http and "is_preview" not in payload:
+        entries = [*payload.get("cards", []), *payload.get("update_notices", [])]
+        if all(isinstance(item,dict) and item.get("is_preview") is False for item in entries):
+            payload = {**payload, "is_preview": False}
     result = await asyncio.to_thread(ingest_page, db, namespace, consumer_id, committed, payload)
     if not result["is_preview"] and result["committed_seq"] > committed:
         await ack(result["committed_seq"])

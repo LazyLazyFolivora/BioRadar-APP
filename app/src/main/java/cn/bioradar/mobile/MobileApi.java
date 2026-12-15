@@ -274,7 +274,9 @@ final class MobileApi {
             connection.setInstanceFollowRedirects(false);
             connection.setRequestMethod(method);
             connection.setConnectTimeout(10_000);
-            connection.setReadTimeout(path.getPath().equals("/api/v1/mobile/ask") ? 165_000 : 60_000);
+            boolean askStream = path.getPath().equals("/api/v1/mobile/ask");
+            if (askStream) connection.setRequestProperty("Accept", "text/event-stream");
+            connection.setReadTimeout(askStream ? 165_000 : 60_000);
             connection.setRequestProperty("X-Client-Version", "bioradar-mobile/1.0");
             if (!token.isEmpty()) connection.setRequestProperty("Authorization", "Bearer " + token);
             if (method.equals("POST")) {
@@ -289,6 +291,10 @@ final class MobileApi {
             String mime = contentType == null ? "" : contentType.split(";", 2)[0].toLowerCase(Locale.ROOT);
             byte[] payload;
             try (InputStream stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream()) {
+                if (askStream && status == 200 && mime.equals("text/event-stream")) {
+                    readAsk(id, stream);
+                    return;
+                }
                 payload = readResponse(stream);
             }
             JSONObject reply = new JSONObject().put("status", status);
@@ -349,6 +355,28 @@ final class MobileApi {
             || !("GET".equals(method) || "POST".equals(method))) {
             throw new IllegalArgumentException("Invalid API URL");
         }
+    }
+
+    private void readAsk(String id, InputStream stream) throws Exception {
+        java.io.BufferedReader reader = new java.io.BufferedReader(
+                new java.io.InputStreamReader(stream, StandardCharsets.UTF_8));
+        int size = 0;
+        String line;
+        while ((line = reader.readLine()) != null) {
+            size += line.length() + 1;
+            if (size > MAX_RESPONSE_BYTES) throw new IOException("Response too large");
+            if (!line.startsWith("data:")) continue;
+            JSONObject item = new JSONObject(line.substring(5));
+            String kind = item.getString("kind");
+            if (kind.equals("result") || kind.equals("error")) {
+                JSONObject body = kind.equals("result") ? item.getJSONObject("body")
+                        : new JSONObject().put("message",item.optString("message")).put("status","error");
+                deliver(id, new JSONObject().put("status",item.optInt("status",200)).put("body",body.toString()));
+                return;
+            }
+            deliver(id, new JSONObject().put("partial",item));
+        }
+        throw new IOException("Incomplete answer");
     }
 
     private static byte[] readResponse(InputStream stream) throws IOException {

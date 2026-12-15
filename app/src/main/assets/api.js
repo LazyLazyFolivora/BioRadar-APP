@@ -41,7 +41,7 @@ const mobileApi = (() => {
     }
   }
 
-  async function transport(base, route, method, body, token, signal) {
+  async function transport(base, route, method, body, token, signal, onFrame) {
     const timeout = route === prefix + '/ask' ? 170000 : 65000;
     if (signal?.aborted) throw new DOMException('请求已取消', 'AbortError');
     if (window.AndroidMobile) {
@@ -63,6 +63,7 @@ const mobileApi = (() => {
           reject(new Error('请求超时，请重试。'));
         }, timeout + 5000);
         callbacks.set(id, response => {
+          if (response.partial) { onFrame?.(response.partial); return; }
           cleanup();
           resolve(response);
         });
@@ -180,10 +181,10 @@ const mobileApi = (() => {
     window.dispatchEvent(new Event('bio-session-expired'));
   }
 
-  async function remote(base, token, path, params, body, signal) {
+  async function remote(base, token, path, params, body, signal, onFrame) {
     const query = new URLSearchParams(params || {}).toString();
     const route = prefix + path + (query ? '?' + query : '');
-    const reply = await transport(base, route, body ? 'POST' : 'GET', body, token, signal);
+    const reply = await transport(base, route, body ? 'POST' : 'GET', body, token, signal, onFrame);
     if (reply.error) throw new Error(reply.error);
     if (reply.exported) return { status: 'normal', data: { exported: true } };
     if (reply.status === 401 || reply.status === 403) {
@@ -443,7 +444,7 @@ const mobileApi = (() => {
       }
       return '';
     },
-    async request(path, { params, body, signal } = {}) {
+    async request(path, { params, body, signal, onFrame } = {}) {
       if (connection?.campus) await restoreCampus();
       const session = connection;
       const demo = demoMode;
@@ -451,7 +452,7 @@ const mobileApi = (() => {
       if (session !== connection || demo !== demoMode) throw new Error('连接已切换，请重试。');
       if (session) {
         try {
-          return await remote(session.origin, session.token, path, params, body, signal);
+          return await remote(session.origin, session.token, path, params, body, signal, onFrame);
         } catch (error) {
           if (error.httpStatus === 401) expireSession(session);
           throw error;

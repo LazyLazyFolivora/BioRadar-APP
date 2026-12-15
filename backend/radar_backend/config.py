@@ -137,6 +137,13 @@ class Settings(BaseSettings):
         if self.running_jobs_per_user >= self.running_jobs_limit:
             raise ValueError("Reserve running task capacity for other users")
         self.mcp_student_token = SecretStr(normalize_mcp_token(self.mcp_student_token.get_secret_value()))
+        service = self.app_service_token.get_secret_value().strip()
+        if service and (service.lower().startswith("bearer ") or any(c.isspace() for c in service)
+                        or service.startswith("BIORADAR_")):
+            raise ValueError("Use only the raw hosted service credential")
+        if service and any(k.lower()=="authorization" and v.strip()=="Bearer "+service
+                           for k,v in self.effective_mcp_headers().items()):
+            raise ValueError("Student and hosted service credentials must be distinct")
         if not self.database_url.startswith("postgresql+psycopg://"):
             raise ValueError("Only PostgreSQL via psycopg is supported")
         if self.llm_mode == "deepseek":

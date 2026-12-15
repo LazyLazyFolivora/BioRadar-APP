@@ -38,7 +38,7 @@ class QuietHandler(SimpleHTTPRequestHandler):
 def check_data():
     data = json.loads((ROOT / "backend/config/dashboard.json").read_text(encoding="utf-8"))
     boards = {b["id"]: b for b in data["boards"]}
-    assert [len(boards[k]["records"]) for k in ["cn1", "cn2", "combo", "fda"]] == [247, 173, 70, 237]
+    assert [len(boards[k]["records"]) for k in ["cn1", "cn2", "combo", "fda"]] == [247, 173, 70, 238]
     for b in boards.values():
         ids = {r["id"] for r in b["records"]}
         assert len(ids) == len(b["records"])
@@ -60,8 +60,16 @@ def check_data():
     assert len(graph["nodes"]) == 48 and len(graph["edges"]) == 34
     for e in graph["edges"]:
         assert len(set(e["ids"])) == e["count"]
-    assert boards["fda"]["total"] == 238
-    assert len([r for r in boards["fda"]["records"] if r["year"] == '2025']) == 45
+    fda = boards["fda"]
+    assert fda["total"] == len(fda["records"]) == 238
+    assert [len(group) for group in fda["panels"][0]["drill"]] == [50, 37, 55, 50, 46]
+    latest = {r["name"]: dict(r["fields"]) for r in fda["records"] if r["year"] == "2025"}
+    assert len(latest) == 46
+    assert latest["Wayrilz"]["活性成分"] == "rilzabrutinib"
+    assert latest["Qfitlia"]["孤儿药"] == "是"
+    for r in fda["records"]:
+        fields = dict(r["fields"])
+        assert all(fields[k] for k in ("适应症（中文）", "疾病领域", "细分领域", "剂型（规范）", "给药途径"))
     return data
 
 
@@ -183,7 +191,18 @@ def main():
             page.keyboard.press('Escape')
             # Integration inside the actual app and browser/native back hook.
             assert len(requests) == 1, requests
-            page.goto(url + '/index.html')
+            held = []
+            page.route('**/radar/dashboard', lambda route: held.append(route), times=1)
+            page.set_viewport_size(dict(width=390, height=844))
+            page.goto(url + '/index.html', wait_until='domcontentloaded')
+            page.locator('#launchScreen').wait_for()
+            page.screenshot(path=str(out / 'launch.png'))
+            assert page.locator('#launchScreen').is_visible()
+            assert len(held) == 1 and len(requests) == 2
+            held.pop().continue_()
+            page.locator('#launchScreen').wait_for(state='hidden')
+            assert not page.locator('#radarDashboard .db-loading').count()
+            page.wait_for_function("async () => !!(await caches.match('/api/v1/mobile/radar/dashboard'))")
             page.wait_for_function("() => typeof switchTab === 'function'")
             page.evaluate("closeSettings()")
             page.locator('.situation-banner').first.click()
@@ -258,6 +277,33 @@ def main():
             page.locator('.db-tab').first.click()
             page.wait_for_timeout(450)
             assert not page.evaluate("document.getAnimations().some(a=>a.playState==='running' && a.effect?.target?.closest('.db-root'))")
+            # Offline restart: the public snapshot includes all four boards and their drilldowns.
+            page.route('**/radar/dashboard', lambda route: route.abort(), times=1)
+            page.reload()
+            page.locator('#launchScreen').wait_for(state='hidden')
+            page.evaluate("closeSettings()")
+            for board, count in [('cn1',5), ('cn2',9), ('combo',3), ('fda',10)]:
+                page.evaluate("id => switchTab('radar', id)", board)
+                assert page.locator('#radarDashboard .db-panel').count() == count
+                assert not page.locator('#radarDashboard .db-loading').count()
+            assert len(requests) == 6
+            page.get_by_role('button', name='刷新', exact=True).click()
+            page.wait_for_function("() => !document.querySelector('#radarDashboard .db-note button')")
+            assert len(requests) == 7
+            # Skipping a slow cold start still reuses the original in-flight request.
+            page.evaluate("caches.delete('bioradar-public-dashboard-v1')")
+            page.route('**/radar/dashboard', lambda route: held.append(route), times=1)
+            page.reload(wait_until='domcontentloaded')
+            page.locator('#launchSkip').click()
+            page.evaluate("closeSettings();switchTab('radar','fda')")
+            assert len(held) == 1 and len(requests) == 8
+            held.pop().continue_()
+            page.locator('#radarDashboard .db-panel').first.wait_for()
+            assert page.locator('#radarDashboard .db-panel').count() == 10
+            assert len(requests) == 8
+            page.evaluate("refreshConnection(); closeSettings(); switchTab('radar','combo')")
+            assert page.locator('#radarDashboard .db-panel').count() == 3
+            assert len(requests) == 8
             assert not errors, errors
             browser.close()
             print(json.dumps(dict(status='passed', widths=[320, 412, 1280], boards=4, charts=27, errors=errors)))

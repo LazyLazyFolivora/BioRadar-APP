@@ -91,7 +91,8 @@ class SubscriptionRequest(BaseModel):
 
 
 class FeedbackRequest(BaseModel):
-    mark: Literal["useful", "useless", "known"] | None
+    mark: Literal["useful", "useless", "known", "wrong"] | None
+    card_id: str | None = Field(None,max_length=160)
 
 
 def mobile_router(db, config, contents, topics):
@@ -655,7 +656,13 @@ def mobile_router(db, config, contents, topics):
     def feedback(doc_id: UUID, payload: FeedbackRequest, owner: User):
         contents.detail(str(doc_id), owner, include_withdrawn=True)
         with db.session.begin() as session:
+            from .card_feedback import queue_feedback
             previous=session.get(DocumentFeedback,(owner,str(doc_id)))
+            delivery = queue_feedback(session, owner, str(doc_id), payload.mark, payload.card_id)
+            if payload.mark == "wrong" and not delivery:
+                raise HTTPException(422, "请选择快讯中需要核查的原卡")
+            if payload.mark == "wrong" and (not previous or previous.mark != "wrong"):
+                session.add(ReadingEvent(user_id=owner,content_id=str(doc_id),kind="report"))
             if payload.mark in ("useful","useless") and (not previous or previous.mark!=payload.mark):
                 session.add(ReadingEvent(user_id=owner, content_id=str(doc_id), kind="positive" if payload.mark=="useful" else "negative"))
             session.execute(

@@ -71,6 +71,8 @@ def project_cards(cards):
         "rec_features": cards[0].get("rec_features") if cards else None,
         "subtags": sorted({value for card in cards
                            if isinstance(value := (card.get("topic_fields") or {}).get("subtag"), str) and value}),
+        "original_event_date": next((str(c["event_time"])[:10] for c in cards
+                                       if c.get("_backfill") and c.get("event_time")), None),
         "backfill": any(bool(c.get("_backfill")) for c in cards),
         "entity_tags": list(tags.values()),
         "unlinked_mentions": mentions,
@@ -110,6 +112,7 @@ def public_metadata(data, read_at=None):
             except (ValueError, KeyError, TypeError):
                 pass  # An absent/invalid timestamp cannot establish that a comment is new.
     return {
+        "original_event_date": data.get("original_event_date"),
         "backfill": bool(data.get("backfill")),
         "subtags": data.get("subtags", []),
         "entity_tags": data.get("entity_tags", []),

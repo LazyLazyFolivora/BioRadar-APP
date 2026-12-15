@@ -193,6 +193,52 @@ class ProductionTests(unittest.TestCase):
             assert session.get(Content, cid).status == "withdrawn"
             assert session.scalar(sa.select(Notification.kind)) == "withdrawal"
 
+    def test_feedback_outbox_idempotent_retry(self):
+        from radar_backend.card_feedback import queue_feedback, reserve, done
+        from radar_backend.storage import CardFeedbackDelivery, Content, ContentCitation, ContentRevision
+        db=self.jobs.db
+        cid=str(uuid4())
+        with db.session.begin() as session:
+            session.add(Content(id=cid,kind="brief",source="platform",requested_at=now(),
+                                published_at=now(),dedupe_key="feedback"))
+            session.flush()
+            session.add(ContentRevision(content_id=cid,revision=1,title="标题",summary="摘要",
+                                        body="正文",sections_json=[]))
+            session.flush()
+            for number in (1,2):
+                session.add(ContentCitation(content_id=cid,revision=1,citation_no=number,
+                    upstream_card_id=f"crd_{number}",upstream_card_revision="1",result_nature="fact",
+                    snapshot_json={}))
+            session.flush()
+            assert not queue_feedback(session,"owner",cid,"wrong","crd_3")
+            assert not queue_feedback(session,"owner",cid,"wrong")
+            key=queue_feedback(session,"owner",cid,"wrong","crd_2")
+            assert key and queue_feedback(session,"owner",cid,"wrong","crd_2")==key
+        first=reserve(db)
+        assert first["card_id"]=="crd_2" and not reserve(db)
+        with db.session.begin() as session:
+            session.get(CardFeedbackDelivery,key).due=now()-timedelta(seconds=1)
+        assert reserve(db)==first
+        done(db,key)
+        assert not reserve(db)
+
+    def test_backfill_excluded_from_ack_and_live_rank(self):
+        from unittest.mock import patch
+        from radar_backend.storage import UpstreamCardState
+        from radar_backend.sync import cursor_state
+        from radar_backend.card_contract import CARD_V13
+        db = self.jobs.db
+        base = dict(card(1), column_rank=5)
+        historical = dict(card(2),schema_version=CARD_V13,_backfill=True)
+        with patch("radar_backend.sync.card_validator") as validator:
+            validator.return_value.iter_errors.side_effect=lambda c: iter(())
+            batch = [base, historical, dict(historical,card_id="c1",seq=3,column_rank=1)]
+            ingest_page(db,"ns","test",0,page(0,batch))
+        assert cursor_state(db,"ns","test")== (1,0)
+        with db.session() as session:
+            assert session.get(UpstreamCardState,("ns","c1")).payload["column_rank"]==5
+            assert session.get(UpstreamCardState,("ns","c2")).last_seq==0
+
     def test_frontline_manual_only(self):
         from fastapi import HTTPException
 

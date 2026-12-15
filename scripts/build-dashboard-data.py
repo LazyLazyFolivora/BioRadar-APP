@@ -187,12 +187,41 @@ def cn2(w):
 
 def fda(w, details):
     records = []
-    for y in range(2021, 2026):
+    summary = details["疾病领域5年汇总"]
+    groups = {}
+    for row in table(summary, 2, summary.max_row):
+        key = (clean(row[0]), clean(row[1] or row[2]))
+        if key in groups:
+            raise ValueError(f"重复的 FDA 分类记录 {key}")
+        groups[key] = row
+    biosimilars = table(details["生物类似药"], 2, 6)
+    overview = table(w["FDA审评五年总览"], 2, 6)
+    channels = table(w["特殊审评通道"], 2, 6)
+    efficiency = table(w["审评效率三项指标"], 2, 6)
+    for index, y in enumerate(range(2021, 2026)):
         s = details[f"{y}年新药"]
         headers = [clean(c.value) for c in s[1]]
-        for i, r in enumerate(table(s, 2, s.max_row), 2):
-            if r[0] is not None:
-                records.append(record(f"fda-{y}-{i}", r[2] or r[3], zip(headers, r), year=str(y)))
+        rows = [r for r in table(s, 2, s.max_row) if r[0] is not None]
+        for i, r in enumerate(rows, 2):
+            key = (str(y), clean(r[2] or r[3]))
+            group = groups.pop(key, None)
+            if not group or [group[j] for j in (2, 3, 5, 8)] != [r[3], r[6], r[7], r[5]]:
+                raise ValueError(f"FDA 年表与疾病领域汇总不一致 {key}")
+            fields = list(zip(headers, r))
+            fields.extend([("细分领域", group[4]), ("剂型（规范）", group[6]), ("给药途径", group[7])])
+            records.append(record(f"fda-{y}-{i}", key[1], fields, year=str(y)))
+        totals = overview[index]
+        counts = [sum(r[j] == "是" for r in rows) for j in range(8, 17)]
+        accelerated = sum("是" in r[10:14] for r in rows)
+        if (clean(totals[0]) != str(y) or totals[1:4] != [len(rows), sum(r[6] == "肿瘤" for r in rows),
+                                                           sum(r[6] == "非肿瘤" for r in rows)]
+                or totals[6:9] != [*counts[:2], accelerated]
+                or totals[9:11] != biosimilars[index][1:3]
+                or channels[index][1:5] != counts[2:6]
+                or efficiency[index][1:7:2] != counts[6:]):
+            raise ValueError(f"{y} 年 FDA 逐药统计与图表底表不一致")
+    if groups:
+        raise ValueError(f"FDA 汇总存在未匹配记录 {list(groups)}")
     panels = []
     specs = [("FDA审评五年总览", "stack", 2, 6, 0, [2, 3]),
              ("历年新药批准数量", "bar", 2, 15, 0, [1]),
@@ -227,17 +256,18 @@ def fda(w, details):
             p["series"][0]["values"] = [series[0][1][i] for i in order]
         panels.append(p)
     return dict(id="fda", title="FDA 新药审评五年纵览", subtitle="规模与总量 · 创新成色 · 产品结构",
-                period="2021—2025", total=238, unit="款新药", records=records,
-                metrics=[["五年批准新药", 238], ["同类首创", 111], ["孤儿药", 123], ["至少一种加速通道", 163]],
-                panels=panels, notes=["统计采用《图表底表 V1》的 238 款口径；现有逐药明细文件共 237 条。",
-                    "2025 年汇总口径包含 Wayrilz；现有逐药名单尚未收录其修订明细。2025 年统计为 46 款、可查明细 45 条。",
-                    "疾病领域沿用提供的中文归类；审批通道可重叠，不能将各通道数量直接相加作为药品总量。"])
+                period="2021—2025", total=len(records), unit="款新药", records=records,
+                metrics=[[label, sum(row[col] for row in overview)] for label, col in
+                         [("五年批准新药", 1), ("同类首创", 6), ("孤儿药", 7), ("至少一种加速通道", 8)]],
+                coverage_note=f"五年共 {len(records)} 款新药，均可查看逐药明细。",
+                panels=panels, notes=["2012—2020 年仅提供年度汇总。",
+                    "疾病领域沿用提供的中文归类。审批通道可重叠，不能将各通道数量直接相加作为药品总量。"])
 
 
 def build(source):
     files = ["2021-2025年获批1类新药数据-v5.xlsx", "2021-2026中国获批上市复方药物-v6.xlsx",
              "2类药品获批截图原生图与数据.xlsx", "FDA审评五年纵览_图表底表-V1.xlsx",
-             "FDA_CDER新药审批数据_2021-2025.xlsx"]
+             "FDA_CDER新药审批数据_2021-2025_总表.xlsx"]
     books = [load_workbook(source / name, read_only=True, data_only=True) for name in files]
     try:
         boards = [cn1(books[0]), cn2(books[2]), combo(books[1]), fda(books[3], books[4])]
@@ -264,7 +294,6 @@ def main():
     args = parser.parse_args()
     payload = build(args.source)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    payload["boards"][-1]["coverage_note"] = "五年汇总 238 款 · 可查逐药名单 237 条。2025 年汇总为 46 款，现有名单为 45 条。"
     temporary = args.output.with_suffix(args.output.suffix + ".tmp")
     temporary.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False), encoding="utf-8")
     temporary.replace(args.output)

@@ -483,3 +483,13 @@ class Database:
 
     def close(self):
         self.engine.dispose()
+
+
+class CardFeedbackDelivery(Base):
+    __tablename__ = "card_feedback_deliveries"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    card_id: Mapped[str] = mapped_column(String(160))
+    verdict: Mapped[str] = mapped_column(String(10))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    due: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    delivered: Mapped[bool] = mapped_column(default=False)

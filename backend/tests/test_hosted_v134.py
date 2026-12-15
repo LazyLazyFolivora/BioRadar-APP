@@ -43,6 +43,7 @@ class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
             if request.url.path.endswith("/ask"):
                 return httpx.Response(200, headers={"Content-Type": "text/event-stream"}, text=(
                     'event: session\ndata: {"session_id":"ask-1"}\n\n'
+                    'event: delta\ndata: {"text":"hello"}\n\n'
                     'event: result\ndata: ' + json.dumps({"answer_blocks": [],
                         "citations": [{"id": "c1", "version_id": "a" * 64}], "coverage_statement": "Mock only"}) + '\n\n'
                     'event: done\ndata: {"status":"completed"}\n\n'
@@ -71,6 +72,13 @@ class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
             assert client.post(prefix + "/ask", json={"query": "未登录"}).status_code == 401
             answer = client.post(prefix + "/ask", headers=owner, json={"query": "ADC", "user_id": "owner-b"})
             assert answer.status_code == 200
+            stream = client.post(prefix + "/ask", headers={**owner,"Accept":"text/event-stream"},
+                                 json={"query":"ADC"})
+            assert stream.headers["content-type"].startswith("text/event-stream")
+            frames = [json.loads(line[5:]) for line in stream.text.splitlines() if line.startswith("data:")]
+            assert frames[0]["kind"] == "progress" and "session_id" not in frames[0]
+            assert frames[1] == {"kind":"delta","text":"hello"}
+            assert frames[-1]["kind"] == "result" and "follow_token" not in stream.text
             citation = answer.json()["data"]["citations"][0]
             denied = client.post(prefix + "/provenance/hosted", headers={"Authorization": token(settings, "owner-b")},
                                  json={"version_id": citation["version_id"], "proof": citation["provenance_proof"]})
@@ -81,7 +89,7 @@ class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
             listed = client.get(prefix + "/custom-topics?user_id=owner-b", headers=owner).json()["data"]["items"]
             assert [item["topic_id"] for item in listed] == ["public", "topic-a"]
             assert client.get(prefix + "/custom-topics/topic-b", headers=owner).status_code == 404
-        assert len(seen) == 5
+        assert len(seen) == 6
 
 
     async def test_ask_rejects_incomplete_stream_and_unavailable_service_credentials(self):
@@ -164,6 +172,21 @@ class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
         assert [request.url.path for request in requests] == ["/api/v1/upstream/updates", "/api/v1/upstream/updates/ack"]
 
 
+    async def test_feedback_uses_student_token_only(self):
+        from radar_backend.card_feedback import deliver
+        settings = Settings(_env_file=None,auth_secret="test-secret-"+"x"*36,
+                            mcp_url="http://cards.test/mcp",mcp_student_token="student",
+                            app_service_token="hosted",editorial_consumer="app")
+        def upstream(request):
+            assert request.headers["authorization"]=="Bearer student"
+            assert request.url.path=="/api/v1/upstream/cards/feedback"
+            body=json.loads(request.content)
+            assert body["consumer_id"]=="app" and body["verdict"]=="wrong"
+            assert "user_id" not in body
+            return httpx.Response(200,json={"ok":True})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as client:
+            await deliver(client,settings,dict(card_id="crd_a",verdict="wrong",idempotency_key="test"))
+
     async def test_visual_review_only_attaches_requested_cited_section(self):
         settings = Settings(_env_file=None, auth_secret="test-secret-" + "x" * 36, llm_mode="openai",
                             llm_base_url="https://model.test/v1", llm_model="test")
@@ -189,3 +212,15 @@ class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
                         await visual_review.choose_media(SimpleNamespace(settings=settings, headers=dict), draft, [card]),
                         expected,
                     )
+
+
+def test_topic_request_period_and_token_separation():
+    from pydantic import ValidationError
+    import pytest
+    from radar_backend.hosted_upstream import ResearchRequest
+    assert "仅生成一次" in ResearchRequest(query="问题",period="once").instruction()
+    assert "每月刷新" in ResearchRequest(query="问题",period="monthly").instruction()
+    assert ResearchRequest(query="原问题").instruction()=="原问题"
+    with pytest.raises(ValidationError,match="distinct"):
+        Settings(_env_file=None,auth_secret="test-secret-"+"x"*36,mcp_student_token="same",
+                 app_service_token="same")

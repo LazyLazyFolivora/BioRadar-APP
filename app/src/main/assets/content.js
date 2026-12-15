@@ -504,7 +504,7 @@ function generatedArticleCard(item, {column, searchPosition = 0} = {}) {
     node('strong', 'content-title', item.title),
     node('span', 'content-preview', item.lead || item.summary),
     node('span', 'content-tags', item.withdrawn ? pill('已撤回', 'clue') : item.has_correction && pill('已更正', 'clue'), item.is_demo && pill('合成测试', 'clue'),
-      item.backfill && pill('近 14 天'), item.verify_status === 'supported' ? pill('核验支持', 'fact') : checkBadge(item.verify_status),
+      item.backfill && pill('近 14 天回补 '+(item.original_event_date||'')), item.verify_status === 'supported' ? pill('核验支持', 'fact') : checkBadge(item.verify_status),
       category && category !== selected && pill(category), item.card_kind === 'lead' && pill('前沿线索·未核', 'clue'),
       item.preprint_notice && pill('预印本，未经同行评议', 'clue'),
       ...list(item.tags).filter(t => t !== category && t !== selected).slice(0,3).map(t => pill(t))),
@@ -820,6 +820,17 @@ async function openGeneratedArticle(id, report = false) {
       dialog.append(button('关闭', () => dialog.close ? dialog.close() : dialog.remove()),
         ...article.evidence_sections.map(group => node('section','article-section',
           node('h3','',group.title),...list(group.lines).map(line => node('p','content-paragraph',line)))));
+      for(const ref of list(article.citations).filter(c=>c.card_id?.startsWith('crd_'))) {
+        dialog.append(button('事实报错 · '+ref.label+' ['+ref.citation_no+']',async event=>{
+          const control=event.currentTarget;
+          control.disabled=true;
+          try {
+            await mobileApi.request('/docs/'+encodeURIComponent(id)+'/feedback',
+              {body:{mark:'wrong',card_id:ref.card_id}});
+            control.textContent='已提交核查';
+          } catch(error) { control.disabled=false; toast(message(error)); }
+        },'text-button'));
+      }
       if (sources) dialog.append(sources);
       dialog.onclose = () => dialog.remove();
       target.append(dialog);

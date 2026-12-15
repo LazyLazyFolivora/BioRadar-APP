@@ -13,10 +13,24 @@
 <script defer src="api.js"></script>
 <script defer src="content.js"></script>
 <script defer src="library.js"></script>
+<link rel="stylesheet" href="brief.css" />
+<script defer src="brief.js"></script>
 <script defer src="reader-flow.js"></script>
 <script defer src="app.js"></script>
 </head>
 <body>
+<section id="launchScreen" aria-label="启动药研雷达">
+  <div class="launch-brand">
+    <img src="bioradar-logo.svg" alt="" width="84" height="84">
+    <strong>药研雷达</strong>
+    <span>BioRadar</span>
+  </div>
+  <div class="launch-state">
+    <div class="launch-track" aria-hidden="true"></div>
+    <p role="status">正在加载四个态势看板…</p>
+    <button type="button" id="launchSkip">先进入首页</button>
+  </div>
+</section>
 
 
 <div class="stage">
@@ -121,8 +135,8 @@
             </div>
             <div class="segment-wrap">
               <div class="segment-control">
-                <button class="seg-btn active" id="modeQuery" onclick="setAiMode('query')">查数问图</button>
-                <button class="seg-btn" id="modeDeep" onclick="setAiMode('deep')">深度研判</button>
+                <button class="seg-btn active" id="modeQuery" onclick="setAiMode('query')">常规问询</button>
+                <button class="seg-btn" id="modeDeep" onclick="setAiMode('deep')">深度调研</button>
               </div>
             </div>
             <div class="chat-feed" id="chatFeed">

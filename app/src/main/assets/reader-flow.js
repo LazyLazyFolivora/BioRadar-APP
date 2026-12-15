@@ -170,19 +170,22 @@ function hostedJobKey() {
   return 'hostedTopicJobs:' + mobileApi.serverOrigin + ':' + mobileApi.accountId;
 }
 
-function openHostedTopicComposer(initial = '') {
-  const serial = openContentPanel('定制专题');
+function openHostedTopicComposer(initial = '', once = false) {
+  const serial = openContentPanel(once ? '深度调研' : '定制专题');
+  const period = node('select','form-field');
+  period.append(new Option('仅生成一次专报','once'),new Option('每周刷新','weekly'),new Option('每月刷新','monthly'));
+  period.value = once ? 'once' : 'weekly';
   const query = node('textarea', 'form-field');
   query.rows = 5; query.maxLength = 4000; query.value = initial;
   query.placeholder = '例如：持续跟踪 ADC 新药的临床进展，每月汇总一次';
   const status = node('p', 'notice content-form-status');
   status.setAttribute('role', 'status');
-  const submit = button('提交定制', async () => {
+  const submit = button(once ? '生成专报' : '提交定制', async () => {
     if (!query.value.trim()) { status.textContent = '请填写需要追踪的主题。'; query.focus(); return; }
     submit.disabled = true;
     const key = hostedJobKey();
     try {
-      const result = await mobileApi.request('/custom-topics', {body:{query:query.value.trim()}});
+      const result = await mobileApi.request('/custom-topics', {body:{query:query.value.trim(),period:period.value}});
       if (key !== hostedJobKey()) return;
       const pending = list(mobileApi.readLocal(key, []));
       try { mobileApi.writeLocal(key, [result.data.job_id, ...pending].slice(0, 30)); }
@@ -192,7 +195,7 @@ function openHostedTopicComposer(initial = '') {
       if (current('content', serial)) { status.textContent = message(error); submit.disabled = false; }
     }
   }, 'primary-btn');
-  $('contentBody').replaceChildren(libraryField('追踪需求', query, 'hostedTopicQuery'), submit, status);
+  $('contentBody').replaceChildren(libraryField('调研需求', query, 'hostedTopicQuery'), libraryField('更新频率',period,'hostedPeriod'), submit, status);
 }
 
 function hostedResultBlocks(result, showCoverage = true) {
@@ -230,7 +233,11 @@ async function openHostedTopic(id, title) {
   try {
     const {data} = await mobileApi.request('/custom-topics/' + encodeURIComponent(id));
     if (!current('content', serial)) return;
-    const blocks = hostedResultBlocks(data.result);
+    const blocks = data.result ? [renderRadarBrief(data.result, data.title||title,
+      ref=>openProvenance(ref.version_id,ref.provenance_proof))] : [];
+    if (data.result && !data.trigger?.period && data.query) {
+      blocks.push(button('基于此问题创建周期专题',()=>openHostedTopicComposer(data.query),'text-button'));
+    }
     libraryBody(body,
       data.trigger?.on_new_card && node('p', 'inline-status', '有匹配的新卡片时更新'),
       data.trigger?.period && node('p', 'inline-status', data.trigger.period === 'weekly' ? '每周更新' : '每月更新'),
@@ -286,7 +293,7 @@ function mountHostedTopics(target, serial) {
         catch (_) { /* Keep the list readable even if browser storage is unavailable. */ }
       }
       libraryBody(target, ...working.map(({data}) => node('p', 'notice', data.status === 'failed'
-        ? (data.error || '专题创建失败') : '正在创建定制专题…')),
+        ? (data.error || '调研失败') : data.progress?.message || data.stage || '正在生成调研专报…')),
       jobs.some(job => !job) && notice('部分专题进度暂不可用。'),
       ...own.map(topic => node('article', 'card content-article',
         button(topic.title, () => openHostedTopic(topic.topic_id, topic.title), 'text-button content-title'))));

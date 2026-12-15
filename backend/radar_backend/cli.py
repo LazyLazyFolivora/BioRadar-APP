@@ -137,6 +137,9 @@ async def worker(jobs, pipeline, topics, *, once: bool, schedule: bool):
     if schedule and not once:
         tasks.append(asyncio.create_task(schedule_loop()))
         tasks.append(asyncio.create_task(calendar_loop()))
+        if settings.upstream_consumer_id or settings.editorial_consumer:
+            from .card_feedback import feedback_loop
+            tasks.append(asyncio.create_task(feedback_loop(jobs)))
         if settings.editorial_consumer:
             from .production import production_loop
             tasks.append(asyncio.create_task(production_loop(jobs)))

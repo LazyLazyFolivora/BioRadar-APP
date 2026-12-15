@@ -8,6 +8,8 @@ window.BioDashboard = (() => {
     '#d9de70', '#ec947b', '#63bfa9', '#d6a6ef', '#90b9d5', '#c6a779', '#edb7cc', '#8ed3d3', '#c3c8e4', '#a2ca83', '#dbbc97'];
   let payload, geo, loading, geoLoading, cacheKey, root, selected, observer, resizeTimer, modal, revealObserver;
   let generation = 0;
+  let prepared, saved;
+  const snapshotCache = 'bioradar-public-dashboard-v1';
   const history = [];
   let opener;
   const el = (tag, cls, text) => {
@@ -41,58 +43,106 @@ window.BioDashboard = (() => {
   }
   function release() {
     ++generation;
-    loading = payload = cacheKey = null;
+    loading = payload = prepared = saved = cacheKey = null;
     observer?.disconnect(); revealObserver?.disconnect(); clearTimeout(resizeTimer);
     closeAll();
     if (root) { delete root.dataset.ready; root.replaceChildren(); }
   }
-  function publication(source) {
+  function validate(data) {
+    if (data?.schema_version !== 1 || !Array.isArray(data.boards) || !data.boards.length
+      || data.boards.some(b => !Array.isArray(b.panels) || !Array.isArray(b.records))) {
+      throw Error('看板数据版本不匹配，请更新应用或联系管理员');
+    }
+    return data;
+  }
+
+  function currentSource() {
+    const source = mobileApi.dashboardSource();
     if (source.key !== cacheKey) { release(); cacheKey = source.key; }
+    return source;
+  }
+  function prepare(source) {
+    if (!geoLoading) {
+      geoLoading = json('china.json').then(map => {
+        if (!window.d3) throw Error('图表组件加载失败，请重新启动应用');
+        // GeoAtlas uses RFC 7946 ring order, opposite to D3 for small polygons.
+        map.features.forEach(feature => {
+          if (d3.geoArea(feature) > 2 * Math.PI) {
+            const polygons = feature.geometry.type === 'Polygon' ? [feature.geometry.coordinates] : feature.geometry.coordinates;
+            polygons.forEach(polygon => polygon.forEach(ring => ring.reverse()));
+          }
+        });
+        return map;
+      }).catch(error => { geoLoading = null; throw error; });
+    }
     if (!loading) {
-      const request = Promise.resolve().then(source.load).then(data => {
-        if (data?.schema_version !== 1 || !Array.isArray(data.boards) || !data.boards.length
-          || data.boards.some(b => !Array.isArray(b.panels) || !Array.isArray(b.records))) {
-          throw Error('看板数据版本不匹配，请更新应用或联系管理员');
-        }
-        return data;
-      }).catch(error => {
-        if (loading === request) loading = null;
-        throw error;
-      });
+      const request = Promise.all([Promise.resolve().then(source.load).then(validate), geoLoading])
+        .then(values => {
+          if (loading === request) {
+            prepared = values;
+            saved = null;
+            // Persist successful retries as well as the initial load.
+            if (document.getElementById('launchScreen')) saveSnapshot(source, values[0]).catch(() => {});
+          }
+          return values;
+        }).catch(error => {
+          if (loading === request) loading = null;
+          throw error;
+        });
       loading = request;
     }
     return loading;
   }
+
+  // Only the public publication is persisted. No tokens, account data or private feeds.
+  const snapshotKey = source => new URL('/api/v1/mobile/radar/dashboard', source.key).href;
+  async function saveSnapshot(source, data) {
+    const cache = await window.caches.open(snapshotCache);
+    if (prepared?.[0] === data) await cache.put(snapshotKey(source), new Response(JSON.stringify(data)));
+  }
+  async function readSnapshot(source) {
+    try {
+      const cache = await window.caches.open(snapshotCache);
+      const response = await cache.match(snapshotKey(source));
+      if (!response || prepared) return false;
+      const values = [validate(await response.json()), await geoLoading];
+      if (cacheKey !== source.key || prepared) return false;
+      saved = values;
+      return true;
+    } catch { return false; } // Storage can be unavailable in restricted WebViews.
+  }
+  async function preload() {
+    const source = currentSource();
+    const fresh = prepare(source).then(() => true, () => false);
+    const local = readSnapshot(source);
+    // Use the first success. A cache miss alone must not dismiss the launch screen.
+    if (!await Promise.race([fresh, local])) await Promise.all([fresh, local]);
+  }
+
   async function mount(target, focus) {
-    if (root === target && root.dataset.ready) {
+    const source = currentSource();
+    if (root === target && root.dataset.ready && (!prepared || payload === prepared[0])) {
       if (focus && focus !== selected && payload.boards.some(b => b.id === focus)) {
         selected = focus;
         render();
       }
       return;
     }
-    const pending = publication(mobileApi.dashboardSource());
     root = target;
     const ticket = ++generation;
     root.classList.add('db-root');
-    const status = el('p', 'db-loading', '正在加载态势数据…'); status.setAttribute('role', 'status');
-    root.replaceChildren(status);
     try {
-      if (!geoLoading) geoLoading = json('china.json').catch(error => { geoLoading = null; throw error; });
-      const values = await Promise.all([pending, geoLoading]);
+      let values = prepared || saved;
+      if (!values) {
+        const status = el('p', 'db-loading', '正在加载态势数据…');
+        status.setAttribute('role', 'status');
+        root.replaceChildren(status);
+        values = await prepare(source);
+      }
       if (ticket !== generation) return;
       [payload, geo] = values;
-      if (!window.d3 || payload.schema_version !== 1) throw Error('看板版本不匹配，请更新应用');
       if (focus && payload.boards.some(b => b.id === focus)) selected = focus;
       if (!payload.boards.some(b => b.id === selected)) selected = payload.boards[0].id;
-      // GeoAtlas uses RFC 7946 ring order; D3's spherical path renderer expects
-      // the opposite order for small polygons. Reverse only complementary rings.
-      geo.features.forEach(feature => {
-        if (d3.geoArea(feature) > 2 * Math.PI) {
-          const polygons = feature.geometry.type === 'Polygon' ? [feature.geometry.coordinates] : feature.geometry.coordinates;
-          polygons.forEach(polygon => polygon.forEach(ring => ring.reverse()));
-        }
-      });
       render();
       root.dataset.ready = 'true';
       observer?.disconnect();
@@ -158,7 +208,20 @@ window.BioDashboard = (() => {
       add(card, foot); grid.append(card);
     });
     const coverage = b.coverage_note ? el('p', 'db-coverage', b.coverage_note) : null;
-    root.replaceChildren(...[tabs, masthead, metrics, actions, coverage, grid,
+    const cached = payload !== prepared?.[0] ? add(el('div', 'db-note'),
+      el('span', '', '正在显示上次保存的数据 '),
+      btn('刷新', async event => {
+        const control = event.currentTarget;
+        control.disabled = true;
+        try {
+          await prepare(currentSource());
+          if (control.isConnected) mount(root, selected);
+        } catch {
+          control.disabled = false;
+          control.textContent = '刷新失败，重试';
+        }
+      })) : null;
+    root.replaceChildren(...[tabs, cached, masthead, metrics, actions, coverage, grid,
       el('footer', 'db-footer', '药研雷达　/　BIOPHARMA INTELLIGENCE　·　资料快照，非实时统计')].filter(Boolean));
     requestAnimationFrame(redraw);
     animateEntrance();
@@ -537,7 +600,7 @@ window.BioDashboard = (() => {
       add(body, input, status, list, pager); update();
     });
   }
-  return {mount, back, release};
+  return {preload, mount, back, release};
 })();
 
 document.addEventListener('DOMContentLoaded', () => {

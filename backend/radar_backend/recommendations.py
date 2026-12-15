@@ -44,6 +44,17 @@ SEGMENTS = {
 }
 
 
+def feature_keys(data):
+    if not isinstance(data, dict):
+        return set()
+    types = data.get("look_types")
+    return {
+        key
+        for key in [data.get("focus_region"), *(types if isinstance(types, list) else [])]
+        if isinstance(key, str) and key
+    }
+
+
 def order_rows(rows, owner, segment, follows, recent, reads, anchor, interests):
     scores = []
     for row in rows:
@@ -54,9 +65,21 @@ def order_rows(rows, owner, segment, follows, recent, reads, anchor, interests):
         if not math.isfinite(rank):
             rank = 0
         base = rank * 100 if 0 < rank <= 1 else rank
+        features = getattr(row, "features", None) or {}
+        if not isinstance(features, dict):
+            features = {}
+        if not rank:
+            try:
+                position = int(features.get("subtag_rank") or features.get("column_rank") or 0)
+                base = 20 / math.sqrt(position) if position > 0 else 0
+            except (ValueError, TypeError, OverflowError):
+                base = 0
         age = max(0, (anchor - row.published_at).total_seconds() / 86400)
         score = min(100, max(0, base)) + 24 / (1 + age)
         reasons = []
+        if interests.intersection(feature_keys(features)):
+            score += 8
+            reasons.append("匹配关注地区或看点")
         if row.column_code in SEGMENTS.get(segment, set()):
             score += 6
         if (
@@ -67,6 +90,7 @@ def order_rows(rows, owner, segment, follows, recent, reads, anchor, interests):
             score += 24
             reasons.append("匹配关注主题")
         affinity = recent[row.column_code] + recent[row.subtag] + recent[row.subject]
+        affinity += sum(recent[("feature", key)] for key in feature_keys(features))
         score += max(-20, min(18, affinity))
         if affinity > 0:
             reasons.append("与近期阅读相关")
@@ -123,6 +147,7 @@ def ordered_ids(session, base, owner, anchor, interests):
             Content.published_at,
             Content.topic_id,
             ContentRevision.subject_tags.label("tags"),
+            doc["rec_features"].label("features"),
             doc["rank_score"].as_string().label("rank"),
             doc["upstream_topics"].label("topics"),
             column.label("column_code"),
@@ -147,7 +172,7 @@ def ordered_ids(session, base, owner, anchor, interests):
         )
     )
     events = (
-        select(ReadingEvent.kind, ReadingEvent.dwell_ms, column, subtag, subject)
+        select(ReadingEvent.kind, ReadingEvent.dwell_ms, column, subtag, subject, doc["rec_features"])
         .select_from(ReadingEvent)
         .join(Content, Content.id == ReadingEvent.content_id)
         .join(
@@ -167,8 +192,10 @@ def ordered_ids(session, base, owner, anchor, interests):
         .limit(300)
     )
     recent = Counter()
-    for kind, ms, col, tag, entity in session.execute(events):
+    for kind, ms, col, tag, entity, features in session.execute(events):
         weight = min(3, (ms or 0) // 15000) if kind == "dwell" else WEIGHTS.get(kind, 0)
+        for feature in feature_keys(features):
+            recent[("feature", feature)] += weight
         for key in (col, tag, entity):
             if key:
                 recent[key] += weight

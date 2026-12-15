@@ -1,0 +1,123 @@
+// Render upstream report text without inserting HTML.
+globalThis.renderRadarBrief = function renderRadarBrief(result, title, openRef) {
+  const el=(tag, value='', cls='')=>{
+    const n=document.createElement(tag);
+    n.textContent=value??'';
+    n.className=cls;
+    return n;
+  };
+  const root=el('article','','radar-brief');
+  const appendix=el('details');
+  appendix.append(el('summary','内部附录 · 数据口径、查询范围与证据核查索引'));
+  const refs=Array.isArray(result.citations)?result.citations:[];
+  const anchors=new Map();
+  function link(url,label) {
+    try {
+      const u=new URL(url);
+      if(['http:','https:'].includes(u.protocol)){
+        const a=el('a',label);a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';return a;
+      }
+    } catch { /* Unavailable source. */ }
+    return el('span',label);
+  }
+  const refsList=el('div');
+  refs.forEach((ref,index)=>{
+    const code=String(ref.ref_id||ref.id||ref.citation_id||index+1).replace(/[\[\]]/g,'');
+    const p=el('p','['+code+'] ');
+    const label=ref.label||ref.title||ref.version_id||'查看原文';
+    if(ref.version_id && ref.provenance_proof){
+      const b=el('button',label); b.onclick=()=>openRef(ref);p.append(b);
+    } else p.append(link(ref.source_url||ref.url,label));
+    anchors.set(code,p);refsList.append(p);
+  });
+  function rich(n,str) {
+    for(const part of String(str).split(/(\[[SRMJ]\d+\]|【联网】|（推断[^）]*）|（据媒体）|（继承自起始卡）|https?:\/\/[^\s）。，、<>")]+|\bP[012]\b)/g)){
+      if(!part)continue;
+      if(/^\[[SRMJ]\d+\]$/.test(part)){
+        const btn=el('button',part);
+        btn.onclick=()=>{
+          appendix.open=true;
+          (anchors.get(part.slice(1,-1))||appendix).scrollIntoView({block:'center'});
+        };
+        n.append(btn);
+      } else if(/^https?:/.test(part)) n.append(link(part,part));
+      else if(/^(【联网】|（推断|（据媒体|（继承|P[012]$)/.test(part)) n.append(el('span',part,'mark '+(/^P\d$/.test(part)?part:'')));
+      else n.append(part);
+    }
+    return n;
+  }
+  function table(rows,header) {
+    const wrap=el('div','','table-scroll'), t=el('table');
+    for (const row of [header,...rows]) {
+      if (!Array.isArray(row)) continue;
+      const tr=el('tr');
+      for(const cell of row)tr.append(rich(el(row===header?'th':'td'),cell?.text??cell));
+      t.append(tr);
+    }
+    wrap.append(t);return wrap;
+  }
+  function chart(c) {
+    const labels=c.labels||c.x, data=c.series;
+    const kind=c.chart_type||c.type;
+    if(!['bar','grouped_bar','funnel'].includes(kind)||!Array.isArray(labels)||!Array.isArray(data))return null;
+    const sets=data.every(v=>typeof v==='number')?[{values:data}]:data;
+    const max=Math.max(1,...sets.flatMap(s=>s.values||s.data||[]).map(Math.abs));
+    if(!Number.isFinite(max))return null;
+    const f=el('figure');f.append(el('figcaption',c.title||'数据对比'));
+    labels.forEach((label,i)=>{
+      f.append(el('strong',label));
+      sets.forEach((s,j)=>{
+        const val=(s.values||s.data||[])[i];
+        if(!Number.isFinite(val))return;
+        const h=c.highlight_zone;
+        const hot=[h].flat().some(v=>v===i||v===label||(i>=v?.start&&i<=v?.end));
+        const line=el('div','','series');
+        const bar=el('i');
+        bar.style.width=(Math.abs(val)*100/max)+'%';
+        bar.style.background=hot?'#b91c1c':j%2?'#0f766e':'#1e3a5f';
+        if(kind==='funnel')bar.style.margin='auto';
+        const track=el('div');track.append(bar);
+        line.append(track,el('span',[s.name,val,c.unit].filter(x=>x!=null).join(' ')));f.append(line);
+      });
+    });
+    if(c.source)f.append(rich(el('small'),c.source));
+    return f;
+  }
+  root.append(rich(el('h2'),result.title||title||'决策参考 · 专报'));
+  if(result.subtitle||result.as_of_date)root.append(el('small',result.subtitle||result.as_of_date));
+  if(result.summary)root.append(rich(el('blockquote'),result.summary));
+  let section=root;
+  function markdown(value) {
+    const lines=String(value).split('\n');
+    for(let i=0;i<lines.length;i++){
+      const line=lines[i].trim().replace(/^#+\s*/,'').replace(/\*\*/g,'');
+      if(!line)continue;
+      if(line.startsWith('【内部附录')||line.startsWith('内部附录'))section=appendix;
+      if(/^```chart-json/.test(line)){
+        const data=[];
+        while(++i<lines.length&&!lines[i].trim().startsWith('```'))data.push(lines[i]);
+        try {const f=chart(JSON.parse(data.join('\n')));if(f){section.append(f);continue;}}catch{}
+        section.append(el('pre',data.join('\n')));continue;
+      }
+      if(line.startsWith('|') && lines[i+1]?.match(/^\s*\|[\s:|-]+\|/)){
+        const cells=s=>s.trim().slice(1,-1).split('|').map(x=>x.trim());
+        const rows=[];i++;
+        while(lines[i+1]?.trim().startsWith('|'))rows.push(cells(lines[++i]));
+        section.append(table(rows,cells(line)));continue;
+      }
+      section.append(rich(el(line.includes('【核心提要】')?'blockquote':/^#/.test(lines[i])?'h3':'p'),line));
+    }
+  }
+  const blocks=result.answer_blocks?.length?result.answer_blocks:result.blocks;
+  if(Array.isArray(blocks)&&blocks.length)for(const b of blocks){
+    if(b.type==='table'&&Array.isArray(b.rows)) section.append(table(b.rows,b.headers||b.columns));
+    else if(['chart','chart-json','bar','grouped_bar','funnel'].includes(b.type)){
+      const c=b.chart||b.data||b;
+      section.append(chart(c)||el('pre',JSON.stringify(c)));
+    } else markdown(typeof b==='string'?b:b.text||b.heading||b.content||b.title||'');
+    if(Array.isArray(b.citation_ids))for(const id of b.citation_ids)section.append(rich(el('span'),'['+id+']'));
+  } else markdown(result.markdown||result.report_markdown||result.body||result.content||'');
+  if(result.coverage_statement)appendix.append(el('p',result.coverage_statement));
+  appendix.append(refsList);root.append(appendix);
+  return root;
+};

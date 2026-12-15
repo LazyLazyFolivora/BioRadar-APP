@@ -318,6 +318,25 @@ def verify_hosted_ask(page):
     page.locator('#aiInput').press('Enter')
     page.get_by_text('仅覆盖已公开公告',exact=True).wait_for()
     assert page.evaluate('window.askBody') == {'query':'继续追问','conversation_id':'chat-one'}
+    page.evaluate('''() => {
+      Object.defineProperty(mobileApi,'hostedTopics',{get:()=>true,configurable:true});
+      setAiMode('deep');
+      askRadar('比较省内临床试验');
+    }''')
+    assert page.locator('#hostedPeriod').input_value() == 'once'
+    assert page.locator('#hostedTopicQuery').input_value() == '比较省内临床试验'
+    page.evaluate('''() => {
+      const report=renderRadarBrief({blocks:[
+        {text:'【核心提要】核查[R3]（据媒体）'},
+        {type:'table',headers:['机构','数量'],rows:[['甲',2]]},
+        {type:'chart-json',data:{chart_type:'bar',labels:['甲'],series:[2]}},
+        {text:'P0 核查原件'}],citations:[{id:'R3',label:'原件'}]},'专报',()=>{});
+      document.getElementById('contentBody').replaceChildren(report);
+    }''')
+    assert page.locator('.radar-brief table td').count()==2
+    assert page.locator('.radar-brief figure i').count()==1
+    page.locator('.radar-brief button').first.click()
+    assert page.locator('.radar-brief details').evaluate('n=>n.open')
     page.reload()
 
 

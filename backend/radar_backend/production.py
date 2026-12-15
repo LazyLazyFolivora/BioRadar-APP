@@ -6,7 +6,7 @@ import re
 from collections import Counter, defaultdict
 from datetime import timedelta
 
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text
 
 from .card_contract import BEIJING
 from .content_moderation import ModerationHold
@@ -213,18 +213,32 @@ def enqueue(jobs, namespace, *, frontline_ids=()):
             )
             .join(Content, Content.id == ContentCitation.content_id)
             .where(
-                Content.source == "platform", ContentCitation.upstream_card_id.in_([r.card_id for r in rows])
+                Content.source == "platform", or_(
+                    ContentCitation.upstream_card_id.in_([r.card_id for r in rows]),
+                    ContentCitation.snapshot_json["event_key"].as_string().in_(
+                        [r.payload["event_key"] for r in rows if r.payload.get("event_key")]
+                    ),
+                )
             )
         ):
             seen[kind].update((cid, event))
         pool, leads = [], []
-        for row in rows:
+        current_events = set()
+        for row in sorted(rows, key=lambda r: r.last_seq, reverse=True):
+            event = row.payload.get("event_key")
+            if event and event in current_events:
+                continue
+            if event:
+                current_events.add(event)
             try:
                 lead = row.column_code == "frontline" and row.payload.get("card_type") == "lead_card"
                 card = verified(row, frontline=lead)
             except (ModerationHold, KeyError, ValueError, IndexError, TypeError):
                 continue
             (leads if lead else pool).append((row.event_time, card, identifiers(card)))
+
+        pool.sort(key=lambda item:item[0], reverse=True)
+        leads.sort(key=lambda item:item[0], reverse=True)
 
         def unused(kind, ref):
             return seen[kind].isdisjoint((ref["card_id"], ref["event"], ref["headline"]))
