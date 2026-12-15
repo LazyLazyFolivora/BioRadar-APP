@@ -17,6 +17,7 @@ from .evidence_adapter import (
     brief_writing_material,
     coverage,
     inspected_evidence,
+    missing_search_records,
     publication_blocked,
     row_excerpt,
     source_rows,
@@ -296,7 +297,12 @@ async def query(
                         }
                     )
                     serialized = memory.present(payload, name, pagination=pagination)
-                    if budget.max_calls and len(serialized) > 2600:
+                    if not payload.get("reference_materials") and missing_search_records(name, payload):
+                        note = "本次检索未取得可引用明细，请调整检索条件或改用其他取证工具。"
+                        result.gaps.append(note)
+                        serialized = json.dumps({"result_id": identity, "pagination": pagination,
+                                                 "references": [], "note": note}, ensure_ascii=False)
+                    elif budget.max_calls and len(serialized) > 2600:
                         serialized = json.dumps({
                             "result_id": identity, "pagination": pagination,
                             "references": payload.get("reference_materials", [])[:6],
@@ -739,6 +745,11 @@ class Pipeline:
         material_view = insight_card
         insight_report = payload["kind"] == "topic_report" and not focused_weekly
         if insight_report:
+            # Older checkpoints may still contain empty search snapshots.
+            writing_cards = [c for c in writing_cards if not missing_search_records(
+                c.get("tool"), c.get("raw_result") or {})]
+            if not writing_cards:
+                raise PipelineError("evidence_insufficient", "检索只返回统计信息，缺少可引用明细", details=details)
             ranked = editorial.rank(writing_cards, task["prompt"])
             writing_cards = ranked[:max(skill.min_cards, 40 if deep else 28)]
             if len(ranked) > len(writing_cards):

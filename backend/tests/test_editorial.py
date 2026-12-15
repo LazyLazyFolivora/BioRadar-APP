@@ -7,13 +7,25 @@ from unittest.mock import AsyncMock
 from radar_backend import editorial
 from radar_backend.config import Budget
 from radar_backend.content_moderation import moderation_report, classify, BLOCK_CATEGORIES
-from radar_backend.evidence_adapter import result_excerpt
+from radar_backend.evidence_adapter import result_excerpt, structured_evidence
 from radar_backend.generation import insight_card
 from radar_backend.research_memory import ResearchMemory
 from radar_backend.schemas import Draft
 
 
 class EditorialTests(IsolatedAsyncioTestCase):
+    def test_search_statistics_alone_are_not_writing_evidence(self):
+        raw = {"ontology_envelope": {"status": "ok"}, "rollup_summary": {"total_count": 20}}
+        self.assertEqual(structured_evidence("evidence_search", {}, raw), [])
+        self.assertTrue(structured_evidence("facts_aggregate", {}, raw))
+        raw["rollup_summary"]["total_count"] = 0
+        self.assertEqual(structured_evidence("scope_slice", {}, raw), [])
+
+    def test_short_search_summary_excludes_blocked_hits_and_routing_metadata(self):
+        raw = {"route_result": {"hits": [{"text": "原文"}, {"text": "受限", "parse_gate_blocked": True}],
+                                "summary": {"text": "路由信息"}}}
+        self.assertEqual(json.loads(result_excerpt(raw)), {"items": [{"text": "原文"}]})
+
     def test_retry_cannot_reset_time_or_token_budget(self):
         from radar_backend.job_progress import JobProgress
         progress = JobProgress("id", 2, None)

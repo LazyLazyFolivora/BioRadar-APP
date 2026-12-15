@@ -12,7 +12,7 @@ import httpx
 from radar_backend.config import ROOT, Budget, Configuration, Settings
 from radar_backend.errors import PipelineError
 from radar_backend.evidence_adapter import brief_writing_material
-from radar_backend.generation import Evidence, Pipeline, query
+from radar_backend.generation import Evidence, Pipeline, insight_card, query
 from radar_backend.jobs import run_one
 from radar_backend.llm import FixtureModel, Model
 from radar_backend.research_memory import READ_RESULT, ResearchMemory
@@ -154,6 +154,41 @@ class BudgetConfigurationTests(unittest.TestCase):
 
 
 class ResearchExecutionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_routed_search_retries_empty_then_supplies_text_to_writer_and_review(self):
+        from radar_backend.editorial import review_material
+
+        model, mcp = SequenceModel(0), MCP()
+        mcp.tools["evidence_search"] = mcp.tools.pop("facts_fetch")
+        empty = {"ontology_envelope": {"status": "ok", "result_nature": "fact"},
+                 "rollup_summary": {"total_count": 20, "items": [{"title": "统计示例"}]},
+                 "route_result": {"hits": []}}
+        raw = deepcopy(empty)
+        raw["route_result"]["hits"] = [
+            {"text": "未开放正文", "parse_gate_blocked": True},
+            {"text": "试验甲的入组条件。" + "内容" * 5000, "source": "clinicaltrials",
+             "record_id": "r1", "version_id": "v1"},
+            {"text": "另一个研究", "source": "pubmed", "version_id": "v2"},
+        ]
+        mcp.call = AsyncMock(side_effect=[(empty, False), (raw, False)])
+        model.complete = AsyncMock(side_effect=[
+            call("evidence_search", {"query": "甲"}), call("evidence_search", {"query": "乙"}),
+            {"content": '{"stop_reason":"evidence_sufficient"}'},
+        ])
+        result = await query(model, mcp, {"kind": "topic_report"},
+                             Configuration(settings()).skills["basic"], Budget(max_calls=3))
+        self.assertEqual(result.trace[0]["card_ids"], [])
+        self.assertEqual(len(result.cards), 1)
+        card = result.cards[0]
+        self.assertEqual(card["raw_result"], raw)
+        self.assertIn("试验甲", card["summary"])
+        projected = insight_card(card)
+        self.assertEqual(projected, review_material(card, insight_card))
+        self.assertEqual([row["version_id"] for row in projected["records"]], ["v1", "v2"])
+        self.assertIn("试验甲", projected["records"][0]["text"])
+        self.assertNotIn("统计示例", str(projected))
+        self.assertNotIn("未开放正文", str(projected))
+        self.assertLess(len(str(projected)), 4000)
+
     async def test_scope_slice_first_page_uses_own_cursor_schema(self):
         model, mcp = SequenceModel(0), MCP(pages=2)
         mcp.tools["scope_slice"] = mcp.tools.pop("facts_fetch")

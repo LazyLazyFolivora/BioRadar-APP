@@ -138,13 +138,38 @@ def publication_blocked(card: dict) -> bool:
     )
 
 
+def routed_rows(payload):
+    """Project only search hits, never routing diagnostics or rollup examples."""
+    route = payload.get("route_result")
+    hits = route.get("hits") if isinstance(route, dict) else None
+    if not isinstance(hits, list):
+        return []
+    rows = []
+    for hit in hits:
+        if not isinstance(hit, dict) or hit.get("found") is False:
+            continue
+        if hit.get("parse_gate_blocked") or hit.get("pdf_body_withheld_by_gate"):
+            continue
+        text = hit.get("text")
+        if not isinstance(text, str) or not text.strip():
+            continue
+        row = {"text": text.strip()}
+        for key in ("source", "record_id", "source_id", "version_id"):
+            if isinstance(hit.get(key), (str, int)):
+                row[key] = hit[key]
+        rows.append(row)
+    return rows
+
+
 def source_rows(payload):
     """Read flat scope pages and named evidence_search collections, never rollup examples."""
     groups = [payload]
     groups.extend(v for k, v in payload.items() if isinstance(v, dict) and
                   k not in {"ontology_envelope", "rollup_summary", "route_result", "coverage"})
-    return [row for group in groups if isinstance(group.get("items"), list)
-            for row in group["items"] if isinstance(row, dict) and row.get("found") is not False]
+    return routed_rows(payload) + [
+        row for group in groups if isinstance(group.get("items"), list)
+        for row in group["items"] if isinstance(row, dict) and row.get("found") is not False
+    ]
 
 
 def row_excerpt(row):
@@ -155,6 +180,11 @@ def row_excerpt(row):
               "drug_name", "source_id", "version_id", "record_id", "pdf_body_withheld_by_gate",
               "parse_gate_blocked", "summary", "excerpt", "snippet", "metadata")
     out = {}
+    text = row.get("text")
+    if isinstance(text, str) and not row.get("parse_gate_blocked") and not row.get("pdf_body_withheld_by_gate"):
+        out["text"] = text if len(text) <= 1200 else text[:1200] + "…（节选）"
+        if isinstance(row.get("source"), str):
+            out["source"] = row["source"][:120]
     for key in fields:
         value = row.get(key)
         if value is None or value == "":
@@ -167,7 +197,9 @@ def row_excerpt(row):
 
 
 def result_excerpt(body, limit=2400):
-    """Retain complete scalar values and their paths rather than cutting an assertion mid-word."""
+    """Prefer selected records over routing diagnostics, even for short search results."""
+    if "route_result" in body:
+        body = {"items": source_rows(body)}
     encoded = json.dumps(body, ensure_ascii=False)
     if len(encoded) <= limit:
         return encoded
@@ -203,6 +235,16 @@ def result_excerpt(body, limit=2400):
     return "\n".join(lines)
 
 
+def missing_search_records(tool, payload):
+    if tool not in {"evidence_search", "scope_slice"}:
+        return False
+    if tool == "evidence_search" and ("route_result" in payload or "rollup_summary" in payload):
+        return not any(row_excerpt(row) for row in source_rows(payload))
+    rollup = payload.get("rollup_summary")
+    empty = payload.get("total_count") == 0 or (isinstance(rollup, dict) and rollup.get("total_count") == 0)
+    return empty and not source_rows(payload)
+
+
 def structured_evidence(tool: str, arguments: dict, payload: dict) -> list[dict]:
     """Preserve a trusted MCP result as a citation snapshot, not a fabricated event card."""
     if tool not in {"facts_fetch", "facts_aggregate", "scope_slice", "graph_hop", "evidence_search"}:
@@ -215,7 +257,7 @@ def structured_evidence(tool: str, arguments: dict, payload: dict) -> list[dict]
     ):
         return []
     body = {k: v for k, v in payload.items() if k != "ontology_envelope"}
-    if not body:
+    if not body or missing_search_records(tool, body):
         return []
     identity = json.dumps([tool, arguments, payload], sort_keys=True, ensure_ascii=False)
     key = hashlib.sha256(identity.encode()).hexdigest()
