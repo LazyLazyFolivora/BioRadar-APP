@@ -8,12 +8,14 @@ import time
 from contextlib import suppress
 from typing import Annotated
 from urllib.parse import urlsplit
+from uuid import UUID
 
 import httpx
 import jwt
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from .ask_history import EXPIRED, History
 from .auth import Auth
 from .schemas import Envelope
 
@@ -28,6 +30,10 @@ MAX_SSE_BYTES = 4 * 1024 * 1024
 class HostedQuery(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     query: str = Field(min_length=1, max_length=6000)
+
+
+class AskRequest(HostedQuery):
+    conversation_id: UUID | None = None
 
 
 class HostedCitation(BaseModel):
@@ -126,15 +132,17 @@ async def stop_session(client, owner, session_id):
     logger.warning("hosted_ask_stop_unconfirmed session_id=%s", session_id)
 
 
-async def ask(client, owner, query):
+async def ask(client, owner, query, follow_token=None):
     session_id, result, completed = None, None, False
     try:
-        async with client.stream("POST", "/api/v1/upstream/ask", json={"user_id": owner, "query": query},
+        async with client.stream("POST", "/api/v1/upstream/ask", json={"user_id": owner, "query": query, **({"follow_token": follow_token} if follow_token else {})},
                                  headers={"Accept": "text/event-stream"},
                                  timeout=httpx.Timeout(ASK_TIMEOUT, connect=10)) as response:
             if response.status_code in (401, 403):
                 logger.warning("hosted_ask_service_auth_failed status=%d", response.status_code)
                 raise HTTPException(503, "问雷达服务授权不可用，请联系管理员")
+            if response.status_code == 410:
+                raise HTTPException(410, EXPIRED)
             if response.status_code != 200:
                 raise upstream_error(response.status_code)
             if not response.headers.get("content-type", "").lower().startswith("text/event-stream"):
@@ -155,6 +163,8 @@ async def ask(client, owner, query):
                         return result
                     break
                 elif event == "error":
+                    if data.get("code") in (410, "410", "follow_token_expired"):
+                        raise HTTPException(410, EXPIRED)
                     break
             raise HTTPException(502, "问雷达未返回完整结果，请稍后重试")
     finally:
@@ -184,17 +194,47 @@ def hosted_router(settings, db, config):
     User = Annotated[str, Depends(authenticate)]
     topics_path = "/api/v1/upstream/custom-topics"
 
+    history = History(db, settings)
+
+    @router.get("/ask/history", response_model=Envelope[dict])
+    def questions(owner: User, offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=50)):
+        return Envelope(data=history.recent(owner, offset, limit))
+
+    @router.get("/ask/history/{identity}", response_model=Envelope[dict])
+    def question_detail(identity: UUID, owner: User, before: int | None = Query(None, gt=0)):
+        data = history.read(owner, str(identity), before, 10)
+        for turn in data["turns"]:
+            turn["answer"] = sign_citations(settings, owner, turn["answer"])
+        return Envelope(data=data)
+
+    @router.post("/ask/history/{identity}/delete", response_model=Envelope[dict])
+    def delete_question(identity: UUID, owner: User):
+        history.remove(owner, str(identity))
+        return Envelope(data={"deleted": True})
+
     @router.post("/ask", response_model=Envelope[dict])
-    async def hosted_ask(payload: HostedQuery, owner: User, request: Request):
+    async def hosted_ask(payload: AskRequest, owner: User, request: Request):
+        identity = str(payload.conversation_id) if payload.conversation_id else None
+        follow, version, expired = None, None, False
+        if identity:
+            follow, version = await asyncio.to_thread(history.reserve, owner, identity, ASK_TIMEOUT + 30)
         try:
             async with upstream_client(settings, owner) as client:
-                answer = asyncio.create_task(ask(client, owner, payload.query))
+                answer = asyncio.create_task(ask(client, owner, payload.query, follow))
                 disconnect = asyncio.create_task(wait_for_disconnect(request))
                 try:
                     done, _ = await asyncio.wait({answer, disconnect}, timeout=ASK_TIMEOUT,
                                                  return_when=asyncio.FIRST_COMPLETED)
                     if answer in done:
-                        data = sign_citations(settings, owner, await answer)
+                        raw = dict(await answer)
+                        token = raw.pop("follow_token", None)
+                        if token is not None and not isinstance(token, str):
+                            raise ValueError("Invalid follow token")
+                        data = sign_citations(settings, owner, raw)
+                        if db is not None:
+                            thread = await asyncio.to_thread(history.save, owner, identity, version, payload.query, raw, token)
+                            version = None
+                            data.update(conversation_id=thread, can_follow=bool(token))
                         return Envelope(data=data, coverage_statement=data.get("coverage_statement") or "",
                                         mock=bool(data.get("mock")))
                     if disconnect in done:
@@ -210,6 +250,13 @@ def hosted_router(settings, db, config):
             raise HTTPException(504, "问雷达超时，已请求停止") from exc
         except (httpx.HTTPError, ValueError) as exc:
             raise HTTPException(502, "问雷达服务暂不可用") from exc
+
+        except HTTPException as exc:
+            expired = exc.status_code == 410
+            raise
+        finally:
+            if version is not None:
+                await asyncio.shield(asyncio.to_thread(history.release, owner, identity, version, expired))
 
     @router.get("/custom-topics", response_model=Envelope[dict])
     async def list_topics(owner: User):

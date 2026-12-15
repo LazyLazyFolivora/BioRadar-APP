@@ -915,6 +915,29 @@ async function userReviewDialog(item,action){
   };
   modal(action==='approve'?'审核并公开':'退回用户内容',form);
 }
+function segmentDialog(){
+  const form=el("form",{},field("用户 ID","user_id","",{required:true,maxlength:128}),
+    selectField("推荐偏好","segment",[["standard","默认"],["leader","管理决策"],["industry","产业"],["research","科研"]],"standard"),
+    el("p",{class:"muted"},"仅影响快讯推荐顺序，不授予任何权限。"),
+    el("button",{type:"submit",class:"primary"},"保存偏好"));
+  const f=form.elements;
+  const load=button("查询当前偏好",async()=>{
+    const id=f.user_id.value.trim();
+    if(!id)return;
+    const data=await api("/reader-segment?"+new URLSearchParams({user_id:id}));
+    if(id===f.user_id.value.trim())f.segment.value=data.segment;
+  });
+  f.user_id.oninput=()=>{f.segment.value="standard";};
+  form.prepend(load);
+  form.onsubmit=event=>{
+    event.preventDefault();
+    perform(form.querySelector('[type=submit]'),async()=>{
+      await post("/reader-segment",{user_id:f.user_id.value.trim(),segment:f.segment.value});
+      $("#modal").close();toast("已更新推荐偏好");
+    });
+  };
+  modal("账号推荐偏好",form);
+}
 async function publicationRules(){
   const data=await api('/publication-rules?'+new URLSearchParams({q:filters.q,offset}));
   const search=el('form',{class:'toolbar'},field('按用户 ID 查找','q',filters.q,{maxlength:128}),el('button',{type:'submit',class:'secondary'},'查找'));
@@ -923,7 +946,7 @@ async function publicationRules(){
     el('div',{},search,data.items.length?table(['用户','类型','发布方式','生效时间','修改人','操作'],data.items.map(r=>[
       el('div',{},r.user_name,el('div',{class:'sub'},r.user_id)),badge(r.kind),r.enabled?'自动发布':'人工审核',date(r.enabled_since),r.updated_by,
       button('修改',()=>ruleDialog(r),'text-button')])):empty('白名单为空','所有用户内容默认需人工审核。'),pagination(data.total)),
-    button('添加用户规则',()=>ruleDialog(),'primary'));
+    el('div',{},button('账号推荐偏好',segmentDialog),button('添加用户规则',()=>ruleDialog(),'primary')));
 }
 async function ruleDialog(existing={}){
   const session=token,version=pageVersion,dialog=++userDialogVersion;

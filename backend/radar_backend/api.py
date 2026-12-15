@@ -35,7 +35,7 @@ from .schemas import (
     TopicDetail,
 )
 from .services import ContentService, TopicService, compile_view, job_history_views, job_view, topic_view
-from .storage import Database, GenerationJob, Notification, TopicSubscription
+from .storage import Database, GenerationJob, Notification, ReadingEvent, TopicSubscription
 from .workers import worker_status
 from .topic_schedule import TopicScheduleRequest
 
@@ -314,6 +314,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
             since=since_date,
             document_kind=kind,
             brief_only=not (upstream_topic or entry),
+            personalized=not (page or page_size or topic_id or entry or column or label),
             column=column,
             label=label,
         )
@@ -354,6 +355,8 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
             # Read again under the delivery lock in case a correction committed concurrently.
             article = contents.detail(str(content_id), owner, kind, include_withdrawn=True)
             doc = document_v11(session, article, owner)
+            if not doc["withdrawn"]:
+                session.add(ReadingEvent(user_id=owner, content_id=article.id, kind="click"))
         return Envelope(data=doc, mock=article.is_demo)
 
     @app.get(PREFIX + "/articles/{content_id}", response_model=Envelope[dict])

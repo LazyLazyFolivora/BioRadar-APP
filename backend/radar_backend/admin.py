@@ -21,6 +21,7 @@ from .services import job_view
 from .storage import (
     AdminAudit,
     Administrator,
+    ReaderSegment,
     Content,
     ContentCitation,
     ContentRevision,
@@ -39,6 +40,11 @@ def admin_job_progress(job, *, include_events=False):
     if job.status == "running" and job.lease_until and job.lease_until < now():
         result.update(lease_expired=True, active_call=None, stage_finished_at=job.lease_until.isoformat())
     return result
+
+
+class SegmentChange(BaseModel):
+    user_id: str = Field(min_length=1, max_length=128)
+    segment: Literal["standard","leader","research","industry"]
 
 
 class ModerationRequest(BaseModel):
@@ -151,6 +157,20 @@ def make_admin_router(db, config, jobs, dashboards=None, releases=None):
         return auth.authenticate(authorization)
 
     Admin = Annotated[Administrator, Depends(administrator)]
+
+    @router.get("/reader-segment", response_model=Envelope[dict])
+    def reader_segment(admin: Admin, user_id: str = Query(min_length=1, max_length=128)):
+        with db.session() as session:
+            row=session.get(ReaderSegment,user_id)
+            return Envelope(data={"segment":row.segment if row else "standard"})
+
+    @router.post("/reader-segment", response_model=Envelope[dict])
+    def change_segment(payload: SegmentChange, admin: Admin):
+        with db.session.begin() as session:
+            session.merge(ReaderSegment(user_id=payload.user_id,segment=payload.segment))
+            session.add(AdminAudit(actor=admin.username,action="reader.segment",object_id=payload.user_id,
+                                   details={"segment":payload.segment}))
+        return Envelope(data={"segment":payload.segment})
 
     @router.get("/featured", response_model=Envelope[dict])
     def featured_topics(admin: Admin):

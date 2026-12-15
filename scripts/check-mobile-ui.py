@@ -288,11 +288,13 @@ def verify_hosted_ask(page):
       const request = mobileApi.request;
       Object.defineProperty(mobileApi,'demo',{get:()=>false,configurable:true});
       mobileApi.request = async (path, options={}) => {
+        if(path==='/ask/history') return {data:{items:[{conversation_id:'chat-one',question:'历史提问',can_follow:true}]}};
+        if(path==='/ask/history/chat-one') return {data:{can_follow:true, turns:[{question:'历史提问',answer:{answer_blocks:[{type:'paragraph',text:'历史回答'}]}}]}};
         if(path!=='/ask') return request(path,options);
         window.askBody = options.body;
         if(options.body.query==='停止测试') return new Promise((resolve,reject) =>
           options.signal.addEventListener('abort',()=>reject(new DOMException('aborted','AbortError'))));
-        return {status:'normal',data:{coverage_statement:'仅覆盖已公开公告',
+        return {status:'normal',data:{conversation_id:'chat-one',can_follow:true,coverage_statement:'仅覆盖已公开公告',
           answer_blocks:[{type:'paragraph',text:'公告摘要',citation_ids:['c1']}],
           citations:[{id:'c1',label:'测试出处',version_id:'v1',provenance_proof:'proof'}]}};
       };
@@ -309,6 +311,13 @@ def verify_hosted_ask(page):
     page.get_by_role('button',name='停止问答').click()
     page.get_by_text('问答已停止。',exact=True).wait_for()
     assert '公告摘要' in page.locator('#chatFeed').inner_text()
+    page.evaluate("openAskHistory()")
+    page.get_by_role('button', name='历史提问').click()
+    page.get_by_text('历史回答',exact=True).wait_for()
+    page.locator('#aiInput').fill('继续追问')
+    page.locator('#aiInput').press('Enter')
+    page.get_by_text('仅覆盖已公开公告',exact=True).wait_for()
+    assert page.evaluate('window.askBody') == {'query':'继续追问','conversation_id':'chat-one'}
     page.reload()
 
 
@@ -734,8 +743,7 @@ def verify_processing(page, output):
     page.emulate_media(reduced_motion='no-preference')
     assert page.locator('.processing-spinner').evaluate("e=>getComputedStyle(e).animationName") == 'processing-turn'
     before = page.locator('.processing-spinner').evaluate("e=>getComputedStyle(e).transform")
-    page.wait_for_timeout(180)
-    assert page.locator('.processing-spinner').evaluate("e=>getComputedStyle(e).transform") != before
+    page.wait_for_function("prev=>getComputedStyle(document.querySelector('.processing-spinner')).transform!==prev", arg=before, timeout=3000)
     page.evaluate("progressFixture.status='running';progressFixture.progress={stage:'research',last_progress:'INTERNAL_MCP_TOOL'}")
     page.get_by_text('正在检索相关资料', exact=True).wait_for(timeout=8000)
     assert 'INTERNAL_MCP_TOOL' not in page.locator('#contentBody').inner_text()

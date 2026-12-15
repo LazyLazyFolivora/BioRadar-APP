@@ -67,6 +67,8 @@ def project_cards(cards):
     return {
         "media": cards_media(cards),
         "verify_status": verification(cards),
+        "rank_score": cards[0].get("rank_score") if cards else None,
+        "rec_features": cards[0].get("rec_features") if cards else None,
         "subtags": sorted({value for card in cards
                            if isinstance(value := (card.get("topic_fields") or {}).get("subtag"), str) and value}),
         "backfill": any(bool(c.get("_backfill")) for c in cards),

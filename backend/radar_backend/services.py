@@ -240,6 +240,8 @@ class ContentService:
     def page(self, owner: str, **kwargs) -> ArticlePage:
         from .response_cache import cache_for
         from .storage import CacheEpoch
+        if kwargs.get("personalized"):
+            return self._page(owner, **kwargs)
         cache = cache_for(self.config.settings)
         if not cache:
             return self._page(owner, **kwargs)
@@ -266,6 +268,7 @@ class ContentService:
         since: datetime | None = None,
         document_kind: str = "all",
         brief_only: bool = False,
+        personalized: bool = False,
         column: str | None = None,
         label: str | None = None,
         entity_tag: str | None = None,
@@ -294,7 +297,7 @@ class ContentService:
             ]
         )
         anchor, after_score, after_id = now(), None, None
-        if cursor:
+        if cursor and not personalized:
             try:
                 data = jwt.decode(
                     cursor,
@@ -350,6 +353,10 @@ class ContentService:
         days = policy.feed_days
         if not mine and not topic_id and not upstream_topic and entity_tag is None:
             base = base.where(Content.published_at >= anchor - timedelta(days=days))
+        if personalized:
+            from .recommendations import personalized_page
+            return personalized_page(self.db, self.config.settings, base.where(Content.status=="published"),
+                                     owner,limit,cursor,fingerprint,anchor,interests)
         available_labels = None
         subtag = ContentCitation.snapshot_json["topic_fields"]["subtag"].as_string()
         match = [ContentCitation.content_id == Content.id, ContentCitation.revision == Content.current_revision]

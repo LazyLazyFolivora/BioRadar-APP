@@ -104,7 +104,13 @@ def _validate_card(card, preview):
             raise PipelineError("sync_schema_error", "更正通知缺少原卡号，未确认消费")
     elif not isinstance(card.get("revision"), (int, str)):
         raise PipelineError("sync_schema_error", "卡片缺少版本，未确认消费")
-    if card["schema_version"] == CARD_V13 and not card_validator().is_valid(card):
+    if card["schema_version"] == CARD_V13:
+        error = next(card_validator().iter_errors(card), None)
+        if error is None:
+            return
+        logger.error("card_validation_failed seq=%s rule=%s path=%s extra_keys=%s",
+                     card["seq"], error.validator, list(error.absolute_path),
+                     sorted(set(card) - card_validator().schema["properties"].keys())[:15])
         raise PipelineError("sync_schema_error", "增量卡片未通过 v1.3 契约校验，未确认消费")
 
 

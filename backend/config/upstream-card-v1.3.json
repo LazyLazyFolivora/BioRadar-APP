@@ -80,6 +80,18 @@
     "state"
   ],
   "properties": {
+    "internet_context": {"type": ["object", "null"]},
+    "mining_context": {"type": ["object", "null"]},
+    "rec_features": {"type": ["object", "null"]},
+    "rank_score": {"type": ["number", "null"]},
+    "rank_reasons": {"type": ["array", "null"]},
+    "display_title": {"type": ["string", "null"]},
+    "names": {"type": ["array", "null"]},
+    "numbers": {"type": ["array", "null"]},
+    "look_points": {"type": ["array", "null"]},
+    "web_suggested_title": {"type": ["string", "null"]},
+    "readers": {"type": ["array", "null"]},
+    "_backfill": {"type": "boolean"},
     "schema_version": {
       "type": "string",
       "const": "bioradar.upstream_card.v1.3",

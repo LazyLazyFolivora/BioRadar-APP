@@ -1,7 +1,7 @@
 import { createDailyApi } from './daily-api.mjs';
-import { mountWorkbench } from './workbench.mjs?v=20261214-review-fixes';
+import { mountWorkbench } from './workbench.mjs?v=20261215-dev-sync';
 import { cardEvidenceIds, collectIssues, organizeReport, periodBounds, reportPeriods, summarizeReport } from './report-periods.mjs';
-import { createReportWizard } from './report-wizard.mjs?v=20261214-review-fixes';
+import { createReportWizard } from './report-wizard.mjs?v=20261215-dev-sync';
 
 const params = new URLSearchParams(location.search);
 const demo = params.get('demo') === '1' ||

@@ -196,7 +196,7 @@ const mobileApi = (() => {
     } catch {
       throw requestError('服务返回了无法识别的数据。', reply.status);
     }
-    if (reply.status >= 300 && !(reply.status === 404 && envelope.status === 'unresolved' && !path.startsWith('/jobs'))) {
+    if (reply.status >= 300 && !(reply.status === 404 && envelope.status === 'unresolved' && !path.startsWith('/jobs') && !path.startsWith('/ask'))) {
       throw requestError(envelope.message && envelope.message !== 'ok'
         ? envelope.message : '请求失败（HTTP ' + reply.status + '）。', reply.status);
     }
