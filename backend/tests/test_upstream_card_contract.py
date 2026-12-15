@@ -48,3 +48,15 @@ class UpstreamContractTests(TestCase):
         with self.assertRaises(PipelineError) as refused:
             ingest_page(None, "test", "test", 0, payload)
         self.assertEqual(refused.exception.code, "sync_schema_error")
+
+
+def test_refresh_extensions_do_not_relax_required_or_nested_contract():
+    extension = dict(rec_features={"column_code":"research"}, names=[], display_title="标题",
+                     internet_context={}, mining_context={}, rank_score=0.7, _backfill=False)
+    validator = card_validator()
+    errors = list(validator.iter_errors(extension))
+    assert any(e.validator == "required" for e in errors)
+    assert not any(e.validator == "additionalProperties" for e in errors)
+    for key in ("rec_features", "internet_context", "mining_context"):
+        assert any(list(e.path) == [key] for e in validator.iter_errors({key: 1}))
+    assert any(e.validator == "additionalProperties" for e in validator.iter_errors({"bad_key": 1}))
