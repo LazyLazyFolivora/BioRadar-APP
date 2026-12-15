@@ -97,10 +97,12 @@ class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
             report = client.get(prefix + "/custom-topics/jobs/31", headers=owner).json()["data"]["result"]
             assert report["title"] == "专报 & 比较" and "brief_html" not in report
             assert report["citations"][0]["provenance_proof"]
-            for period, marker in (("weekly", "每周刷新"), ("monthly", "每月刷新")):
+            for period in ("weekly", "monthly"):
                 response = client.post(prefix + "/custom-topics", headers=owner, json={"query": "ADC", "period": period})
                 assert response.status_code == 202
-                assert marker in json.loads(seen[-1].content)["query"]
+                assert json.loads(seen[-1].content) == {
+                    "user_id": "owner-a", "query": "ADC", "mode": "track", "period": period
+                }
         assert len(seen) == 9
 
 
@@ -230,9 +232,10 @@ def test_topic_request_period_and_token_separation():
     from pydantic import ValidationError
     import pytest
     from radar_backend.hosted_upstream import ResearchRequest
-    assert "仅生成一次" in ResearchRequest(query="问题",period="once").instruction()
-    assert "每月刷新" in ResearchRequest(query="问题",period="monthly").instruction()
-    assert ResearchRequest(query="原问题").instruction()=="原问题"
+    assert ResearchRequest(query="问题", period="once").upstream_body() == {"query":"问题", "mode":"once"}
+    assert ResearchRequest(query="问题", period="monthly").upstream_body() == {
+        "query":"问题", "mode":"track", "period":"monthly"}
+    assert ResearchRequest(query="原问题").upstream_body() == {"query":"原问题"}
     with pytest.raises(ValidationError,match="distinct"):
         Settings(_env_file=None,auth_secret="test-secret-"+"x"*36,mcp_student_token="same",
                  app_service_token="same")

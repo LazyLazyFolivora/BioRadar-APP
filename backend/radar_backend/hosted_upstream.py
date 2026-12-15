@@ -9,13 +9,13 @@ from contextlib import suppress
 from html import unescape
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import jwt
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 
 from .ask_history import EXPIRED, History
@@ -38,15 +38,24 @@ class HostedQuery(BaseModel):
 
 
 class ResearchRequest(HostedQuery):
-    period: Literal["once", "weekly", "monthly"] | None = None
+    mode: Literal["once", "track"] | None = None
+    period: Literal["once", "daily", "weekly", "monthly"] | None = None
+    request_id: UUID | None = None
 
-    def instruction(self):
-        # The upstream creation contract takes a natural-language query only.
-        frequency = {"once":"仅生成一次专报，不启用周期刷新或新卡触发",
-                     "weekly":"每周刷新专题", "monthly":"每月刷新专题"}
-        if self.period is None:
-            return self.query
-        return f"{self.query}\n请按决策参考专报六段式输出。更新要求：{frequency[self.period]}。"
+    def upstream_body(self):
+        # Older Android versions used period="once" and omitted mode.
+        if self.mode == "track" and self.period == "once" or (
+            self.mode == "once" and self.period not in (None, "once")
+        ):
+            raise HTTPException(422, "单次调研与周期追踪参数冲突")
+        body = {"query": self.query}
+        if self.mode == "once" or self.period == "once":
+            body["mode"] = "once"
+        elif self.mode or self.period:
+            body["mode"] = "track"
+            if self.period:
+                body["period"] = self.period
+        return body
 
 
 class AskRequest(HostedQuery):
@@ -114,12 +123,14 @@ def upstream_error(status):
     }.get(status, HTTPException(502, "托管服务暂不可用"))
 
 
-async def json_call(settings, owner, method, path, *, query=None, expected=200):
+async def json_call(settings, owner, method, path, *, body=None, expected=200, request_id=None):
     try:
         async with upstream_client(settings, owner) as client:
             options = {"params": {"user_id": owner}} if method == "GET" else {
-                "json": {"user_id": owner, "query": query}
+                "json": {**(body or {}), "user_id": owner}
             }
+            if request_id:
+                options["headers"] = {"Idempotency-Key": str(request_id)}
             response = await client.request(method, path, **options)
             if response.status_code != expected:
                 raise upstream_error(response.status_code)
@@ -414,13 +425,36 @@ def hosted_router(settings, db, config):
                         mock=bool(data.get("mock")))
 
     @router.post("/custom-topics", status_code=202, response_model=Envelope[dict])
-    async def create_topic(payload: ResearchRequest, owner: User):
-        data = await json_call(settings, owner, "POST", topics_path, query=payload.instruction(), expected=202)
+    async def create_topic(payload: ResearchRequest, owner: User,
+                           idempotency_key: UUID | None = Header(None, alias="Idempotency-Key")):
+        data = await json_call(settings, owner, "POST", topics_path, body=payload.upstream_body(),
+                               request_id=idempotency_key or payload.request_id or uuid4(), expected=202)
         if not isinstance(data.get("job_id"), str) or not RESOURCE_ID.fullmatch(data["job_id"]):
             raise HTTPException(502, "托管专题未返回任务编号")
         if db is not None:
             await asyncio.to_thread(remember_research, owner, data["job_id"])
         return Envelope(data=data, mock=bool(data.get("mock")))
+
+    def forget_research(owner, key):
+        with db.session.begin() as session:
+            session.execute(delete(HostedResearch).where(
+                HostedResearch.user_id == owner, HostedResearch.job_id == key))
+
+    @router.post("/custom-topics/jobs/{job_id}/cancel", response_model=Envelope[dict])
+    async def cancel_topic(job_id: str, owner: User):
+        match = re.fullmatch(r"(?:app-)?([1-9][0-9]{0,18})", job_id)
+        if not match:
+            raise HTTPException(404, "专题或任务不存在")
+        key = match[1]
+        # The upstream mutation itself atomically checks the authenticated owner's workspace.
+        data = await json_call(settings, owner, "POST", f"{topics_path}/jobs/{key}/cancel")
+        if str(data.get("job_id")) != key or data.get("owner_user_id") not in (None, owner):
+            raise HTTPException(502, "取消任务回执异常")
+        if data.get("status") != "cancelled":
+            raise HTTPException(409, "任务已结束或未取消，请刷新列表")
+        if db is not None:
+            await asyncio.to_thread(forget_research, owner, key)
+        return Envelope(data={"job_id": key, "status": "cancelled"})
 
     @router.get("/custom-topics/jobs/{job_id}", response_model=Envelope[dict])
     async def topic_job(job_id: str, owner: User):
@@ -438,7 +472,7 @@ def hosted_router(settings, db, config):
         if not RESOURCE_ID.fullmatch(topic_id):
             raise HTTPException(404, "专题或任务不存在")
         data = await json_call(settings, owner, "GET", f"{topics_path}/{topic_id}")
-        if not visible_topic(data, owner):
+        if not visible_topic(data, owner) or data.get("topic_id") != topic_id:
             raise HTTPException(404, "专题或任务不存在")
         if isinstance(data.get("result"), dict):
             data["result"] = prepare_report(settings, owner, data["result"])

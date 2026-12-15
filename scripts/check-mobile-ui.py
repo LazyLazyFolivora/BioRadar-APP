@@ -296,6 +296,68 @@ def verify_home_evidence(page):
     page.reload()
 
 
+def verify_hosted_topics(page, output):
+    page.reload()
+    page.evaluate(FIXTURES)
+    page.evaluate("""() => {
+      Object.defineProperties(mobileApi, {
+        hostedTopics:{get:()=>true},accountId:{get:()=>'a'}
+      });
+      const original=mobileApi.request;
+      window.cancelled=[];
+      window.sent=[];
+      const shared={topic_id:'adc_global',title:'ADC 追踪',visibility:'public',main_card_seqs:[7,8]};
+      const own={topic_id:'app-16',title:'江苏省 ADC 进展',visibility:'private',owner_user_id:'a',trigger:{period:'daily'}};
+      mobileApi.request=async (path,options={})=>{
+        if(path==='/custom-topics' && options.body){
+          sent.push(options.body);
+          throw Error('网络中断');
+        }
+        if(path==='/custom-topics')return {data:{items:[shared,...(cancelled.includes('app-16')?[]:[own]),
+          {...own,title:'他人专题',topic_id:'app-17',owner_user_id:'b'}],job_ids:cancelled.includes('22')?[]:['22']}};
+        if(path==='/custom-topics/adc_global')return {data:shared};
+        if(path==='/custom-topics/jobs/22')return {data:{job_id:'22',status:'running'}};
+        if(path.endsWith('/cancel')){
+          cancelled.push(path.split('/')[3]);
+          return {data:{status:'cancelled'}};
+        }
+        return original(path,options);
+      };
+      mobileApi.writeLocal(hostedJobKey(),[]);
+      state.topicView='recommended';state.topic='';
+      switchTab('topics');renderReaderTopics();
+    }""")
+    box = page.locator('#reportList')
+    box.get_by_text('ADC 追踪', exact=True).click()
+    assert box.locator('.hosted-cancel').count() == 0
+    page.get_by_text('当前关联 2 张主卡',exact=False).wait_for()
+    page.evaluate("closeContentPanel()")
+    box.get_by_text('我的定制专题',exact=True).click()
+    box.get_by_text('每天更新',exact=True).wait_for()
+    assert '他人专题' not in box.inner_text()
+    assert box.get_by_text('删除专题',exact=True).count() == 1
+    page.screenshot(path=str(output/'hosted-topics.png'))
+    page.once('dialog',lambda d:d.dismiss())
+    box.get_by_text('删除专题',exact=True).click()
+    assert page.evaluate('cancelled.length') == 0
+    for action in ('取消生成','删除专题'):
+        page.once('dialog',lambda d:d.accept())
+        box.get_by_text(action,exact=True).click()
+        box.get_by_text(action,exact=True).wait_for(state='detached')
+    assert page.evaluate('cancelled') == ['22','app-16']
+    page.evaluate("openHostedTopicComposer('测试')")
+    page.locator('#hostedPeriod').select_option('daily')
+    submit = page.get_by_role('button',name='提交定制',exact=True)
+    submit.click()
+    submit.click()
+    page.locator('#hostedPeriod').select_option('once')
+    submit.click()
+    first, retry, once = page.evaluate('sent')
+    assert first == retry and first['period']=='daily' and first['mode']=='track'
+    assert once['mode']=='once' and 'period' not in once and first['request_id']!=once['request_id']
+    page.reload()
+
+
 def verify_ask_indicator(page, output):
     page.evaluate(FIXTURES)
     page.evaluate("""() => {
@@ -1214,6 +1276,7 @@ def main():
                 verify_library(page, width, output)
                 verify_reader_topics(page, width, output)
             verify_home_evidence(page)
+            verify_hosted_topics(page, output)
             verify_ask_indicator(page, output)
             verify_hosted_ask(page)
             verify_ask_reconnect(page)

@@ -1288,3 +1288,7 @@ body,button,input,select,textarea {font-family:var(--font-sans)}
 
 list-tail {display:block; text-align:center; padding:14px 0; font-size:12px; line-height:20px; color:var(--text-3)}
 list-tail button {min-height:44px; padding:0 14px}
+
+.hosted-topic-actions {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:6px;border-top:1px solid #ebeff5}
+.hosted-topic-actions .hosted-cancel {flex:none;min-height:44px;color:#ad3a32;padding:0 4px}
+.official-row.hosted-public {grid-template-columns:minmax(0,1fr) 16px;padding:12px 14px}
