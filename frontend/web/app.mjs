@@ -1,5 +1,5 @@
 import { createDailyApi } from './daily-api.mjs';
-import { mountWorkbench } from './workbench.mjs?v=20261215-dev-sync';
+import { mountWorkbench } from './workbench.mjs?v=20261215-home-copy';
 import { cardEvidenceIds, collectIssues, organizeReport, periodBounds, reportPeriods, summarizeReport } from './report-periods.mjs';
 import { createReportWizard } from './report-wizard.mjs?v=20261215-dev-sync';
 

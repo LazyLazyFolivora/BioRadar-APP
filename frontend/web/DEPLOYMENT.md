@@ -50,3 +50,8 @@ curl -fsS https://radar.jsbpia-ss.com/api/v1/mobile/radar/dashboard
 - 浏览器访问正式域名，不加 `?demo=1`。验证官网动画、登录、刷新保持登录、资讯列表、正文及证据卷宗、态势总览。洞察报告和智库月报在后端有已发布内容时，检查报告原件链接及 PDF。
 - 若静态访问正常但登录失败，先看浏览器 Network 里的 API 状态码。401 检查会话或账号，404 检查代理路径和后端版本，502 检查代理到网关的地址与连通性。
 - 发版时记录当前与上一版 SHA。需要回滚时，将 `current` 链接指回上一版发布目录，再重新验证首页、JS 和登录。
+
+
+### 官网数据底座
+
+在 API 服务环境设置 `RADAR_FABRIC_LEDGER_PATH` 为 Fabric 的 `ledger-latest.json` 绝对路径，确保服务账号可读。若 Fabric 与 API 分开部署，将同一快照只读挂载或同步到 API 主机，更新时原子替换文件。配置后重启 API 服务并访问 `/api/v1/mobile/public/data-holdings` 检查。该接口只公开汇总指标和快照生成时间。官网打开时读取，停留在可见页面时每五分钟检查一次，服务不可用时显示最近可用快照。

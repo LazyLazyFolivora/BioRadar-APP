@@ -1,7 +1,7 @@
 ﻿import { calendarView } from './calendar-view.mjs?v=20261214-calendar';
 import { createAboutFlow, mechanismExample } from './about-flow.mjs?v=20261214-about';
 import { createMobileGateway } from './mobile-api.mjs?v=20261214-account';
-import { mountPublicPages } from './public-pages.mjs?v=20261214-editorial-ui';
+import { mountPublicPages } from './public-pages.mjs?v=20261215-home-copy';
 
 const labels = {
   ask: '问雷达', pulse: '资讯', daily: '洞察报告', calendar: '关键日历',

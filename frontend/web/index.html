@@ -7,8 +7,8 @@
   <title>洞察报告 · BioRadar</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=Inter:wght@400..700&amp;family=Outfit:wght@300..600&amp;display=swap">
   <link rel="stylesheet" href="design.css?v=20261214-pulse-ask">
-  <link rel="stylesheet" href="daily.css?v=20261215-dev-sync">
-  <script type="module" src="app.mjs?v=20261215-dev-sync"></script>
+  <link rel="stylesheet" href="daily.css?v=20261215-engine-glass">
+  <script type="module" src="app.mjs?v=20261215-home-copy"></script>
 </head>
 <body>
 <svg width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden"><symbol id="bioradar-wordmark" viewBox="-5 -6 356 74" overflow="visible"><g fill="none" stroke="currentColor" style="stroke-width:var(--wordmark-stroke,6.4)" stroke-linecap="round" stroke-linejoin="round">
@@ -46,13 +46,13 @@
   </defs>
 </svg>
 <main id="page-home" hidden>
-  <iframe class="radar-background" data-radar-src="./radar-background.html?embed=home" title="官网雷达背景" aria-hidden="true" tabindex="-1"></iframe>
+  <iframe class="radar-background" data-radar-src="./radar-background.html?embed=home&amp;v=20261215-motion-restored" title="官网雷达背景" aria-hidden="true" tabindex="-1"></iframe>
   <nav class="sitenav">
     <div><svg class="product-wordmark" role="img" aria-label="BioRadar"><use href="#bioradar-wordmark"/></svg>
       <span class="sitenav__sub">CHINA PHARMACEUTICAL UNIVERSITY THINK TANK</span></div>
     <div class="sitenav__links">
       <button data-scroll="sec-inv">数据底座</button>
-      <button data-scroll="sec-pos">定位</button>
+      <button data-scroll="sec-pos">系统功能</button>
       <button data-scroll="sec-dom">六大领域</button>
       <button data-scroll="sec-eng">五大引擎</button>
     </div>
@@ -62,40 +62,40 @@
     <div class="hero__inner">
       <div class="hero__glass">
         <div class="eyebrow">中国药科大学智库 · BioRadar</div>
-        <h1>生物医药情报<br /><em>监测与查证</em></h1>
-        <p class="hero__sub">查阅临床登记变更、药品审评和企业披露，核对来源与存证版本。</p>
+        <h1>追踪生物医药动态，<br />查阅原始资料</h1>
+        <p class="hero__sub">关注临床试验、药品审评和公司公告的变化。打开情报卡，可查看出处和已保存的原文。</p>
         <div class="hero__meta">
-          <button class="btn btn--accent enter-system" data-go="#/login">进入系统 →</button>
+          <button class="btn btn--accent enter-system" data-go="#/login">进入系统</button>
         </div>
       </div>
     </div>
   </header>
 
   <section class="sect" id="sec-inv">
-    <div class="sect__t"><h2>数据底座</h2><span class="en">截至 2026-12-04 实库核查</span></div>
+    <div class="sect__t"><h2>数据底座</h2><span class="en" id="home-holdings-as-of" title="最近可用快照">2026-12-15 Fabric 实库核查</span></div>
     <div class="statband">
-      <div class="card"><div class="card__lbl">活跃采集源</div><div class="big"><span class="cu" data-n="41">0</span></div><p>覆盖 7 类资料，包括监管、临床登记、公司公告和文献。</p></div>
-      <div class="card"><div class="card__lbl">净独立原件</div><div class="big"><span class="cu" data-n="760343">0</span></div><p>每份原件记录 SHA-256，另有 56,918 份附件。</p></div>
-      <div class="card"><div class="card__lbl">本体对象</div><div class="big"><span class="cu" data-n="497142">0</span></div><p>试验、受理号、药物和机构形成可检索的对象档案。</p></div>
-      <div class="card"><div class="card__lbl">带出处说法</div><div class="big"><span class="cu" data-n="2960819">0</span></div><p>统计带原件引用的事实与线索，按版本保留出处。</p></div>
+      <div class="card"><div class="card__lbl">数据来源核对进度</div><div class="big"><span class="cu" data-n="32" data-holding="reconciled_sources">32</span> / <span data-holding="required_sources">37</span></div><p>数字依次为与来源网站核对一致的采集入口数、必须采集的入口总数。</p></div>
+      <div class="card"><div class="card__lbl">去重后的原始资料</div><div class="big"><span class="cu" data-n="1170624" data-holding="net_originals">1,170,624</span></div><p>只统计现行主文档。同一资料经不同方式采集时只算一份，附件和旧版单独统计。</p></div>
+      <div class="card"><div class="card__lbl">研究档案</div><div class="big"><span class="cu" data-n="649587" data-holding="atlas_objects">649,587</span></div><p>包括临床试验、药品审评受理号、药物、机构和疾病五类档案。</p></div>
+      <div class="card"><div class="card__lbl">档案引用的原始资料</div><div class="big"><span class="cu" data-n="554207" data-holding="cited_originals">554,207</span></div><p>统计研究档案引用了多少份原始资料，同一份资料的多个版本合计为一份。</p></div>
     </div>
   </section>
 
   <section class="sect" id="sec-pos">
-    <div class="sect__t"><h2>系统定位</h2></div>
-    <p class="position-detail">按药物、试验、受理号和机构归档。通过事件卡片查阅原件、披露时间和前后版本。</p>
+    <div class="sect__t"><h2>系统功能</h2></div>
+    <p class="position-detail">可以按药物、试验、药品审评受理号或机构查找资料。</p>
     <div class="grid g3">
-      <div class="card card--accent"><div class="card__lbl">事件监测</div>
-        <p>把临床登记、审评动态和产业披露组织成可筛选的情报信号。</p></div>
-      <div class="card card--accent"><div class="card__lbl">证据溯源</div>
-        <p>从事件进入药物、试验和机构档案，查看来源与对应版本。</p></div>
-      <div class="card card--accent"><div class="card__lbl">核验与覆盖</div>
-        <p>分别展示事实与线索，明确标注核验状态和数据覆盖范围。</p></div>
+      <div class="card card--accent"><div class="card__lbl">看到了哪些变化</div>
+        <p>浏览试验登记变更、监管名单新增等已发布动态。</p></div>
+      <div class="card card--accent"><div class="card__lbl">到哪里看原文</div>
+        <p>从情报卡查看出处和原文摘录。有前后版本时，可以核对具体改动。</p></div>
+      <div class="card card--accent"><div class="card__lbl">资料核对到哪一步</div>
+        <p>查看情报已有的核验状态，以及重点数据来源的核对进度。</p></div>
     </div>
   </section>
 
   <section class="sect" id="sec-dom">
-    <div class="sect__t"><h2>六大领域</h2><span class="en">38 个业务问题</span></div>
+    <div class="sect__t"><h2>六大领域</h2></div>
     <div class="grid g3" id="homeDomains"></div>
   </section>
 

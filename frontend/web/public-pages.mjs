@@ -1,5 +1,5 @@
-import content from './public-content.mjs';
-import { observeHomeAnimations, setLoginSpaceActive } from './public-motion.mjs';
+import content from './public-content.mjs?v=20261215-home-copy';
+import { observeHomeAnimations, setLoginSpaceActive } from './public-motion.mjs?v=20261215-motion-restored';
 
 export function mountPublicPages({ demo, gateway, node, onLogin }) {
   const find = selector => document.querySelector(selector);
@@ -15,13 +15,46 @@ export function mountPublicPages({ demo, gateway, node, onLogin }) {
   const peek = find('#peekBtn');
   let next = '#/app/daily';
   let loginTask;
-  let page;
+  let page, holdingsTimer, holdingsRequest;
+  const holdings = [...home.querySelectorAll('[data-holding]')];
+  const holdingsDate = find('#home-holdings-as-of');
+  const formatter = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Shanghai', dateStyle: 'short'
+  });
+  async function refreshHoldings() {
+    if (home.hidden || document.hidden || holdingsRequest) return;
+    const controller = holdingsRequest = new AbortController();
+    try {
+      const { data } = await gateway.request('public/data-holdings', {
+        authenticated: false, signal: controller.signal
+      });
+      if (controller.signal.aborted) return;
+      const asOf = new Date(data?.as_of);
+      if (!data?.as_of || Number.isNaN(asOf.getTime()) || holdings.some(element => {
+        const value = data[element.dataset.holding];
+        return !Number.isSafeInteger(value) || value < 0;
+      })) return;
+      for (const element of holdings) {
+        const value = data[element.dataset.holding];
+        if (element.hasAttribute('data-n')) element.dataset.n = String(value);
+        element.textContent = value.toLocaleString('en-US');
+      }
+      holdingsDate.textContent = formatter.format(asOf) + ' Fabric 实库核查';
+      holdingsDate.removeAttribute('title');
+    } catch {
+      if (!controller.signal.aborted) holdingsDate.title = '最近可用快照';
+    } finally {
+      if (holdingsRequest === controller) holdingsRequest = undefined;
+    }
+  }
+  document.addEventListener('visibilitychange', refreshHoldings);
 
   find('#homeDomains').replaceChildren(...content.domains.map(domain =>
     node('article', 'domcard', node('h3', '', domain.name),
       node('p', '', domain.theme))));
   find('#homeEngines').replaceChildren(...content.engines.map(([name, role, detail]) =>
     node('article', 'engrow', node('span', 'n', name), node('span', 'r', role), node('span', 'd', detail))));
+
   observeHomeAnimations();
 
   home.addEventListener('click', event => {
@@ -99,6 +132,14 @@ export function mountPublicPages({ demo, gateway, node, onLogin }) {
     }
     if (screen === 'login') document.title = '登录 · BioRadar';
     if (screen !== page) {
+      if (screen === 'home') {
+        void refreshHoldings();
+        holdingsTimer = window.setInterval(refreshHoldings, 300000);
+      } else if (page === 'home') {
+        window.clearInterval(holdingsTimer);
+        holdingsRequest?.abort();
+        holdingsRequest = undefined;
+      }
       window.scrollTo(0, 0);
       if (screen === 'login') {
         requestAnimationFrame(() => { if (!login.hidden) (demo ? submit : account).focus(); });
