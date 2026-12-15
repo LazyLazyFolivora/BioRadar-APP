@@ -457,6 +457,7 @@ class HostedResearch(Base):
     __tablename__ = "hosted_research"
     user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     job_id: Mapped[str] = mapped_column(String(200), primary_key=True)
+    title: Mapped[str | None] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     __table_args__ = (Index("ix_hosted_research_owner", "user_id", "created_at"),)
 

@@ -158,8 +158,16 @@ class AskRunTests(unittest.TestCase):
             runs.maintain()
             assert runs.read_run("user", new)["error"] == 504 and not runs.claim(1)
 
+    def test_research_working_title(self):
+        assert hosted.research_title("深入调研，江苏省 ADC 药物") == "江苏省 ADC 药物"
+        assert hosted.research_title("请帮我跟踪一下\n创新药进展。") == "创新药进展"
+        assert hosted.research_title("药物" * 50) == "药物" * 17 + "药…"
+        assert hosted.research_title("中国药科大学新药进展，重点关注" + "细节" * 30) == "中国药科大学新药进展"
+
     def test_research_handles_scoped_to_owner(self):
         def handler(req):
+            if req.url.path.endswith("/jobs/31"):
+                return httpx.Response(200, json={"job_id": "31", "status": "running"})
             return (
                 httpx.Response(202, json={"job_id": "31"})
                 if req.method == "POST"
@@ -172,9 +180,15 @@ class AskRunTests(unittest.TestCase):
                 a = {"Authorization": token(s, "a")}
                 b = {"Authorization": token(s, "b")}
                 path = "/api/v1/mobile/custom-topics"
-                assert client.post(path, headers=a, json={"query": "专报", "period": "once"}).status_code == 202
+                query = "中国药科大学参与的临床试验和新药现在走到哪一步了？"
+                title = "中国药科大学参与的临床试验和新药进展"
+                created = client.post(path, headers=a, json={"query": query, "period": "once"})
+                assert created.status_code == 202 and created.json()["data"]["title"] == title
+                assert client.post(path, headers=a, json={"query": "重试"}).json()["data"]["title"] == title
                 assert client.get(path, headers=a).json()["data"]["job_ids"] == ["31"]
                 assert client.get(path, headers=b).json()["data"]["job_ids"] == []
+                assert client.get(path + "/jobs/31", headers=a).json()["data"]["title"] == title
+                assert not client.get(path + "/jobs/31", headers=b).json()["data"].get("title")
 
     def test_topic_mode_idempotency_and_owner_scoped_cancellation(self):
         calls = []

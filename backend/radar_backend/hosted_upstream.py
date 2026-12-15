@@ -68,6 +68,20 @@ class HostedCitation(BaseModel):
     proof: str = Field(max_length=1024)
 
 
+def research_title(query: str) -> str:
+    """Extract a working title without a second model call or storing the full prompt."""
+    text = " ".join(query.split()).replace("\x00", "").strip(" ，,。！？!?；;")
+    subject = re.sub(
+        r"^(?:请|麻烦)?(?:帮我|给我)?(?:深度|深入|持续)?(?:调研|分析|跟踪|追踪|查询|查一下)"
+        r"(?:一下)?[，,:：\s]*", "", text,
+    ) or text
+    subject = re.sub(r"(?:现在|目前)?(?:走到哪一步了?|进展如何|进展怎么样了?)$", "进展", subject)
+    if len(subject) > 36:
+        first = re.split(r"[。！？；;]|[，,]\s*(?:请|重点|要求|包括)", subject, maxsplit=1)[0]
+        subject = first if 6 <= len(first) <= 36 else subject[:35].rstrip() + "…"
+    return subject or "深度调研专报"
+
+
 def prepare_report(settings, owner, result):
     # The WebView has a native bridge. Only pass plain text and structured blocks.
     result = dict(result)
@@ -410,9 +424,20 @@ def hosted_router(settings, db, config):
             return list(session.scalars(select(HostedResearch.job_id).where(HostedResearch.user_id == owner)
                                         .order_by(HostedResearch.created_at.desc()).limit(30)))
 
-    def remember_research(owner, job_id):
+    def research_title_for(owner, job_id):
+        with db.session() as session:
+            return session.scalar(select(HostedResearch.title).where(
+                HostedResearch.user_id == owner, HostedResearch.job_id == job_id))
+
+    def remember_research(owner, job_id, title):
         with db.session.begin() as session:
-            session.execute(insert(HostedResearch).values(user_id=owner, job_id=job_id).on_conflict_do_nothing())
+            saved = session.scalar(insert(HostedResearch).values(
+                user_id=owner, job_id=job_id, title=title,
+            ).on_conflict_do_nothing().returning(HostedResearch.title))
+            if saved:
+                return saved
+            return session.scalar(select(HostedResearch.title).where(
+                HostedResearch.user_id == owner, HostedResearch.job_id == job_id)) or title
 
     @router.get("/custom-topics", response_model=Envelope[dict])
     async def list_topics(owner: User):
@@ -431,8 +456,11 @@ def hosted_router(settings, db, config):
                                request_id=idempotency_key or payload.request_id or uuid4(), expected=202)
         if not isinstance(data.get("job_id"), str) or not RESOURCE_ID.fullmatch(data["job_id"]):
             raise HTTPException(502, "托管专题未返回任务编号")
+        upstream_title = data.get("title")
+        title = research_title(upstream_title if isinstance(upstream_title, str) and upstream_title.strip() else payload.query)
         if db is not None:
-            await asyncio.to_thread(remember_research, owner, data["job_id"])
+            title = await asyncio.to_thread(remember_research, owner, data["job_id"], title)
+        data["title"] = title
         return Envelope(data=data, mock=bool(data.get("mock")))
 
     def forget_research(owner, key):
@@ -465,6 +493,9 @@ def hosted_router(settings, db, config):
             raise HTTPException(404, "专题或任务不存在")
         if data.get("status") == "succeeded" and isinstance(data.get("result"), dict):
             data["result"] = prepare_report(settings, owner, data["result"])
+            data["title"] = data["result"].get("title") or data.get("title")
+        if not data.get("title") and db is not None:
+            data["title"] = await asyncio.to_thread(research_title_for, owner, job_id)
         return Envelope(data=data, mock=bool(data.get("mock")))
 
     @router.get("/custom-topics/{topic_id}", response_model=Envelope[dict])

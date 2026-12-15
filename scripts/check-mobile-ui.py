@@ -316,7 +316,8 @@ def verify_hosted_topics(page, output):
         if(path==='/custom-topics')return {data:{items:[shared,...(cancelled.includes('app-16')?[]:[own]),
           {...own,title:'他人专题',topic_id:'app-17',owner_user_id:'b'}],job_ids:cancelled.includes('22')?[]:['22']}};
         if(path==='/custom-topics/adc_global')return {data:shared};
-        if(path==='/custom-topics/jobs/22')return {data:{job_id:'22',status:'running'}};
+        if(path==='/custom-topics/jobs/22')return {data:{job_id:'22',status:'running',
+          title:'中国药科大学参与的临床试验和新药进展',progress:{message:'正在核对证据'}}};
         if(path.endsWith('/cancel')){
           cancelled.push(path.split('/')[3]);
           return {data:{status:'cancelled'}};
@@ -336,6 +337,11 @@ def verify_hosted_topics(page, output):
     box.get_by_text('每天更新',exact=True).wait_for()
     assert '他人专题' not in box.inner_text()
     assert box.get_by_text('删除专题',exact=True).count() == 1
+    assert box.locator('.research-title').inner_text() == '中国药科大学参与的临床试验和新药进展'
+    assert '深度调研中，可能需要 10–30 分钟' in box.inner_text()
+    assert '任务 #22 · 正在核对证据' in box.inner_text()
+    assert box.locator('.research-wait .thinking-dots').count() == 1
+    assert box.locator('.research-wait').evaluate('n=>n.scrollWidth<=n.clientWidth')
     page.screenshot(path=str(output/'hosted-topics.png'))
     page.once('dialog',lambda d:d.dismiss())
     box.get_by_text('删除专题',exact=True).click()
@@ -345,6 +351,7 @@ def verify_hosted_topics(page, output):
         box.get_by_text(action,exact=True).click()
         box.get_by_text(action,exact=True).wait_for(state='detached')
     assert page.evaluate('cancelled') == ['22','app-16']
+    assert not box.locator('.research-wait').count()
     page.evaluate("openHostedTopicComposer('测试')")
     page.locator('#hostedPeriod').select_option('daily')
     submit = page.get_by_role('button',name='提交定制',exact=True)
@@ -355,6 +362,27 @@ def verify_hosted_topics(page, output):
     first, retry, once = page.evaluate('sent')
     assert first == retry and first['period']=='daily' and first['mode']=='track'
     assert once['mode']=='once' and 'period' not in once and first['request_id']!=once['request_id']
+    page.evaluate("""() => {
+      const previous = mobileApi.request;
+      mobileApi.request = async (path, options) => {
+        if(path==='/custom-topics' && options?.body) return {data:{job_id:'39'}};
+        if(path==='/custom-topics/jobs/39') return {data:{job_id:'39',status:'queued',...window.job39}};
+        return previous(path, options);
+      };
+    }""")
+    page.locator('#hostedTopicQuery').fill('中国药科大学参与的临床试验和新药现在走到哪一步了？')
+    submit.click()
+    box.locator('.research-title').wait_for(timeout=5000)
+    assert box.locator('.research-title').inner_text() == '中国药科大学参与的临床试验和新药进展'
+    assert '任务 #39' in box.inner_text()
+    page.evaluate("window.job39={status:'failed',error:'生成失败'};renderReports()")
+    box.get_by_text('生成失败', exact=True).wait_for()
+    assert not box.locator('.research-wait').count()
+    assert '中国药科大学参与的临床试验和新药进展' in box.inner_text()
+    page.evaluate("window.job39={status:'succeeded',result:{title:'中国药科大学新药进展专报'}};renderReports()")
+    box.get_by_text('中国药科大学新药进展专报',exact=True).wait_for()
+    assert not box.locator('.research-wait').count()
+    page.evaluate("saveHostedJobs(hostedJobKey(),[])")
     page.reload()
 
 
@@ -489,6 +517,8 @@ def verify_hosted_ask(page):
       const target=document.getElementById('contentBody');
       mountHostedTopics(target,nextSerial('topics'));
     }''')
+    page.get_by_role('button',name='调研样稿').wait_for()
+    assert not page.locator('#contentBody .research-wait').count()
     page.get_by_role('button',name='调研样稿').click()
     page.locator('.radar-brief .brief-label').wait_for()
     assert page.locator('.radar-brief h3').all_text_contents()==['成因与反证']
