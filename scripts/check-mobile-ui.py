@@ -105,18 +105,23 @@ def verify(page, width, output):
     assert page.evaluate("!('column' in lastFeedParams) && !('label' in lastFeedParams)")
     page.screenshot(path=str(output / f'platform-feed-{width}.png'))
     tags = page.locator('#pulseSignalList .content-tags .pill')
+    headline = page.locator('#pulseSignalList .home-articles .content-title').first
+    headline_color = headline.evaluate('el => getComputedStyle(el).color')
     regulatory = columns.get_by_role('button', name='监管')
     assert tags.all_text_contents().count('监管') == 1
     regulatory.click()
     assert '监管' not in tags.all_text_contents()
     assert '临床进展' in tags.all_text_contents()
+    assert headline.evaluate('el => getComputedStyle(el).color') == headline_color
     page.screenshot(path=str(output / f'regulatory-feed-{width}.png'))
     regulatory.click()
+    assert headline.evaluate('el => getComputedStyle(el).color') == headline_color
     assert tags.all_text_contents().count('监管') == 1
     frontline = columns.get_by_role('button', name='一线')
     frontline.click()
     assert page.evaluate('lastFeedParams.column') == 'frontline'
     assert selected.all_text_contents() == ['一线']
+    assert headline.evaluate('el => getComputedStyle(el).color') == headline_color
     pharmacy = columns.get_by_role('button', name='药学')
     pharmacy.click()
     assert pharmacy.get_attribute('aria-pressed') == 'true'
