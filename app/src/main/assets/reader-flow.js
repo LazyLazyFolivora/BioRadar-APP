@@ -279,11 +279,11 @@ function mountHostedTopics(target, serial) {
   const active = () => key === hostedJobKey() && current('topics', serial) && target.isConnected;
   const refresh = async () => {
     try {
-      const pending = list(mobileApi.readLocal(key, []));
-      const [topics, ...jobs] = await Promise.all([
-        mobileApi.request('/custom-topics'),
-        ...pending.map(id => complete.get(String(id)) || mobileApi.request('/custom-topics/jobs/' + encodeURIComponent(id)).catch(() => null))
-      ]);
+      const topics = await mobileApi.request('/custom-topics');
+      if (!active()) return;
+      const pending = [...new Set([...list(topics.data?.job_ids), ...list(mobileApi.readLocal(key, []))])];
+      const jobs = await Promise.all(pending.map(id => complete.get(String(id)) ||
+        mobileApi.request('/custom-topics/jobs/' + encodeURIComponent(id)).catch(() => null)));
       if (!active()) return;
       const own = list(topics.data?.items).filter(topic => topic.visibility === 'private');
       const finished = new Set(own.map(topic => topic.topic_id));

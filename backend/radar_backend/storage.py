@@ -436,6 +436,31 @@ class AskTurn(Base):
     payload: Mapped[bytes] = mapped_column(LargeBinary)
 
 
+class AskRun(Base):
+    __tablename__ = "ask_runs"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(128))
+    thread_id: Mapped[str | None] = mapped_column(ForeignKey("ask_threads.id", ondelete="CASCADE"))
+    turn_number: Mapped[int | None] = mapped_column(Integer)
+    question: Mapped[bytes] = mapped_column(LargeBinary)
+    preview: Mapped[bytes | None] = mapped_column(LargeBinary)
+    status: Mapped[str] = mapped_column(String(12), default="queued")
+    error: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (
+        Index("ix_ask_runs_queue", "status", "created_at"),
+        Index("ix_ask_runs_owner", "user_id", "created_at"),
+    )
+
+
+class HostedResearch(Base):
+    __tablename__ = "hosted_research"
+    user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    job_id: Mapped[str] = mapped_column(String(200), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    __table_args__ = (Index("ix_hosted_research_owner", "user_id", "created_at"),)
+
+
 class ReadingEvent(Base):
     __tablename__ = "reading_events"
     user_id: Mapped[str] = mapped_column(String(128), primary_key=True)

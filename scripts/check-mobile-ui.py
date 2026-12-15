@@ -359,10 +359,10 @@ def verify_hosted_ask(page):
     assert page.locator('.radar-brief details').evaluate('n=>n.open')
     page.evaluate('''() => {
       const key=hostedJobKey();
-      mobileApi.writeLocal(key,['31']);
+      mobileApi.writeLocal(key,[]);
       const original=mobileApi.request;
       mobileApi.request=async (path,opts)=>{
-        if(path==='/custom-topics')return {data:{items:[]}};
+        if(path==='/custom-topics')return {data:{items:[],job_ids:['31']}};
         if(path==='/custom-topics/jobs/31')return {data:{job_id:'31',status:'succeeded',
           result:{title:'调研样稿',as_of:'2026-12-15',answer_blocks:[
             {heading:'核心提要',text:'要点',cites:['F22.1','F22.1']},
@@ -384,6 +384,72 @@ def verify_hosted_ask(page):
     assert page.locator('.radar-brief details a').get_attribute('href')=='https://example.org/r'
     assert page.locator('.radar-brief').evaluate('n=>n.scrollWidth<=n.clientWidth')
     page.evaluate('mobileApi.writeLocal(hostedJobKey(),[])')
+    page.reload()
+
+
+def verify_ask_reconnect(page):
+    page.evaluate(FIXTURES)
+    page.evaluate('''() => {
+      const previous = mobileApi.request;
+      Object.defineProperty(mobileApi,'demo',{get:()=>false,configurable:true});
+      Object.defineProperty(mobileApi,'resumableAsk',{get:()=>true,configurable:true});
+      window.submitted = 0;
+      window.stopped = 0;
+      window.mockRun = null;
+      mobileApi.request = async (path,options={})=>{
+        if(path==='/ask'){
+          window.submitted++;
+          window.mockRun={request_id:options.body.request_id,status:'running',
+            question:options.body.query,preview:'后台查询中'};
+          throw new Error('simulated disconnect');
+        }
+        if(path==='/ask/runs/latest')return {data:{run:window.mockRun}};
+        if(path==='/ask/history/answer-id')return {data:{can_follow:true,turns:[
+          {question:'查询进展',answer:{answer_blocks:[{text:'重启后恢复的回答',type:'paragraph'}]}}]}};
+        if(path==='/ask/runs/'+window.mockRun?.request_id+'/stop'){
+          window.stopped++;
+          return {data:{status:'cancelled'}};
+        }
+        if(path==='/ask/runs/'+window.mockRun?.request_id)return {data:window.mockRun};
+        return previous(path,options);
+      };
+      resetChat();switchTab('ask');
+    }''')
+    page.locator('#aiInput').fill('查询进展')
+    page.locator('#aiInput').press('Enter')
+    page.get_by_text('后台查询中',exact=True).wait_for()
+    assert page.evaluate("Boolean(window.mockRun.request_id)")
+    page.evaluate('''() => {
+      window.dispatchEvent(new Event('pagehide'));
+      resetChat();
+      restoreLatestAsk=true;
+      switchTab('ask');
+    }''')
+    page.get_by_text('后台查询中',exact=True).wait_for()
+    page.evaluate('''() => {
+      window.mockRun.status='succeeded';
+      window.mockRun.answer={conversation_id:'answer-id',can_follow:true,
+        answer_blocks:[{text:'断线后完成的回答',type:'paragraph'}]};
+      window.dispatchEvent(new Event('online'));
+    }''')
+    page.get_by_text('断线后完成的回答',exact=True).wait_for()
+    assert page.evaluate("submitted===1 && stopped===0 && state.conversation==='answer-id'")
+    page.evaluate('''() => {
+      window.mockRun.conversation_id='answer-id';
+      resetChat();
+      restoreLatestAsk=true;
+      switchTab('pulse');
+      return resumeAsk();
+    }''')
+    assert page.evaluate("state.tab==='pulse' && state.conversation==='answer-id'")
+    page.evaluate("switchTab('ask')")
+    page.get_by_text('重启后恢复的回答',exact=True).wait_for()
+    page.locator('#aiInput').fill('追问')
+    page.locator('#aiInput').press('Enter')
+    page.get_by_text('后台查询中',exact=True).wait_for()
+    page.get_by_role('button',name='停止问答').click()
+    page.get_by_text('问答已停止。',exact=True).wait_for()
+    assert page.evaluate("submitted===2 && stopped===1")
     page.reload()
 
 
@@ -1095,6 +1161,7 @@ def main():
                 verify_reader_topics(page, width, output)
             verify_home_evidence(page)
             verify_hosted_ask(page)
+            verify_ask_reconnect(page)
             verify_keyword_search(page, output)
             verify_notifications(page)
             verify_schedule(page)
