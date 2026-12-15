@@ -192,10 +192,10 @@ export async function mountGlobePreview(canvas, signal, { gateway } = {}){
   },{once:true});
 }
 
-export async function createSituation(signal, { gateway, refresh } = {}) {
+export async function createSituation(signal, { gateway, refresh, initialView = 0, onViewChange } = {}) {
   const [snapshot, css, remote, gsap] = await Promise.all([
     readAsset('./data.json', signal, 'json'),
-    readAsset('./view.css?v=20261211-chart-halo', signal, 'text'),
+    readAsset('./view.css?v=20261214-review-fixes', signal, 'text'),
     gateway ? loadDashboard(gateway, signal) : null,
     loadGsap()
   ]);
@@ -612,7 +612,13 @@ export async function createSituation(signal, { gateway, refresh } = {}) {
       pan=[0,0];
       focused=true;
     }
+    function resetRegion(){
+      region=null; zoom=1; pan=[0,0]; focused=false;
+      destinationZoom=destinationPan=null; destination=defaultView();
+      update(); restart();
+    }
     function select(name){
+      if(region===name){resetRegion();return;}
       region=name;
       if(coords[name]){
         if(geography==="globe")focusRegion(coords[name]);
@@ -635,7 +641,7 @@ export async function createSituation(signal, { gateway, refresh } = {}) {
       time.replaceChildren(
         timeline??el("p","quiet",periodLabel(twoYears)+" 累计 · 同省同品种只计一次"),
         control("复位视角",()=>{
-          zoom=1;pan=[0,0];focused=false;destinationZoom=destinationPan=null;destination=defaultView();update();restart();
+          resetRegion();
         },"reset"));
     }
     function update(){
@@ -1279,10 +1285,14 @@ export async function createSituation(signal, { gateway, refresh } = {}) {
       footer.textContent=["底表："+board.workbook,board.coverage_note,...(board.notes??[])].filter(Boolean).join(" · ");
     }
   }
-  const selection=pills(names.map((name,i)=>[i,name]),selectedView,render,"","数据视图");
+  const selection=pills(names.map((name,i)=>[i,name]),selectedView,view=>{
+    if(view===selectedView)return;
+    render(view);
+    onViewChange?.(view);
+  },"","数据视图");
   viewNav.classList.remove("pill");
   viewNav.replaceWith(selection);
-  render(0);
+  render(names[initialView] ? initialView : 0);
 
   signal.addEventListener('abort', () => {
     cleanupScene();

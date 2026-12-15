@@ -18,6 +18,7 @@ from .app_updates import AppReleaseStore, app_updates_router
 from .config import ROOT, Configuration, Settings
 from .documents import BEIJING, decorate_summaries, document_v11, receive, summary_v11
 from .dashboard import DashboardStore, dashboard_router
+from .home_holdings import home_holdings_router
 from .jobs import Jobs
 from .insight_reports import insight_reports_router
 from . import featured
@@ -82,6 +83,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     app.include_router(hosted_router(settings, db, config))
     app.include_router(insight_reports_router(settings, db))
     app.include_router(dashboard_router(settings, dashboards))
+    app.include_router(home_holdings_router(settings.fabric_ledger_path))
     app.include_router(app_updates_router(releases))
 
     @app.middleware("http")

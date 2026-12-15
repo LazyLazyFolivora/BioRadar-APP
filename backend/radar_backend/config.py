@@ -75,6 +75,7 @@ class Settings(BaseSettings):
     campus_login_enabled: bool = False
     cors_origins: list[str] = Field(default_factory=list)
     insight_reports_dir: Path | None = None
+    fabric_ledger_path: Path | None = None
     dashboard_data_file: Path = ROOT / "config/dashboard.json"
     dashboard_store_dir: Path = ROOT / "var/dashboard"
     app_updates_dir: Path = ROOT / "var/app-updates"

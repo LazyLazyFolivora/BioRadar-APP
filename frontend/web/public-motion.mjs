@@ -16,7 +16,6 @@ export function observeHomeAnimations() {
   }
   function startCount(element) {
     if (active.has(element)) return;
-    var target = Number(element.getAttribute('data-n'));
     var animation = { start: null, frame: 0 };
     active.set(element, animation);
     function step(now) {
@@ -24,7 +23,7 @@ export function observeHomeAnimations() {
       if (animation.start === null) animation.start = now;
       var progress = Math.min((now - animation.start) / 1200, 1);
       var eased = 1 - Math.pow(1 - progress, 3);
-      element.textContent = format(Math.round(target * eased));
+      element.textContent = format(Math.round(Number(element.dataset.n) * eased));
       if (progress < 1) animation.frame = requestAnimationFrame(step);
     }
     animation.frame = requestAnimationFrame(step);

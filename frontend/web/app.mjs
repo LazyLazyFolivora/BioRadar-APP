@@ -1,6 +1,7 @@
 import { createDailyApi } from './daily-api.mjs';
-import { mountWorkbench } from './workbench.mjs?v=20261211-pulse-ui';
+import { mountWorkbench } from './workbench.mjs?v=20261215-home-copy';
 import { cardEvidenceIds, collectIssues, organizeReport, periodBounds, reportPeriods, summarizeReport } from './report-periods.mjs';
+import { createReportWizard } from './report-wizard.mjs?v=20261215-dev-sync';
 
 const params = new URLSearchParams(location.search);
 const demo = params.get('demo') === '1' ||
@@ -11,69 +12,15 @@ const meta = document.querySelector('#issue-meta');
 const archive = document.querySelector('#archive');
 const reportModes = document.querySelector('#report-modes');
 const reportHistory = document.querySelector('#report-history');
-const reportOutline = document.querySelector('#report-outline');
-const reportProgress = document.querySelector('#report-progress');
-const progressValue = document.querySelector('#report-progress-value');
-const progressTrack = reportProgress.querySelector('[role="progressbar"]');
-const reportLayout = reportProgress.closest('.report-layout');
-const workbenchHeader = document.querySelector('#page-app .ctx');
+const reportHistoryLabel = reportHistory.closest('details').querySelector('summary');
+const reportWizard = createReportWizard(document.querySelector('#report-wizard'), document.querySelector('#page-app .ctx'));
 const compactHistory = window.matchMedia('(max-width: 800px)');
 function syncHistoryRail() { reportHistory.closest('details').open = !compactHistory.matches; }
 compactHistory.addEventListener('change', syncHistoryRail);
 syncHistoryRail();
 
-let progressFrame = 0;
-function setProgressStyle(element, property, value) {
-  if (element.style.getPropertyValue(property) !== value) element.style.setProperty(property, value);
-}
-function updateReadingProgress() {
-  progressFrame = 0;
-  if (reportProgress.hidden || !reportProgress.getClientRects().length) return;
-  const headerPosition = getComputedStyle(workbenchHeader).position;
-  const stickyTop = (headerPosition === 'sticky' || headerPosition === 'fixed' ? workbenchHeader.offsetHeight : 0) + 8;
-  const inset = stickyTop + reportProgress.offsetHeight + 14;
-  const viewport = document.documentElement.clientHeight;
-  const scrollTop = window.scrollY;
-  const body = daily.getBoundingClientRect();
-  const start = Math.max(0, body.top + scrollTop - inset);
-  const maxScroll = document.scrollingElement.scrollHeight - viewport;
-  const end = Math.max(0, Math.min(maxScroll, body.bottom + scrollTop - viewport));
-  const fraction = end > start ? Math.max(0, Math.min(1, (scrollTop - start) / (end - start)))
-    : Number(body.bottom <= viewport);
-  const percent = String(Math.floor(fraction * 100));
-  setProgressStyle(reportLayout, '--report-sticky-top', stickyTop + 'px');
-  setProgressStyle(reportLayout, '--report-heading-offset', inset + 'px');
-  setProgressStyle(reportProgress, '--report-progress-start', start + 'px');
-  setProgressStyle(reportProgress, '--report-progress-end', end + 'px');
-  setProgressStyle(reportProgress, '--report-progress', String(fraction));
-  reportProgress.toggleAttribute('data-scroll-range', end > start);
-  if (progressTrack.getAttribute('aria-valuenow') !== percent) {
-    progressTrack.setAttribute('aria-valuenow', percent);
-    progressValue.textContent = percent + '%';
-  }
-  const sections = [...daily.querySelectorAll('.report-field')];
-  const active = sections.findLast(section => section.getBoundingClientRect().top <= inset + 6)?.id;
-  for (const button of reportOutline.querySelectorAll('[aria-controls]')) {
-    if (button.getAttribute('aria-controls') === active) button.setAttribute('aria-current', 'location');
-    else button.removeAttribute('aria-current');
-  }
-}
-function scheduleReadingProgress() {
-  if (!progressFrame) progressFrame = requestAnimationFrame(updateReadingProgress);
-}
-const reportResize = new ResizeObserver(scheduleReadingProgress);
-for (const element of [reportProgress, daily, workbenchHeader, document.body]) reportResize.observe(element);
-window.addEventListener('resize', scheduleReadingProgress);
-window.addEventListener('scroll', scheduleReadingProgress, { passive: true });
-function clearReportOutline() {
-  reportOutline.replaceChildren();
-  reportProgress.hidden = true;
-  reportProgress.removeAttribute('data-scroll-range');
-  progressTrack.setAttribute('aria-valuenow', '0');
-  progressValue.textContent = '0%';
-}
 const historyExpansion = new Map();
-const modeLabels = new Map([['day', '日'], ['week', '周'], ['month', '月'], ['journal', '智库月报']]);
+const modeLabels = new Map([['week', '周'], ['month', '月'], ['journal', '智库月报']]);
 const drawer = document.querySelector('#drawer');
 const drawerTitle = document.querySelector('#drawerTitle');
 const drawerBody = document.querySelector('#drawerBody');
@@ -85,7 +32,7 @@ const storageKey = 'bioradar.daily.favorites' + (demo ? '.demo' : '');
 const referenceKey = storageKey + '.issues';
 let dates = [];
 let selected = '';
-let mode = modeLabels.has(params.get('period')) ? params.get('period') : 'day';
+let mode = modeLabels.has(params.get('period')) ? params.get('period') : 'week';
 let issueIndexLoading = false;
 let issueIndexError;
 let pdfUrl;
@@ -181,9 +128,9 @@ function badges(card) {
 
 function asDate(date) { return new Date(date + 'T00:00:00Z'); }
 
-function reportCoverDate(date, period) {
+function reportCoverDate(period) {
   const withWeekday = value => value + ' · 星期' + '日一二三四五六'[asDate(value).getUTCDay()];
-  return period ? withWeekday(period.start) + ' 至 ' + withWeekday(period.end) : withWeekday(date);
+  return withWeekday(period.start) + ' 至 ' + withWeekday(period.end);
 }
 
 function sourceLine(card) {
@@ -192,8 +139,8 @@ function sourceLine(card) {
 
 function reportIntro(fields, issue, period) {
   const summary = summarizeReport(fields, issue);
-  const metrics = [[summary.total, '条资讯卡片'], [summary.withEvidence, '条附证据'],
-    period ? [period.loaded, '期日报'] : [summary.coveredFields, '个领域']];
+  const metrics = [[summary.total, '条收录资讯'], [summary.withEvidence + ' / ' + summary.total, '有原件引用'],
+    [period.loaded, '个收录日']];
   const stats = node('ul', 'report-stats', ...metrics.map(([value, label]) =>
     node('li', '', node('strong', '', value), node('span', '', label))));
   stats.setAttribute('aria-label', '本期统计');
@@ -213,7 +160,7 @@ function renderIssue(envelope, period) {
   const issue = envelope.issue;
   const notice = coverage(envelope);
   if (!issue) {
-    daily.replaceChildren(notice ?? message('该期日报暂无可展示内容。'));
+    daily.replaceChildren(notice ?? message('本期暂无可展示内容。'));
     return;
   }
   const { fields, uncategorized } = organizeReport(issue.sections);
@@ -225,19 +172,20 @@ function renderIssue(envelope, period) {
     }
   }
   const page = document.createDocumentFragment();
-  meta.replaceChildren(period ? '已收录 ' + period.loaded + ' 个数据日' : '数据日 ' + issue.date);
-  if (issue.cutoff) meta.append(node('div', '', '截点 ' + issue.cutoff));
+  meta.replaceChildren('已收录 ' + period.loaded + ' 个数据日');
   const coverCredit = linkToSource('NIH NCATS / Daniel Soñé',
     'https://commons.wikimedia.org/wiki/File:Biology_Lab_Equipment_(46805967884).jpg');
   coverCredit.className = 'report-photo-credit';
   page.append(node('header', 'card report-cover report-glass',
     node('div', 'report-cover-content',
-      node('p', 'report-cover-date', reportCoverDate(issue.date, period)),
-      node('h2', '', node('span', 'report-cover-cycle', ({ day: '日度', week: '周度', month: '月度' })[mode]), '洞察报告'),
+      node('p', 'report-cover-date', reportCoverDate(period)),
+      node('h2', '', node('span', 'report-cover-cycle', mode === 'week' ? '周度' : '月度'), '洞察报告'),
       ...reportIntro(fields, issue, period),
       node('p', 'report-cover-credit', '生物医药研发示意图 · ', coverCredit))));
   if (notice) page.append(notice);
-  reportOutline.replaceChildren(...fields.map(field => {
+  const panels = new Map();
+  const references = new Map();
+  for (const field of fields) {
     const id = 'report-section-' + field.key;
     const section = node('section', 'report-field', node('header', 'report-field-heading',
       node('h2', '', field.label), node('span', 'prov', field.cards.length + ' 条')));
@@ -246,65 +194,56 @@ function renderIssue(envelope, period) {
     for (const card of field.cards) {
       const open = () => openCard(card);
       const evidenceRefs = cardEvidenceIds(card);
-      const row = node('article', 'ditem report-card workbench-story',
-        node('div', 'report-card-top',
-          node('h3', 'ditem__ttl', button(card.title, 'report-card-title', open)),
-          bookmark(card, card.issueDate ?? issue.date)),
-        node('p', 'ditem__sum', card.summary),
-        node('div', 'report-card-footer', node('div', 'feed__attribution',
-          node('p', 'daily-source', sourceLine(card), card.issueDate ? ' · 收录 ' + card.issueDate : ''),
-          node('div', 'feed__meta', ...badges(card),
-            node('span', 'tag tag--info', evidenceRefs.size ? evidenceRefs.size + ' 条证据引用' : '原件待补'))),
-          button('查看证据', 'ditem__go', open)));
-      row.addEventListener('click', event => {
-        if (!event.target.closest('button, a')) open();
+      const citations = [...evidenceRefs].map(id => {
+        if (!references.has(id)) references.set(id, { card, number: references.size + 1 });
+        const { number } = references.get(id);
+        const link = button('[' + number + ']', 'askcite', () => openEvidence(id, card));
+        link.setAttribute('aria-label', '查看参考文献 ' + number);
+        return link;
       });
+      const row = node('section', 'report-passage',
+        node('div', 'report-card-top', node('h3', '', card.title), bookmark(card, card.issueDate ?? issue.date)),
+        card.summary && node('p', 'report-analysis', card.summary, ...citations),
+        node('p', 'prov', sourceLine(card), card.issueDate ? ' · 收录 ' + card.issueDate : '',
+          ...(card.summary ? [] : citations)),
+        button('查看证据', 'report-card-title', open));
       section.append(row);
     }
     if (!field.cards.length) section.append(node('p', 'report-empty prov', '本期暂无收录'));
-    page.append(section);
-    const jump = button('', 'report-nav-item', () => {
-      section.focus({ preventScroll: true });
-      section.scrollIntoView({ block: 'start' });
-    });
-    jump.setAttribute('aria-controls', id);
-    jump.append(node('span', '', field.label), node('span', 'prov', String(field.cards.length)));
-    return jump;
-  }));
+    panels.set(field.key, section);
+  }
+  const manuscript = reportWizard.mount(panels);
+  if (references.size) manuscript.append(node('section', 'report-references', node('h2', '', '参考文献与原件'),
+    node('ol', '', ...[...references].map(([id, { card }]) => node('li', '',
+      button(card.title, 'report-card-title', () => openEvidence(id, card)),
+      node('span', 'prov', [sourceLine(card), id].filter(Boolean).join(' · ')))))));
+  page.append(manuscript);
   if (uncategorized.length) page.append(node('p', 'prov', '另有 ' + uncategorized.length + ' 条待归入上述领域。'));
   if (demo) page.append(node('p', 'prov', '联调样例 · 来源于业务截图和移动端离线材料，期次与证据编号仅用于演示。'));
   daily.replaceChildren(page);
-  reportProgress.hidden = false;
-  scheduleReadingProgress();
 }
 
 async function selectIssue(date, force = false) {
   if (!date || !dates.includes(date) || (!force && selected === date)) return;
   selected = date;
   updateReportHistory();
-  clearReportOutline();
+  reportWizard.clear();
   const url = new URL(location.href);
   url.searchParams.set('date', date);
-  history.replaceState(null, '', url);
+  if (url.searchParams.has('period')) url.searchParams.set('period', mode);
+  history.replaceState(history.state, '', url);
   loadingIssue?.abort();
   const task = loadingIssue = new AbortController();
-  meta.replaceChildren('数据日 ' + date);
-  daily.replaceChildren(message('正在加载日报…'));
+  meta.replaceChildren();
+  daily.replaceChildren(message('正在汇集本期资讯…'));
   try {
-    if (mode === 'week' || mode === 'month') {
-      await loadPeriod(date, task);
-      return;
-    }
-    const envelope = await api.issue(date, task.signal);
-    if (task.signal.aborted) return;
-    renderIssue(envelope);
+    await loadPeriod(date, task);
   } catch (error) {
     if (!task.signal.aborted) daily.replaceChildren(message(error.message, () => selectIssue(date, true)));
   }
 }
 
 function periodLabel(period) {
-  if (mode === 'day') return period.start;
   return mode === 'month' ? period.start.slice(0, 7) : period.start + ' 至 ' + period.end;
 }
 
@@ -313,6 +252,20 @@ function historyPeriodLabel(period) {
   const [, startMonth, startDay] = period.start.split('-').map(Number);
   const [, endMonth, endDay] = period.end.split('-').map(Number);
   return `${startMonth}-${startDay}~${endMonth}-${endDay}`;
+}
+
+function requestedIssueDate() {
+  const date = new URLSearchParams(location.search).get('date');
+  if (dates.includes(date)) return date;
+  if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    const parsed = asDate(date);
+    if (!Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date) {
+      const [start, end] = periodBounds(date, mode);
+      const inPeriod = dates.findLast(issue => issue >= start && issue <= end);
+      if (inPeriod) return inPeriod;
+    }
+  }
+  return dates.at(-1);
 }
 
 function updateReportHistory() {
@@ -330,8 +283,7 @@ function updateReportHistory() {
     if (!months.has(month)) months.set(month, []);
     months.get(month).push(period);
   }
-  const requested = new URLSearchParams(location.search).get('date');
-  const activeDate = selected || (dates.includes(requested) ? requested : dates.at(-1));
+  const activeDate = selected || requestedIssueDate();
   reportHistory.replaceChildren(...[...months].map(([month, periods]) => {
     const [year, monthNumber] = month.split('-');
     const current = periods.some(period => period.dates.includes(activeDate));
@@ -367,7 +319,7 @@ function periodBar(period, count) {
   return node('div', 'dbar report-period', step(-1, '←', '上一期汇总'), step(1, '→', '下一期汇总'),
     node('div', '', node('b', '', mode === 'week' ? '周度汇总' : '月度汇总'),
       node('div', 'w', periodLabel(period))),
-    node('div', 'cnt', period.loaded + '/' + period.dates.length + ' 期日报 · ' + count + ' 条'));
+    node('div', 'cnt', period.loaded + '/' + period.dates.length + ' 个收录日 · ' + count + ' 条'));
 }
 
 async function loadPeriod(date, task) {
@@ -387,11 +339,11 @@ async function loadPeriod(date, task) {
   if (task.signal.aborted) return;
   if (!loaded.length) {
     daily.replaceChildren(periodBar({ ...period, loaded: 0 }, 0),
-      message('这段时间的日报暂时无法读取。', () => selectIssue(date, true)));
+      message('本期的收录资讯暂时无法读取。', () => selectIssue(date, true)));
     return;
   }
   const envelope = { status: incomplete ? 'partial_coverage' : 'normal',
-    coverageStatement: incomplete ? '部分日报或条目覆盖有限。汇总仅包含成功读取的内容。' : '',
+    coverageStatement: incomplete ? '部分收录日或条目覆盖有限，本期展示已成功读取的内容。' : '',
     issue: { date, sections: collectIssues(loaded) } };
   renderIssue(envelope, { ...period, loaded: loaded.length });
 }
@@ -407,6 +359,12 @@ async function renderJournal() {
   journalRequest?.abort();
   const indexRequest = journalRequest = new AbortController();
   daily.replaceChildren(message('正在读取智库月报目录…'));
+  const title = node('h2', '', '智库月报');
+  const period = node('p', 'report-journal-period');
+  const actions = node('div', 'report-journal-actions');
+  const viewer = node('div', 'report-journal-viewer');
+  const readerPanel = node('section', 'card report-journal',
+    node('header', 'report-journal-header', node('div', '', period, title), actions), viewer);
   async function open(issue) {
     journalRequest?.abort();
     const task = journalRequest = new AbortController();
@@ -415,9 +373,16 @@ async function renderJournal() {
       if (entry.dataset.journal === issue.id) entry.setAttribute('aria-current', 'date');
       else entry.removeAttribute('aria-current');
     }
-    const viewer = node('div', '', message('正在加载月刊 PDF…'));
-    daily.replaceChildren(node('section', 'card report-journal',
-      node('h2', '', issue.title), node('p', 'prov', issue.month), viewer));
+    const url = new URL(location.href);
+    url.searchParams.set('journal', issue.id);
+    history.replaceState(history.state, '', url);
+    const [year, month] = issue.month.split('-');
+    title.textContent = issue.title;
+    period.textContent = year + ' 年 ' + Number(month) + ' 月';
+    actions.replaceChildren();
+    viewer.replaceChildren(message('正在加载月刊 PDF…'));
+    viewer.setAttribute('aria-busy', 'true');
+    if (!readerPanel.isConnected) daily.replaceChildren(readerPanel);
     try {
       const pdf = await api.journalPdf(issue.id, task.signal);
       if (task.signal.aborted) return;
@@ -426,9 +391,15 @@ async function renderJournal() {
       reader.title = issue.title + ' PDF 阅读器'; reader.src = pdfUrl;
       const link = node('a', 'btn', '在新标签页打开 PDF');
       link.href = pdfUrl; link.target = '_blank'; link.rel = 'noopener noreferrer';
-      viewer.replaceChildren(link, reader);
+      const download = node('a', 'btn', '下载 PDF');
+      download.href = pdfUrl;
+      download.download = issue.id + '.pdf';
+      actions.replaceChildren(link, download);
+      viewer.replaceChildren(reader);
     } catch (error) {
       if (!task.signal.aborted) viewer.replaceChildren(message(error.message, () => open(issue)));
+    } finally {
+      if (!task.signal.aborted) viewer.setAttribute('aria-busy', 'false');
     }
   }
   try {
@@ -445,9 +416,11 @@ async function renderJournal() {
       entry.dataset.journal = issue.id;
       return entry;
     }));
-    await open(issues[0]);
+    const requested = new URLSearchParams(location.search).get('journal');
+    await open(issues.find(issue => issue.id === requested) ?? issues[0]);
   } catch (error) {
-    if (!indexRequest.signal.aborted) daily.replaceChildren(message(error.message, renderJournal));
+    if (!indexRequest.signal.aborted) daily.replaceChildren(message(error.status === 404
+      ? '当前网关未找到智库月报目录接口。' : error.message, renderJournal));
   }
 }
 
@@ -461,8 +434,8 @@ function renderReportModes() {
       clearPdfPreview();
       mode = key;
       const url = new URL(location.href);
-      if (mode === 'day') url.searchParams.delete('period'); else url.searchParams.set('period', mode);
-      history.replaceState(null, '', url);
+      url.searchParams.set('period', mode);
+      history.replaceState(history.state, '', url);
       refreshReport();
       reportModes.querySelector('[aria-pressed="true"]')?.focus();
     });
@@ -473,8 +446,11 @@ function renderReportModes() {
 
 async function refreshReport() {
   renderReportModes();
+  const historyLabel = mode === 'journal' ? '往期月报' : '往期报告';
+  reportHistoryLabel.textContent = historyLabel;
+  reportHistory.setAttribute('aria-label', historyLabel);
   updateReportHistory();
-  clearReportOutline();
+  reportWizard.clear();
   archive.disabled = mode === 'journal' || !dates.length;
   if (mode === 'journal') { renderJournal(); return; }
   if (!dates.length) {
@@ -483,8 +459,7 @@ async function refreshReport() {
       message(issueIndexLoading ? '正在加载报告索引…' : '暂无已发布的洞察报告。'));
     return;
   }
-  const requested = new URLSearchParams(location.search).get('date');
-  await selectIssue(dates.includes(requested) ? requested : dates.at(-1), true);
+  await selectIssue(requestedIssueDate(), true);
 }
 
 function showDrawer(title, ...content) {
@@ -596,7 +571,7 @@ drawer.addEventListener('click', event => {
 archive.addEventListener('click', () => {
   const groups = reportPeriods(dates, mode);
   const list = node('div', 'archive-list', ...groups.reverse().map(period =>
-    button((mode === 'day' ? period.start : periodLabel(period)) +
+    button(periodLabel(period) +
       (period.dates.includes(selected) ? ' · 当前期' : ''), 'btn', () => {
       drawer.close();
       selectIssue(period.dates.at(-1), true);
