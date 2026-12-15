@@ -38,6 +38,7 @@ def capabilities(settings, effective):
     return {
         "reader_tools": True, "calendar_follows": True, "reader_actions": True, "generated_content": True, "async_jobs": True,
         "is_demo": effective.mcp_mode == "fixture" or effective.llm_mode == "fixture",
+        "resumable_ask": bool(settings.app_service_token.get_secret_value()),
         "home_columns": HOME_COLUMNS, "hosted_topics": bool(settings.app_service_token.get_secret_value()),
     }
 

@@ -202,6 +202,7 @@ function switchTab(tab, board) {
   $('pulseTickerBar').style.display = tab === 'pulse' ? 'flex' : 'none';
   $('aiInputDock').style.display = tab === 'ask' ? 'flex' : 'none';
   $('appBody').scrollTop = 0;
+  if (tab === 'ask') void resumeAsk();
   if (tab === 'pulse') renderPulse();
   if (tab === 'topics') renderReports();
   if (tab === 'radar') renderRadar(board);
@@ -973,8 +974,25 @@ function setAiMode(mode) {
   const hint = $('aiModeHint');
   if (hint) hint.textContent = mode === 'deep' ? '围绕一个问题综合证据与线索' : '查询对象、事件和可核对的计数';
 }
+function thinkingDots() {
+  const dots = node('span', 'thinking-dots', node('i'), node('i'), node('i'));
+  dots.setAttribute('aria-hidden', 'true');
+  return dots;
+}
+
+function pendingAnswer(stop) {
+  const preview = node('div', 'ask-preview');
+  const status = node('span', 'ask-status');
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-label', '正在生成回答');
+  const cancel = button('停止', stop, 'text-button ask-stop');
+  cancel.setAttribute('aria-label', '停止问答');
+  const output = node('div', '', preview, node('div', 'ask-progress', thinkingDots(), status, cancel));
+  return {output, preview, status};
+}
+
 function renderAnswer(output,query,response) {
-    output.classList.add('ask-answer');
+    output.classList.add('bubble-ai', 'ask-answer');
     const answer=response.data || {};
     const citations = new Map(list(answer.citations).map(item => [item.id || item.citation_id, item]));
     const citationButton = (id, label) => {
@@ -1031,14 +1049,14 @@ async function openAskHistory(offset=0) {
   } catch(error) {if(current('content',serial))panel.replaceChildren(notice(message(error)));}
 }
 
-async function restoreAsk(id,before=null) {
+async function restoreAsk(id,before=null,automatic=false) {
   const account=mobileApi.accountId,turn=state.chatTurn,serial=state.serials.get('content');
   try {
     const {data}=await mobileApi.request('/ask/history/'+encodeURIComponent(id),{params:before?{before}:{}});
-    if (turn!==state.chatTurn || account!==mobileApi.accountId || (!before && !current('content',serial))) return;
+    if (turn!==state.chatTurn || account!==mobileApi.accountId || (!automatic && !before && !current('content',serial))) return;
     const feed=$('chatFeed');
     if (!before) {
-      closeContentPanel();
+      if (!automatic) closeContentPanel();
       resetChat();
       feed.replaceChildren();
       $('recommendBox').style.display='none';
@@ -1056,12 +1074,116 @@ async function restoreAsk(id,before=null) {
       if(!data.can_follow)feed.append(notice('这段对话已无法接续，请重新提问。'));
       feed.scrollTop=feed.scrollHeight;
     }
-  } catch(error){toast(message(error));}
+  } catch(error){
+    if (automatic && turn===state.chatTurn && account===mobileApi.accountId) {
+      restoreLatestAsk = true;
+      if (state.tab==='ask') resumeTimer = setTimeout(resumeAsk,5000);
+    } else if (!automatic) toast(message(error));
+  }
 }
 
-let activeAsk;
-function resetChat() {
+let activeAsk, trackedAsk, restoreLatestAsk = false, resumeTimer;
+
+function detachAsk() {
+  clearTimeout(resumeTimer);
+  trackedAsk = null;
   activeAsk?.abort();
+  activeAsk = null;
+}
+
+function noteCompletedAsk(id) {
+  const key = 'lastAskResult:'+mobileApi.serverOrigin+':'+mobileApi.accountId;
+  if (mobileApi.readLocal(key,'') === id) return;
+  if (state.tab !== 'ask') toast('问答已完成，打开「问雷达」查看。');
+  try { mobileApi.writeLocal(key,id); } catch (_) { /* The history is on the server. */ }
+}
+
+function finishTracked(run, answer, note) {
+  if (trackedAsk !== run || state.chatTurn !== run.turn) return;
+  detachAsk();
+  state.chatTurn++;
+  document.querySelector('.ai-send-btn').disabled = false;
+  if (answer) {
+    noteCompletedAsk(run.id);
+    state.conversation = answer.can_follow ? answer.conversation_id : null;
+    renderAnswer(run.output, run.question, {data:answer,status:'normal'});
+  } else {
+    run.output.replaceChildren(notice(note));
+  }
+}
+
+async function stopTracked(run) {
+  if (!run || run.stopping) return;
+  run.stopping = true;
+  try {
+    const {data} = await mobileApi.request('/ask/runs/'+run.id+'/stop',{body:{}});
+    if (trackedAsk !== run) return;
+    if (data.status === 'cancelled') finishTracked(run, null, '问答已停止。');
+    else void resumeAsk();
+  } catch (error) {
+    if (trackedAsk === run) toast('未能确认停止，请稍后重试。');
+  } finally { run.stopping = false; }
+}
+
+async function resumeAsk() {
+  if (document.hidden || !mobileApi.resumableAsk || mobileApi.demo) return;
+  const turn = state.chatTurn, account = mobileApi.accountId;
+  let run = trackedAsk;
+  if (!run && !restoreLatestAsk) return;
+  if (run?.checking) return;
+  if (run) run.checking = true;
+  clearTimeout(resumeTimer);
+  try {
+    const {data} = await mobileApi.request('/ask/runs/' + (run?.id || 'latest'));
+    if (turn !== state.chatTurn || account !== mobileApi.accountId || trackedAsk !== run) return;
+    const item = run ? data : data.run;
+    if (!run) {
+      if (!restoreLatestAsk) return;
+      restoreLatestAsk = false;
+      if (!item || item.status === 'cancelled') return;
+      if (item.status === 'succeeded') {
+        noteCompletedAsk(item.request_id);
+        return restoreAsk(item.conversation_id, null, true);
+      }
+      const pending = pendingAnswer(()=>stopTracked(run));
+      const {output} = pending;
+      $('chatFeed').replaceChildren(node('div','bubble-user',item.question),output);
+      $('recommendBox').style.display = 'none';
+      document.querySelector('.ai-send-btn').disabled = true;
+      run = trackedAsk = {id:item.request_id, turn, ...pending, question:item.question};
+      state.conversation = item.conversation_id || null;
+    }
+    if (item.status === 'succeeded') return finishTracked(run,item.answer);
+    if (item.status === 'cancelled') return finishTracked(run,null,'问答已停止。');
+    if (item.status === 'failed') {
+      if (item.error === 410) state.conversation = null;
+      return finishTracked(run,null,item.message || '问答未完成，请重新提问。');
+    }
+    run.misses = 0;
+    if (item.preview) run.preview.replaceChildren(askMarkdown(item.preview));
+    run.status.textContent = run.preview.hasChildNodes() ? '' : '正在生成，离开页面后仍会继续。';
+  } catch (error) {
+    if (turn !== state.chatTurn || trackedAsk !== run) return;
+    if (!run) {
+      if (state.tab === 'ask') resumeTimer = setTimeout(resumeAsk,5000);
+      return;
+    }
+    if (error.httpStatus === 404 && (run.misses = (run.misses || 0) + 1) >= 3) {
+      return finishTracked(run,null,'未找到已提交的问答，请重新提问。');
+    }
+    run.status.textContent = '正在等待网络恢复，稍后自动查询结果…';
+  } finally {
+    if (run) run.checking = false;
+    if (run && trackedAsk === run && state.chatTurn === turn) resumeTimer = setTimeout(resumeAsk,2500);
+  }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) void resumeAsk(); });
+window.addEventListener('online', resumeAsk);
+window.addEventListener('pageshow', resumeAsk);
+
+function resetChat() {
+  detachAsk();
+  restoreLatestAsk = false;
   state.conversation = null;
   state.chatTurn++;
   $('recommendBox').style.display = '';
@@ -1118,6 +1240,8 @@ async function askRadar(query) {
     return;
   }
   if (state.mode === 'deep_synthesis' && query.length > 5950) { $('aiInput').value = query; toast('深度研判问题请控制在 5950 字以内'); return; }
+  if (trackedAsk) return;
+  restoreLatestAsk = false;
   activeAsk?.abort();
   const controller = new AbortController();
   activeAsk = controller;
@@ -1127,46 +1251,61 @@ async function askRadar(query) {
   $('recommendBox').style.display = 'none';
   const send = document.querySelector('.ai-send-btn');
   send.disabled = true;
-  const output = node('div', 'bubble-ai', notice('正在查找相关证据…'),
-    button('停止问答', () => controller.abort()));
+  const requestId = !mobileApi.demo && mobileApi.resumableAsk ? requestUuid() : null;
+  const pending = pendingAnswer(() => requestId ? stopTracked(trackedAsk) : controller.abort());
+  const {output, preview, status} = pending;
+  if (requestId) trackedAsk = {id:requestId, turn, question:query, ...pending};
   feed.append(node('div', 'bubble-user', query), output);
   output.scrollIntoView({ block: 'nearest' });
   try {
     const body = mobileApi.demo ? {
       query, mode: state.mode, conversation_id: state.conversation, space_code: state.scope.space_code
     } : {query};
+    if (requestId) body.request_id = requestId;
     if (!mobileApi.demo && state.conversation) body.conversation_id = state.conversation;
     let draft = '', scheduled = false;
-    const pending = output.firstChild;
     const response = await mobileApi.request('/ask', {body, signal: controller.signal, onFrame(frame) {
       if (turn !== state.chatTurn || controller.signal.aborted) return;
       if (frame.kind==='delta') draft += frame.text;
-      if (!draft) pending.textContent = frame.text;
+      if (!draft) status.textContent = frame.text;
       else if (!scheduled) {
         scheduled = true;
         setTimeout(() => {
           scheduled = false;
-          if (pending.isConnected && !controller.signal.aborted) {
-            pending.className = 'ask-preview';
-            pending.replaceChildren(askMarkdown(draft));
+          if (preview.isConnected && !controller.signal.aborted) {
+            status.textContent = '';
+            preview.replaceChildren(askMarkdown(draft));
           }
         }, 100);
       }
     }});
     if (turn !== state.chatTurn) return;
+    if (requestId) { trackedAsk = null; clearTimeout(resumeTimer); noteCompletedAsk(requestId); }
     const answer = response.data || {};
     state.conversation = answer.can_follow === false ? null : answer.conversation_id || null;
     renderAnswer(output, query, response);
   } catch (error) {
+    if (turn === state.chatTurn && requestId && trackedAsk?.id === requestId) {
+      if (!error.httpStatus || error.httpStatus >= 500) {
+        status.textContent = '连接中断，正在查询服务端进度…';
+        void resumeAsk();
+        return;
+      }
+      trackedAsk = null;
+      if (error.httpStatus === 409) {
+        restoreLatestAsk = true;
+        void resumeAsk();
+      }
+    }
     if (turn === state.chatTurn && error.httpStatus === 410) state.conversation = null;
     if (turn === state.chatTurn) output.replaceChildren(controller.signal.aborted
       ? notice('问答已停止。') : notice(message(error), '', () => askRadar(query)));
   } finally {
     if (activeAsk === controller) activeAsk = null;
-    if (turn === state.chatTurn) send.disabled = false;
+    if (turn === state.chatTurn && !trackedAsk) send.disabled = false;
   }
 }
-window.addEventListener('pagehide', () => activeAsk?.abort());
+window.addEventListener('pagehide', () => clearTimeout(resumeTimer));
 
 function openSearch() {
   openLayer('searchOverlay');
@@ -1686,6 +1825,7 @@ function refreshConnection(targetTab = 'pulse') {
   closeSearch();
   closeMcpBuilder();
   resetChat();
+  restoreLatestAsk = mobileApi.resumableAsk;
   renderScopeLabel();
   if (mobileApi.contentBackend) {
     $('scopeLabel').textContent = '全部内容';
@@ -1693,6 +1833,7 @@ function refreshConnection(targetTab = 'pulse') {
   }
   renderProfile();
   switchTab(targetTab);
+  if (targetTab !== 'ask') void resumeAsk();
 }
 window.bioBack = function () {
   if (window.BioDashboard?.back()) return true;
@@ -1764,6 +1905,7 @@ async function restoreLogin() {
 }
 if (!mobileApi.demo) restoreLogin();
 window.bioResumeCampus = () => {
+  void resumeAsk();
   if (mobileApi.campusActive) mobileApi.restoreCampus().catch(error => {
     if (error.httpStatus !== 401) toast('暂时无法续期，请检查网络后重试。');
   });

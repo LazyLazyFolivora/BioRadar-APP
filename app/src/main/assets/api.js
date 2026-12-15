@@ -392,6 +392,7 @@ const mobileApi = (() => {
     get readerActions() { return Boolean(connection?.capabilities?.reader_actions); },
     get canGenerate() { return Boolean(connection?.capabilities?.generated_content); },
     get homeColumns() { return connection?.capabilities?.home_columns; },
+    get resumableAsk() { return Boolean(connection?.capabilities?.resumable_ask); },
     get hostedTopics() { return Boolean(connection?.capabilities?.hosted_topics); },
     get backendDemo() { return Boolean(connection?.capabilities?.is_demo); },
     get serverOrigin() { return connection?.origin || defaultOrigin; },

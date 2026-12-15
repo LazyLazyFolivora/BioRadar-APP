@@ -134,6 +134,9 @@ async def worker(jobs, pipeline, topics, *, once: bool, schedule: bool):
     tasks = [pulse, *[asyncio.create_task(consume()) for _ in range(concurrency)]]
     if not once:
         tasks.append(asyncio.create_task(notifications_loop()))
+        if settings.app_service_token.get_secret_value():
+            from .ask_runs import run_queue
+            tasks.append(asyncio.create_task(run_queue(jobs.db, settings)))
     if schedule and not once:
         tasks.append(asyncio.create_task(schedule_loop()))
         tasks.append(asyncio.create_task(calendar_loop()))

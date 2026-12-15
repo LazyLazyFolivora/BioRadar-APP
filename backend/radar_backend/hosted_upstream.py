@@ -2,11 +2,11 @@
 
 import asyncio
 import json
-from html import unescape
 import logging
 import re
 import time
 from contextlib import suppress
+from html import unescape
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -15,10 +15,14 @@ import httpx
 import jwt
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 
 from .ask_history import EXPIRED, History
+from .ask_runs import ACTIVE, Runs
 from .auth import Auth
 from .schemas import Envelope
+from .storage import HostedResearch
 
 logger = logging.getLogger(__name__)
 IDENTITY = re.compile(r"[A-Za-z0-9_:@-][A-Za-z0-9_.:@-]{0,79}")
@@ -46,6 +50,7 @@ class ResearchRequest(HostedQuery):
 
 
 class AskRequest(HostedQuery):
+    request_id: UUID | None = None
     conversation_id: UUID | None = None
 
 
@@ -228,6 +233,52 @@ def hosted_router(settings, db, config):
     topics_path = "/api/v1/upstream/custom-topics"
 
     history = History(db, settings)
+    runs = Runs(db, settings)
+
+    def result_for(owner, run_id=None):
+        result = runs.read_run(owner, run_id)
+        if result and result.get("answer"):
+            result["answer"] = sign_citations(settings, owner, result["answer"])
+        return result
+
+    @router.get("/ask/runs/latest")
+    def latest_run(owner: User):
+        return Envelope(data={"run": result_for(owner)})
+
+    @router.get("/ask/runs/{run_id}")
+    def get_run(run_id: UUID, owner: User):
+        return Envelope(data=result_for(owner, str(run_id)))
+
+    @router.post("/ask/runs/{run_id}/stop")
+    def stop_run(run_id: UUID, owner: User):
+        return Envelope(data={"status": runs.stop(owner, str(run_id))})
+
+    async def watch_run(owner, run_id):
+        previous = None
+        while True:
+            try:
+                item = await asyncio.to_thread(result_for, owner, run_id)
+            except HTTPException as exc:
+                yield {"kind": "error", "status": exc.status_code, "message": exc.detail}
+                return
+            if item["status"] == "succeeded":
+                answer = item["answer"]
+                result = Envelope(data=answer, coverage_statement=answer.get("coverage_statement") or "",
+                                  mock=bool(answer.get("mock")))
+                yield {"kind": "result", "body": result.model_dump(mode="json")}
+                return
+            if item["status"] not in ACTIVE:
+                yield {"kind": "error", "status": item.get("error", 409),
+                       "message": item.get("message", "问答已停止")}
+                return
+            preview = item.get("preview") or ""
+            if preview != previous:
+                if not preview:
+                    yield {"kind": "progress", "text": "服务端已接收，离开页面后仍会继续处理。"}
+                else:
+                    yield {"kind": "delta", "text": preview[len(previous or ""):]}
+                previous = preview
+            await asyncio.sleep(0.6)
 
     @router.get("/ask/history", response_model=Envelope[dict])
     def questions(owner: User, offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=50)):
@@ -247,6 +298,30 @@ def hosted_router(settings, db, config):
 
     @router.post("/ask", response_model=Envelope[dict])
     async def hosted_ask(payload: AskRequest, owner: User, request: Request):
+        if payload.request_id and db is not None:
+            from fastapi.responses import StreamingResponse
+
+            if not settings.app_service_token.get_secret_value():
+                raise HTTPException(503, "问答服务尚未配置")
+
+            run_id = str(payload.request_id)
+            identity = str(payload.conversation_id) if payload.conversation_id else None
+            await asyncio.to_thread(runs.submit, owner, run_id, payload.query, identity)
+            # Closing the response unsubscribes only. The stop endpoint cancels the worker.
+            if "text/event-stream" in request.headers.get("accept", ""):
+                async def watch():
+                    async for item in watch_run(owner, run_id):
+                        yield "data: " + json.dumps(item, ensure_ascii=False) + "\n\n"
+                return StreamingResponse(watch(), media_type="text/event-stream",
+                                         headers={"Cache-Control":"no-store", "X-Accel-Buffering":"no"})
+            async for item in watch_run(owner, run_id):
+                if item["kind"] == "result":
+                    return item["body"]
+                if item["kind"] == "error":
+                    raise HTTPException(item["status"], item["message"])
+                if await request.is_disconnected():
+                    raise HTTPException(499, "问答已转入后台")
+
         if "text/event-stream" in request.headers.get("accept", ""):
             from fastapi.responses import StreamingResponse
 
@@ -319,13 +394,23 @@ def hosted_router(settings, db, config):
             if version is not None:
                 await asyncio.shield(asyncio.to_thread(history.release, owner, identity, version, expired))
 
+    def research_ids(owner):
+        with db.session() as session:
+            return list(session.scalars(select(HostedResearch.job_id).where(HostedResearch.user_id == owner)
+                                        .order_by(HostedResearch.created_at.desc()).limit(30)))
+
+    def remember_research(owner, job_id):
+        with db.session.begin() as session:
+            session.execute(insert(HostedResearch).values(user_id=owner, job_id=job_id).on_conflict_do_nothing())
+
     @router.get("/custom-topics", response_model=Envelope[dict])
     async def list_topics(owner: User):
         data = await json_call(settings, owner, "GET", topics_path)
         items = data.get("items")
         if not isinstance(items, list):
             raise HTTPException(502, "托管专题列表格式有误")
-        return Envelope(data={"items": [topic for topic in items if visible_topic(topic, owner)]},
+        handles = await asyncio.to_thread(research_ids, owner) if db is not None else []
+        return Envelope(data={"items": [topic for topic in items if visible_topic(topic, owner)], "job_ids": handles},
                         mock=bool(data.get("mock")))
 
     @router.post("/custom-topics", status_code=202, response_model=Envelope[dict])
@@ -333,6 +418,8 @@ def hosted_router(settings, db, config):
         data = await json_call(settings, owner, "POST", topics_path, query=payload.instruction(), expected=202)
         if not isinstance(data.get("job_id"), str) or not RESOURCE_ID.fullmatch(data["job_id"]):
             raise HTTPException(502, "托管专题未返回任务编号")
+        if db is not None:
+            await asyncio.to_thread(remember_research, owner, data["job_id"])
         return Envelope(data=data, mock=bool(data.get("mock")))
 
     @router.get("/custom-topics/jobs/{job_id}", response_model=Envelope[dict])

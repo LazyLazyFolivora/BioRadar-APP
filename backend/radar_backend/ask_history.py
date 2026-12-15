@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from .runtime_config import cipher
-from .storage import AskThread, AskTurn, now
+from .storage import AskRun, AskThread, AskTurn, now
 
 EXPIRED = "这段对话已无法接续，请重新提问"
 
@@ -48,8 +48,12 @@ class History:
                 if expired:
                     row.follow_secret = None
 
-    def save(self, owner, identity, version, question, answer, token):
+    def save(self, owner, identity, version, question, answer, token, *, run_id=None):
         with self.db.session.begin() as session:
+            if run_id:
+                run = session.get(AskRun, run_id, with_for_update=True)
+                if not run or run.user_id != owner or run.status != "running":
+                    raise HTTPException(409, "本轮问答已停止")
             if identity:
                 row = owned(session, owner, identity, lock=True)
                 if row.version != version or not row.busy_until:
@@ -63,6 +67,10 @@ class History:
             row.follow_secret = self.box.encrypt(token.encode()) if token else None
             body = json.dumps({"question": question, "answer": answer}, ensure_ascii=False).encode()
             session.add(AskTurn(thread_id=row.id, number=row.version, payload=self.box.encrypt(body)))
+            if run_id:
+                # Never expose a completed task before its encrypted answer is committed.
+                run.thread_id, run.turn_number = row.id, row.version
+                run.status, run.preview = "succeeded", None
             return row.id
 
     def recent(self, owner, offset, limit):
