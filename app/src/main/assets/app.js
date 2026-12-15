@@ -974,8 +974,25 @@ function setAiMode(mode) {
   const hint = $('aiModeHint');
   if (hint) hint.textContent = mode === 'deep' ? '围绕一个问题综合证据与线索' : '查询对象、事件和可核对的计数';
 }
+function thinkingDots() {
+  const dots = node('span', 'thinking-dots', node('i'), node('i'), node('i'));
+  dots.setAttribute('aria-hidden', 'true');
+  return dots;
+}
+
+function pendingAnswer(stop) {
+  const preview = node('div', 'ask-preview');
+  const status = node('span', 'ask-status');
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-label', '正在生成回答');
+  const cancel = button('停止', stop, 'text-button ask-stop');
+  cancel.setAttribute('aria-label', '停止问答');
+  const output = node('div', '', preview, node('div', 'ask-progress', thinkingDots(), status, cancel));
+  return {output, preview, status};
+}
+
 function renderAnswer(output,query,response) {
-    output.classList.add('ask-answer');
+    output.classList.add('bubble-ai', 'ask-answer');
     const answer=response.data || {};
     const citations = new Map(list(answer.citations).map(item => [item.id || item.citation_id, item]));
     const citationButton = (id, label) => {
@@ -1128,12 +1145,12 @@ async function resumeAsk() {
         noteCompletedAsk(item.request_id);
         return restoreAsk(item.conversation_id, null, true);
       }
-      const pending = notice('正在恢复服务端问答…');
-      const output = node('div','bubble-ai',pending,button('停止问答',()=>stopTracked(run)));
+      const pending = pendingAnswer(()=>stopTracked(run));
+      const {output} = pending;
       $('chatFeed').replaceChildren(node('div','bubble-user',item.question),output);
       $('recommendBox').style.display = 'none';
       document.querySelector('.ai-send-btn').disabled = true;
-      run = trackedAsk = {id:item.request_id, turn, output, pending, question:item.question};
+      run = trackedAsk = {id:item.request_id, turn, ...pending, question:item.question};
       state.conversation = item.conversation_id || null;
     }
     if (item.status === 'succeeded') return finishTracked(run,item.answer);
@@ -1143,8 +1160,8 @@ async function resumeAsk() {
       return finishTracked(run,null,item.message || '问答未完成，请重新提问。');
     }
     run.misses = 0;
-    if (item.preview) run.pending.replaceChildren(askMarkdown(item.preview));
-    else run.pending.textContent = '服务端正在处理，离开页面后仍会继续。';
+    if (item.preview) run.preview.replaceChildren(askMarkdown(item.preview));
+    run.status.textContent = run.preview.hasChildNodes() ? '' : '正在生成，离开页面后仍会继续。';
   } catch (error) {
     if (turn !== state.chatTurn || trackedAsk !== run) return;
     if (!run) {
@@ -1154,7 +1171,7 @@ async function resumeAsk() {
     if (error.httpStatus === 404 && (run.misses = (run.misses || 0) + 1) >= 3) {
       return finishTracked(run,null,'未找到已提交的问答，请重新提问。');
     }
-    run.pending.textContent = '正在等待网络恢复，稍后自动查询结果…';
+    run.status.textContent = '正在等待网络恢复，稍后自动查询结果…';
   } finally {
     if (run) run.checking = false;
     if (run && trackedAsk === run && state.chatTurn === turn) resumeTimer = setTimeout(resumeAsk,2500);
@@ -1235,9 +1252,9 @@ async function askRadar(query) {
   const send = document.querySelector('.ai-send-btn');
   send.disabled = true;
   const requestId = !mobileApi.demo && mobileApi.resumableAsk ? requestUuid() : null;
-  const output = node('div', 'bubble-ai', notice('正在查找相关证据…'),
-    button('停止问答', () => requestId ? stopTracked(trackedAsk) : controller.abort()));
-  if (requestId) trackedAsk = {id:requestId, turn, question:query, output, pending:output.firstChild};
+  const pending = pendingAnswer(() => requestId ? stopTracked(trackedAsk) : controller.abort());
+  const {output, preview, status} = pending;
+  if (requestId) trackedAsk = {id:requestId, turn, question:query, ...pending};
   feed.append(node('div', 'bubble-user', query), output);
   output.scrollIntoView({ block: 'nearest' });
   try {
@@ -1247,18 +1264,17 @@ async function askRadar(query) {
     if (requestId) body.request_id = requestId;
     if (!mobileApi.demo && state.conversation) body.conversation_id = state.conversation;
     let draft = '', scheduled = false;
-    const pending = output.firstChild;
     const response = await mobileApi.request('/ask', {body, signal: controller.signal, onFrame(frame) {
       if (turn !== state.chatTurn || controller.signal.aborted) return;
       if (frame.kind==='delta') draft += frame.text;
-      if (!draft) pending.textContent = frame.text;
+      if (!draft) status.textContent = frame.text;
       else if (!scheduled) {
         scheduled = true;
         setTimeout(() => {
           scheduled = false;
-          if (pending.isConnected && !controller.signal.aborted) {
-            pending.className = 'ask-preview';
-            pending.replaceChildren(askMarkdown(draft));
+          if (preview.isConnected && !controller.signal.aborted) {
+            status.textContent = '';
+            preview.replaceChildren(askMarkdown(draft));
           }
         }, 100);
       }
@@ -1271,7 +1287,7 @@ async function askRadar(query) {
   } catch (error) {
     if (turn === state.chatTurn && requestId && trackedAsk?.id === requestId) {
       if (!error.httpStatus || error.httpStatus >= 500) {
-        trackedAsk.pending.textContent = '连接中断，正在查询服务端进度…';
+        status.textContent = '连接中断，正在查询服务端进度…';
         void resumeAsk();
         return;
       }

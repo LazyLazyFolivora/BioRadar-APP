@@ -296,6 +296,57 @@ def verify_home_evidence(page):
     page.reload()
 
 
+def verify_ask_indicator(page, output):
+    page.evaluate(FIXTURES)
+    page.evaluate("""() => {
+      const previous=mobileApi.request;
+      Object.defineProperty(mobileApi,'demo',{get:()=>false,configurable:true});
+      mobileApi.request=(path,opts)=>{
+        if(path==='/ask'||path==='/custom-topics'){
+          return new Promise((resolve,reject)=>{
+            window.mockReply={resolve,reject,frame:opts.onFrame};
+          });
+        }
+        return previous(path,opts);
+      };
+      resetChat(); switchTab('ask');
+    }""")
+    dots = page.locator('#chatFeed .thinking-dots')
+    page.locator('#aiInput').fill('江苏省 ADC 药物有哪些进展？')
+    page.locator('#aiInput').press('Enter')
+    dots.wait_for()
+    assert dots.locator('i').count() == 3
+    assert dots.evaluate("el => getComputedStyle(el.firstChild).animationName === 'none'")
+    page.emulate_media(reduced_motion='no-preference')
+    assert dots.evaluate("""el => {
+      const styles=Array.from(el.children, dot=>getComputedStyle(dot));
+      return styles.every(s=>s.animationName==='ask-pulse') &&
+        new Set(styles.map(s=>s.animationDelay)).size===3;
+    }""")
+    page.screenshot(path=str(output / 'ask-thinking.png'))
+    page.evaluate("mockReply.frame({kind:'progress',text:'正在查询证据'})")
+    page.evaluate("mockReply.frame({kind:'delta',text:'正在输出的正文'})")
+    page.get_by_text('正在输出的正文',exact=True).wait_for()
+    assert dots.is_visible()
+    page.evaluate("mockReply.resolve({data:{answer_blocks:[{type:'paragraph',text:'完整回答'}]}})")
+    page.get_by_text('完整回答',exact=True).wait_for()
+    assert not dots.count()
+    page.emulate_media(reduced_motion='reduce')
+    page.locator('#aiInput').fill('失败测试')
+    page.locator('#aiInput').press('Enter')
+    dots.wait_for()
+    page.evaluate("mockReply.reject(new Error('模拟问答失败'))")
+    page.get_by_text('模拟问答失败').wait_for()
+    assert not dots.count()
+    page.evaluate("openHostedTopicComposer('江苏省 ADC 药物',true)")
+    page.get_by_role('button', name='生成专报').click()
+    page.locator('#contentBody .thinking-dots').wait_for()
+    page.evaluate("mockReply.reject(new Error('模拟调研失败'))")
+    page.get_by_text('模拟调研失败').wait_for()
+    assert not page.locator('#contentBody .thinking-dots').count()
+    page.reload()
+
+
 def verify_hosted_ask(page):
     page.evaluate(FIXTURES)
     page.evaluate("""() => {
@@ -330,6 +381,7 @@ def verify_hosted_ask(page):
     page.locator('#aiInput').press('Enter')
     page.get_by_role('button',name='停止问答').click()
     page.get_by_text('问答已停止。',exact=True).wait_for()
+    assert not page.locator('#chatFeed .thinking-dots').count()
     assert '公告摘要' in page.locator('#chatFeed').inner_text()
     page.evaluate("openAskHistory()")
     page.get_by_role('button', name='历史提问').click()
@@ -426,6 +478,7 @@ def verify_ask_reconnect(page):
       switchTab('ask');
     }''')
     page.get_by_text('后台查询中',exact=True).wait_for()
+    assert page.locator('#chatFeed .thinking-dots').is_visible()
     page.evaluate('''() => {
       window.mockRun.status='succeeded';
       window.mockRun.answer={conversation_id:'answer-id',can_follow:true,
@@ -433,6 +486,7 @@ def verify_ask_reconnect(page):
       window.dispatchEvent(new Event('online'));
     }''')
     page.get_by_text('断线后完成的回答',exact=True).wait_for()
+    assert not page.locator('#chatFeed .thinking-dots').count()
     assert page.evaluate("submitted===1 && stopped===0 && state.conversation==='answer-id'")
     page.evaluate('''() => {
       window.mockRun.conversation_id='answer-id';
@@ -1160,6 +1214,7 @@ def main():
                 verify_library(page, width, output)
                 verify_reader_topics(page, width, output)
             verify_home_evidence(page)
+            verify_ask_indicator(page, output)
             verify_hosted_ask(page)
             verify_ask_reconnect(page)
             verify_keyword_search(page, output)

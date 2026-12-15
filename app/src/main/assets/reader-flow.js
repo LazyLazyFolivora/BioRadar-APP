@@ -184,6 +184,7 @@ function openHostedTopicComposer(initial = '', once = false) {
   const submit = button(once ? '生成专报' : '提交定制', async () => {
     if (!query.value.trim()) { status.textContent = '请填写需要追踪的主题。'; query.focus(); return; }
     submit.disabled = true;
+    status.replaceChildren(thinkingDots(), '正在提交调研…');
     const key = hostedJobKey();
     try {
       const result = await mobileApi.request('/custom-topics', {body:{query:query.value.trim(),period:period.value}});
@@ -305,8 +306,12 @@ function mountHostedTopics(target, serial) {
         try { mobileApi.writeLocal(key, list(mobileApi.readLocal(key, [])).filter(id => !resolved.has(id))); }
         catch (_) { /* Keep the list readable even if browser storage is unavailable. */ }
       }
-      libraryBody(target, ...reports, ...working.map(({data}) => node('p', 'notice', ['failed','cancelled'].includes(data.status)
-        ? (data.error || '调研失败') : data.progress?.message || data.stage || '正在生成调研专报…')),
+      libraryBody(target, ...reports, ...working.map(({data}) => {
+        if (data.status === 'cancelled') return notice('调研已取消');
+        if (data.status === 'failed') return notice(data.error || '调研失败');
+        if (data.status === 'succeeded') return notice('调研已完成，正在同步专题。');
+        return node('p', 'notice', thinkingDots(), data.progress?.message || data.stage || '正在生成调研专报…');
+      }),
       jobs.some(job => !job) && notice('部分专题进度暂不可用。'),
       ...own.map(topic => node('article', 'card content-article',
         button(topic.title, () => openHostedTopic(topic.topic_id, topic.title), 'text-button content-title'))));
