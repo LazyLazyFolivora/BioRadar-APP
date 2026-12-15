@@ -85,6 +85,7 @@ class Settings(BaseSettings):
     upstream_updates_http: bool = False
     upstream_sync_interval_seconds: int = Field(default=60, ge=5, le=3600)
     editorial_consumer: str = Field(default="", max_length=128)
+    editorial_ack: bool = False
     editorial_daily_briefs: int | None = Field(default=None, ge=0)  # Unset means no daily cap.
     editorial_daily_reports: int = Field(default=15, ge=0, le=15)
     editorial_publication: Literal["manual", "auto"] = "manual"

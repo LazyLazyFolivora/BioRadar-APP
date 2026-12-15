@@ -6,7 +6,8 @@ from typing import Any
 from pydantic import BaseModel, Field, ValidationError
 
 from . import polish_prompts as prompts
-from .card_contract import source_excerpt
+from .card_contract import key_facts, source_excerpt
+from .reader_sources import safe_url
 from .check_polished_article import audit_article, build_safe_card_payload
 from .config import DEEPSEEK_BASE
 from .errors import PipelineError
@@ -45,6 +46,99 @@ class Article(BaseModel):
     used_entities: dict[str, list[str]] = Field(default_factory=dict)
 
 
+def objects(items):
+    return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
+
+
+def enrichment(card):
+    """Project the v1.3 nested records, keeping anchored facts separate from inference."""
+    fields = card.get("topic_fields") or {}
+    metrics = card.get("metrics") or {}
+    numbers = []
+    for metric in objects(metrics.get("items") if isinstance(metrics, dict) else metrics):
+        value = metric.get("value")
+        if value is None:
+            value = metric.get("new_value")
+        if type(value) not in (float, int, str) or value == "" or metric.get("key") == "source_count":
+            continue
+        unit = metric.get("unit") or ""
+        if unit in ("date", "datetime") or str(value).endswith(unit):
+            unit = ""
+        numbers.append({"label": metric.get("label") or metric.get("key") or "", "text": str(value) + unit})
+    refs = {x.get("version_id") for x in objects(card.get("citations")) if x.get("version_id")}
+    points = [
+        p
+        for p in objects(fields.get("look_points"))
+        if p.get("text")
+        and p.get("comparison") is None
+        and not p.get("evidence")
+        and p.get("source") in (None, "原件", "source")
+    ]
+    seen = {p["text"] for p in points}
+    for item in key_facts(card):
+        if item.get("version_id") in refs and item["text"] not in seen:
+            seen.add(item["text"])
+            points.append({"type": item.get("fact_type"), "text": item["text"]})
+    mining = card.get("mining") or {}
+    if not isinstance(mining, dict):
+        mining = {}
+    mined = []
+    for key, label in (
+        ("prior_milestone", "历史节点"),
+        ("competitive_landscape", "竞争格局"),
+        ("ordinal_rank", "队列排名"),
+        ("deal_amount", "交易金额"),
+    ):
+        part = mining.get(key) or {}
+        if not isinstance(part, dict) or part.get("status") != "ok" or part.get("conflict_with_source"):
+            continue
+        if part.get("summary") and (part.get("evidence_ids") or part.get("version_id")):
+            mined.append({"detector": label, "text": part["summary"]})
+    assessment = mining.get("grilling_assessment") or {}
+    grounding = assessment.get("evidence_grounding") or {}
+    sources = grounding.get("sources") or {}
+    readers, graph = {}, []
+    for source in sources.values():
+        if not isinstance(source, dict) or not source.get("text") or source.get("comparison") is not None:
+            continue
+        if source.get("kind") == "graph" and source.get("evidence_ids"):
+            graph.append({"name": source["text"], "basis": source["evidence_ids"]})
+    for item in objects(assessment.get("reader_implications")):
+        anchors = item.get("references") or []
+        if not anchors or not item.get("persona") or not item.get("so_what"):
+            continue
+        if all(
+            isinstance(sources.get(a), dict)
+            and sources[a].get("kind") in ("source", "graph", "web")
+            and sources[a].get("comparison") is None
+            for a in anchors
+        ):
+            readers[item["persona"] + "（推断）"] = item["so_what"]
+    return numbers, points, mined, graph, readers
+
+
+def web_references(web):
+    """Match W indices to the non-conflict records in build_safe_card_payload."""
+    output = []
+    index = 0
+    for bucket in ("points", "background"):
+        for item in objects(web.get(bucket)):
+            conflict = item.get("comparison") is not None
+            if not conflict:
+                index += 1
+            for ref in objects(item.get("evidence")):
+                url = safe_url(ref.get("url"))
+                if url:
+                    output.append(
+                        {
+                            "label": "与原件不一致" if conflict else f"W{index}",
+                            "url": url,
+                            "quote": str(ref.get("quote") or "")[:1000],
+                        }
+                    )
+    return output
+
+
 def normalize(card):
     mining = card.get("mining_context") or card.get("mining") or {}
     if isinstance(mining, list):
@@ -54,9 +148,16 @@ def normalize(card):
     web = card.get("internet_context") or card.get("web") or {}
     if not isinstance(web, dict):
         web = {}
+    numbers, points, mined, graph, implications = enrichment(card)
+    # Do not let a conflicting web statement re-enter via a derived interpretation.
+    if any(x.get("comparison") is not None for k in ("points", "background") for x in objects(web.get(k))):
+        implications = {}
     readers = web.get("readers") or card.get("readers") or {}
     if isinstance(readers, list):
         readers = {str(i): x for i, x in enumerate(readers, 1)}
+    readers = (
+        {k: v for k, v in readers.items() if isinstance(v, str) and v} if isinstance(readers, dict) else {}
+    )
     return {
         **card,
         "summary": (card.get("lead") or {}).get("claim_zh")
@@ -70,9 +171,11 @@ def normalize(card):
         "publisher": card.get("publisher") or card.get("source_name"),
         "preprint": bool(card.get("is_preprint") or card.get("preprint_notice")),
         "protected": bool(card.get("protected_no_abstract") or card.get("protected")),
-        "mined": card.get("mined") or mining.get("mined") or mining.get("points") or [],
-        "graph": card.get("graph") or mining.get("graph") or [],
-        "web": {**web, "readers": readers},
+        "numbers": card.get("numbers") or numbers,
+        "look_points": card.get("look_points") or points,
+        "mined": card.get("mined") or mining.get("mined") or mining.get("points") or mined,
+        "graph": card.get("graph") or mining.get("graph") or graph,
+        "web": {**web, "readers": readers or implications},
     }
 
 
@@ -107,7 +210,9 @@ def reader_evidence(card):
         "web_suggested_title": card.get("web_suggested_title"),
     }
     try:
-        payload, _, conflicts = build_safe_card_payload(normalize(card))
+        normalized = normalize(card)
+        payload, _, conflicts = build_safe_card_payload(normalized)
+        result["web_references"] = web_references(normalized["web"])
     except (KeyError, TypeError, AttributeError, ValueError):
         return result
     return {**result, "layers": payload, "conflicts": conflicts}
@@ -178,6 +283,8 @@ def evidence_sections(citations, trace):
             add("算法挖掘", m["id"], m["detector"], m["text"])
         for graph in mining.get("graph", []):
             add("图谱", graph)
+        for ref in data.get("web_references", []):
+            add("联网出处", ref["label"], ref["quote"], ref["url"])
         add("联网建议标题", data.get("web_suggested_title"))
     for tr in trace:
         ids = [k + " [出处未核实]" if k in unverified else k for k in tr["evidence_ids"]]
@@ -211,6 +318,7 @@ async def polish(model, card, frontline=False):
     source = normalize(card)
     safe, valid, _ = build_safe_card_payload(source)
     base = prompts.USER.replace("{safe_five_layer_card_json}", encode(safe))
+    base += "\n读者研判 R 项仅作推断参考，不能独立支持事实或数字。若引用推断，须同时列出原始依据，并保留不确定性。"
     retry = ""
     for attempt in range(3):
         await report_stage("draft", f"五层卡润色，第 {attempt + 1} 版")
@@ -221,10 +329,12 @@ async def polish(model, card, frontline=False):
             issues = list(audit["issues"])
             for i, tr in enumerate(draft["paragraph_trace"], 1):
                 if (
-                    tr["paragraph"] != i
+                    all(eid.startswith("R") for eid in tr["evidence_ids"])
+                    or tr["paragraph"] != i
                     or i > len(draft["paragraphs"])
                     or any(
                         n["sentence"] not in draft["paragraphs"][i - 1]
+                        or all(eid.startswith("R") for eid in n["based_on"])
                         or not set(n["based_on"]) <= valid.keys()
                         for n in tr["interpretive_notes"]
                     )

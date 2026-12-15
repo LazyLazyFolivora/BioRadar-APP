@@ -98,6 +98,28 @@ class SelectionTests(unittest.TestCase):
         assert not list(groups([a, {**b, "event_key": "e1"}]))
         assert not list(groups([a, {**b, "entity_tags": []}]))
 
+    def test_nested_card_layers_and_conflict_boundaries(self):
+        from radar_backend.polish import reader_evidence
+        data = dict(card(1), metrics={"items": [{"value": 5, "unit": "项"}]},
+                    topic_fields={"look_points": [{"text": "已受理"}]},
+                    mining={"ordinal_rank": {"status": "ok", "summary": "排序", "evidence_ids": ["e1"]},
+                            "deal_amount": {"status": "ok", "summary": "冲突", "evidence_ids": ["e2"],
+                                            "conflict_with_source": True},
+                            "grilling_assessment": {
+                                "evidence_grounding": {"sources": {"原1": {"kind": "source", "text": "已受理"}}},
+                                "reader_implications": [{"persona": "研发", "so_what": "关注", "references": ["原1"]}]}},
+                    internet_context={"points": [{"text": "报道", "evidence": [
+                        {"url": "https://example.org/report", "quote": "引文"}, {"url": "javascript:alert(1)"}]}]})
+        result = reader_evidence(data)
+        layers = result["layers"]
+        assert layers["L2_numbers"][0]["text"] == "5项"
+        assert layers["L3_original_points"][0]["text"] == "已受理"
+        assert [m["text"] for m in layers["L4_mining_and_graph"]["mined"]] == ["排序"]
+        assert layers["L5_readers"][0]["role"] == "研发（推断）"
+        assert result["web_references"] == [{"label":"W1", "quote":"引文", "url":"https://example.org/report"}]
+        data["internet_context"]["points"][0]["comparison"] = "冲突"
+        assert not reader_evidence(data)["layers"]["L5_readers"]
+
     def test_missing_citation_held(self):
         job = SimpleNamespace(kind="topic_report", input_json={"editorial_sources": [card(1), card(2)]})
         with self.assertRaises(ModerationHold):
@@ -326,6 +348,47 @@ class ProductionTests(unittest.TestCase):
 
     def setUp(self):
         self.jobs = self.enterContext(jobs())
+
+    def test_editorial_ack_rechecks_dry_run_and_retries_committed_only(self):
+        jobs = self.jobs
+        settings = jobs.config.settings
+        settings.editorial_ack = True
+        ns = upstream_namespace(settings)
+
+        def cursor():
+            return cursor_state(jobs.db, ns, "test")
+
+        receipt = dict(consumer_id="test", mode="ack", acked_seq=1, dry_run=True)
+
+        async def confirm(_, **query):
+            assert cursor() == (1, 0)
+            assert query["consumer_id"] == "test"
+            if "ack_seq" in query:
+                assert query["ack_seq"] == 1
+                return receipt
+            assert query == dict(consumer_id="test", since_seq=1, limit=1)
+            return dict(page(1, []), acked_seq=observed)
+
+        observed = 0
+        with patch("radar_backend.sync.http_updates", side_effect=confirm) as ack:
+            with patch("radar_backend.production.http_updates", return_value=page(0, [dict(card(1), is_preview=True)])):
+                with self.assertRaises(PipelineError):
+                    asyncio.run(run_cycle(jobs))
+                ack.assert_not_awaited()
+            with patch("radar_backend.production.http_updates", return_value=page(0, [card(1)])):
+                with self.assertRaises(PipelineError):
+                    asyncio.run(run_cycle(jobs))
+                assert cursor() == (1, 0)
+            observed = 1
+            with patch("radar_backend.production.http_updates", return_value=page(1, [])):
+                asyncio.run(run_cycle(jobs))
+            assert cursor() == (1, 1)
+            assert ack.await_count == 4
+
+    def test_special_topic_not_scheduled_as_home_news(self):
+        special = dict(card(1), topic_id="glp1_metabolic")
+        with patch("radar_backend.production.http_updates", return_value=page(0, [special])):
+            assert asyncio.run(run_cycle(self.jobs)) == []
 
     def test_hourly_limits_and_revalidation(self):
         jobs = self.jobs

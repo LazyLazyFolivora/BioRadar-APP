@@ -50,6 +50,11 @@ class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
                 ))
             if request.method == "POST":
                 return httpx.Response(202, json={"job_id": "job-1", "status": "queued"})
+            if request.url.path.endswith("/jobs/31"):
+                return httpx.Response(200, json={"job_id": "31", "status": "succeeded", "result": {
+                    "brief_html": "<h1>专报 &amp; 比较</h1><script>bad()</script>",
+                    "answer_blocks": [{"heading": "核心提要", "text": "摘要", "cites": ["F1.1"]}],
+                    "citations": [{"id": "F1.1", "version_id": "b" * 64}]}})
             if request.url.path.endswith("/jobs/job-1"):
                 return httpx.Response(200, json={"job_id": "job-1", "status": "succeeded", "topic_id": "topic-a"})
             if request.url.path.endswith("/custom-topics"):
@@ -89,7 +94,14 @@ class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
             listed = client.get(prefix + "/custom-topics?user_id=owner-b", headers=owner).json()["data"]["items"]
             assert [item["topic_id"] for item in listed] == ["public", "topic-a"]
             assert client.get(prefix + "/custom-topics/topic-b", headers=owner).status_code == 404
-        assert len(seen) == 6
+            report = client.get(prefix + "/custom-topics/jobs/31", headers=owner).json()["data"]["result"]
+            assert report["title"] == "专报 & 比较" and "brief_html" not in report
+            assert report["citations"][0]["provenance_proof"]
+            for period, marker in (("weekly", "每周刷新"), ("monthly", "每月刷新")):
+                response = client.post(prefix + "/custom-topics", headers=owner, json={"query": "ADC", "period": period})
+                assert response.status_code == 202
+                assert marker in json.loads(seen[-1].content)["query"]
+        assert len(seen) == 9
 
 
     async def test_ask_rejects_incomplete_stream_and_unavailable_service_credentials(self):

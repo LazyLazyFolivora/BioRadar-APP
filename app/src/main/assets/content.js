@@ -827,8 +827,17 @@ async function openGeneratedArticle(id, report = false) {
       dialog.style.cssText = 'width:90%;max-width:36rem;max-height:80dvh;border:0;border-radius:16px;padding:18px;overflow:auto;overflow-wrap:anywhere';
       dialog.setAttribute('aria-label','查看证据');
       dialog.append(button('关闭', () => dialog.close ? dialog.close() : dialog.remove()),
-        ...article.evidence_sections.map(group => node('section','article-section',
+        ...article.evidence_sections.filter(group => group.title !== '联网出处' || !list(article.citations).some(c=>c.evidence?.web_references?.length)).map(group => node('section','article-section',
           node('h3','',group.title),...list(group.lines).map(line => node('p','content-paragraph',line)))));
+      for (const citation of list(article.citations)) {
+        for (const ref of list(citation.evidence?.web_references)) {
+          const link=socialSource(ref.url);
+          if (!link) continue;
+          link.textContent=ref.label+' · '+new URL(ref.url).hostname+' ↗';
+          dialog.append(node('section','article-section',link,
+            ref.quote && node('p','content-paragraph',ref.quote)));
+        }
+      }
       for(const ref of list(article.citations).filter(c=>c.card_id?.startsWith('crd_'))) {
         dialog.append(button('事实报错 · '+ref.label+' ['+ref.citation_no+']',async event=>{
           const control=event.currentTarget;

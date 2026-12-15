@@ -24,7 +24,8 @@ from .storage import (
     UpstreamCardState,
     now,
 )
-from .sync import cursor_state, http_updates, ingest_page, upstream_namespace
+from .navigation import TOPIC_ALIASES
+from .sync import acknowledge, cursor_state, http_updates, ingest_page, upstream_namespace
 from .upstream import digest, extract_cards
 
 log = logging.getLogger(__name__)
@@ -231,6 +232,8 @@ def enqueue(jobs, namespace, *, frontline_ids=()):
             if event:
                 current_events.add(event)
             try:
+                if row.payload.get("topic_id") in TOPIC_ALIASES:
+                    continue
                 lead = row.column_code == "frontline" and row.payload.get("card_type") == "lead_card"
                 card = verified(row, frontline=lead)
             except (ModerationHold, KeyError, ValueError, IndexError, TypeError):
@@ -384,8 +387,9 @@ async def run_cycle(jobs):
     if consumer == settings.upstream_consumer_id:
         raise ValueError("定时排稿和常驻拉卡不能共用消费游标")
     namespace = upstream_namespace(settings)
-    seq, _ = await asyncio.to_thread(cursor_state, jobs.db, namespace, consumer)
-    # Keep our own committed cursor. Do not acknowledge on behalf of other consumers.
+    seq, confirmed = await asyncio.to_thread(cursor_state, jobs.db, namespace, consumer)
+    if settings.editorial_ack and seq > confirmed:
+        await acknowledge(jobs.db, settings, None, consumer, seq)
     for _ in range(30):
         page = await http_updates(settings, consumer_id=consumer, since_seq=seq, limit=100)
         cards = page.get("cards")
@@ -400,6 +404,8 @@ async def run_cycle(jobs):
         result = await asyncio.to_thread(
             ingest_page, jobs.db, namespace, consumer, seq, {**page, "is_preview": False}
         )
+        if settings.editorial_ack and not result["is_preview"] and result["committed_seq"] > seq:
+            await acknowledge(jobs.db, settings, None, consumer, result["committed_seq"])
         if not result["has_more"]:
             ids = await asyncio.to_thread(enqueue, jobs, namespace)
             log.info(

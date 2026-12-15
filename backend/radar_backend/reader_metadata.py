@@ -64,10 +64,14 @@ def project_cards(cards):
         if card.get("card_type") == "lead_card" and isinstance(card.get("lead"), dict):
             leads.append({k: card["lead"][k] for k in LEAD_FIELDS if k in card["lead"]})
     stats = [c["commentary_stats"] for c in cards if isinstance(c.get("commentary_stats"), dict)]
+    first = cards[0] if cards else {}
+    rank = first.get("rank_score")
+    if rank is None:
+        rank = (first.get("topic_fields") or {}).get("rank_score")
     return {
         "media": cards_media(cards),
         "verify_status": verification(cards),
-        "rank_score": cards[0].get("rank_score") if cards else None,
+        "rank_score": rank,
         "rec_features": cards[0].get("rec_features") if cards else None,
         "subtags": sorted({value for card in cards
                            if isinstance(value := (card.get("topic_fields") or {}).get("subtag"), str) and value}),

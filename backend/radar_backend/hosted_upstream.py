@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from html import unescape
 import logging
 import re
 import time
@@ -51,6 +52,17 @@ class AskRequest(HostedQuery):
 class HostedCitation(BaseModel):
     version_id: str = Field(pattern=r"^[0-9a-f]{64}$")
     proof: str = Field(max_length=1024)
+
+
+def prepare_report(settings, owner, result):
+    # The WebView has a native bridge. Only pass plain text and structured blocks.
+    result = dict(result)
+    markup = result.pop("brief_html", None)
+    if isinstance(markup, str) and not result.get("title"):
+        heading = re.search(r"<h1\b[^>]*>([^<>]{1,220})</h1>", markup, re.I)
+        if heading:
+            result["title"] = unescape(heading[1]).strip()
+    return sign_citations(settings, owner, result)
 
 
 def sign_citations(settings, owner, data):
@@ -328,6 +340,10 @@ def hosted_router(settings, db, config):
         if not RESOURCE_ID.fullmatch(job_id):
             raise HTTPException(404, "专题或任务不存在")
         data = await json_call(settings, owner, "GET", f"{topics_path}/jobs/{job_id}")
+        if data.get("owner_user_id") not in (None, owner) or str(data.get("job_id")) != job_id:
+            raise HTTPException(404, "专题或任务不存在")
+        if data.get("status") == "succeeded" and isinstance(data.get("result"), dict):
+            data["result"] = prepare_report(settings, owner, data["result"])
         return Envelope(data=data, mock=bool(data.get("mock")))
 
     @router.get("/custom-topics/{topic_id}", response_model=Envelope[dict])
@@ -338,7 +354,7 @@ def hosted_router(settings, db, config):
         if not visible_topic(data, owner):
             raise HTTPException(404, "专题或任务不存在")
         if isinstance(data.get("result"), dict):
-            data["result"] = sign_citations(settings, owner, data["result"])
+            data["result"] = prepare_report(settings, owner, data["result"])
         return Envelope(data=data, mock=bool(data.get("mock")))
 
     @router.post("/provenance/hosted", response_model=Envelope[dict])

@@ -349,35 +349,56 @@ async def sync_configured_feed(db, settings, consumer_id, limit=20):
         return await sync_once(db, settings, client, consumer_id, limit)
 
 
-async def sync_once(db, settings, client, consumer_id, limit=20):
-    if not 1 <= len(consumer_id) <= 128 or not 1 <= limit <= 100:
-        raise PipelineError("sync_arguments_invalid", "消费者编号或条数不合法")
+async def acknowledge(db, settings, client, consumer_id, committed):
     namespace = upstream_namespace(settings)
+    local, confirmed = await asyncio.to_thread(cursor_state, db, namespace, consumer_id)
+    if committed > local:
+        raise PipelineError("sync_ack_unconfirmed", "水位尚未落库")
+    if committed <= confirmed:
+        return
 
     def save_ack(committed):
         with db.session.begin() as session:
             row = session.get(UpstreamCursor, (namespace, consumer_id), with_for_update=True)
             row.acked_seq = max(row.acked_seq, committed)
 
-    async def ack(committed):
-        receipt = await http_updates(settings, consumer_id=consumer_id, ack_seq=committed) if (
-            settings.upstream_updates_http
-        ) else await client.call(
-            "updates_pull", {"consumer_id": consumer_id, "mode": "ack", "ack_seq": committed}
-        )
+    receipt = await http_updates(settings, consumer_id=consumer_id, ack_seq=committed) if (
+        client is None
+    ) else await client.call(
+        "updates_pull", {"consumer_id": consumer_id, "mode": "ack", "ack_seq": committed}
+    )
+    if (
+        ("status" in envelope(receipt) and normalized_status(receipt) != "normal")
+        or receipt.get("consumer_id") != consumer_id
+        or receipt.get("mode") != "ack"
+        or receipt.get("is_preview") is True
+        or type(receipt.get("acked_seq")) is not int
+        or receipt.get("acked_seq") != committed
+    ):
+        raise PipelineError("sync_ack_unconfirmed", "已落库，但上游未确认消费水位；下次重试确认")
+    if receipt.get("dry_run"):
+        # The student endpoint may accept a simulated write. Verify its own cursor.
+        query = dict(consumer_id=consumer_id, since_seq=committed, limit=1)
+        page = (await http_updates(settings, **query) if client is None
+                else await client.call("updates_pull", {**query, "mode": "pull"}))
         if (
-            ("status" in envelope(receipt) and normalized_status(receipt) != "normal")
-            or receipt.get("consumer_id") != consumer_id
-            or receipt.get("mode") != "ack"
-            or receipt.get("is_preview") is True
-            or receipt.get("acked_seq") != committed
+            page.get("consumer_id") != consumer_id or page.get("mode") != "pull"
+            or page.get("since_seq") != committed or page.get("acked_seq") != committed
+            or page.get("is_preview") is True
+            or ("status" in envelope(page) and normalized_status(page) != "normal")
         ):
-            raise PipelineError("sync_ack_unconfirmed", "已落库，但上游未确认消费水位；下次重试确认")
-        await asyncio.to_thread(save_ack, committed)
+            raise PipelineError("sync_ack_unconfirmed", "回读未确认消费水位")
+    await asyncio.to_thread(save_ack, committed)
+
+
+async def sync_once(db, settings, client, consumer_id, limit=20):
+    if not 1 <= len(consumer_id) <= 128 or not 1 <= limit <= 100:
+        raise PipelineError("sync_arguments_invalid", "消费者编号或条数不合法")
+    namespace = upstream_namespace(settings)
 
     committed, acknowledged = await asyncio.to_thread(cursor_state, db, namespace, consumer_id)
     if committed > acknowledged:
-        await ack(committed)
+        await acknowledge(db, settings, client, consumer_id, committed)
     payload = await http_updates(settings, consumer_id=consumer_id, since_seq=committed, limit=limit) if (
         settings.upstream_updates_http
     ) else await client.call(
@@ -396,6 +417,6 @@ async def sync_once(db, settings, client, consumer_id, limit=20):
             payload = {**payload, "is_preview": False}
     result = await asyncio.to_thread(ingest_page, db, namespace, consumer_id, committed, payload)
     if not result["is_preview"] and result["committed_seq"] > committed:
-        await ack(result["committed_seq"])
+        await acknowledge(db, settings, client, consumer_id, result["committed_seq"])
     _, result["acked_seq"] = await asyncio.to_thread(cursor_state, db, namespace, consumer_id)
     return result

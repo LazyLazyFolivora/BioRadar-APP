@@ -224,18 +224,18 @@ function hostedResultBlocks(result) {
   ].filter(Boolean);
 }
 
-async function openHostedTopic(id, title) {
-  readerRoute('hosted:' + id, () => openHostedTopic(id, title));
+async function openHostedTopic(id, title, once = false) {
+  readerRoute((once ? 'brief:' : 'hosted:') + id, () => openHostedTopic(id, title, once));
   const serial = openContentPanel(title);
   const body = $('contentBody');
   body.replaceChildren(notice('正在加载专题…'));
   try {
-    const {data} = await mobileApi.request('/custom-topics/' + encodeURIComponent(id));
+    const {data} = await mobileApi.request((once ? '/custom-topics/jobs/' : '/custom-topics/') + encodeURIComponent(id));
     if (!current('content', serial)) return;
     const blocks = data.result ? [renderRadarBrief(data.result, data.title||title,
       ref=>openProvenance(ref.version_id,ref.provenance_proof))] : [];
-    if (data.result && !data.trigger?.period && data.query) {
-      blocks.push(button('基于此问题创建周期专题',()=>openHostedTopicComposer(data.query),'text-button'));
+    if (data.result && !data.trigger?.period && (data.query || once)) {
+      blocks.push(button('基于此问题创建周期专题',()=>openHostedTopicComposer(data.query || data.result.title || ''),'text-button'));
     }
     libraryBody(body,
       data.trigger?.on_new_card && node('p', 'inline-status', '有匹配的新卡片时更新'),
@@ -244,7 +244,7 @@ async function openHostedTopic(id, title) {
       data.last_update_error && notice(data.last_update_error),
       ...blocks, !blocks.length && notice('暂时没有可阅读的结果。'));
   } catch (error) {
-    if (current('content', serial)) body.replaceChildren(notice(message(error), '', () => openHostedTopic(id, title)));
+    if (current('content', serial)) body.replaceChildren(notice(message(error), '', () => openHostedTopic(id, title, once)));
   }
 }
 
@@ -274,24 +274,38 @@ async function openOfficialTopic(topic, label = '', page = 1) {
 
 function mountHostedTopics(target, serial) {
   const key = hostedJobKey();
+  const complete = new Map();
+  let polling = true;
   const active = () => key === hostedJobKey() && current('topics', serial) && target.isConnected;
   const refresh = async () => {
     try {
       const pending = list(mobileApi.readLocal(key, []));
       const [topics, ...jobs] = await Promise.all([
         mobileApi.request('/custom-topics'),
-        ...pending.map(id => mobileApi.request('/custom-topics/jobs/' + encodeURIComponent(id)).catch(() => null))
+        ...pending.map(id => complete.get(String(id)) || mobileApi.request('/custom-topics/jobs/' + encodeURIComponent(id)).catch(() => null))
       ]);
       if (!active()) return;
       const own = list(topics.data?.items).filter(topic => topic.visibility === 'private');
       const finished = new Set(own.map(topic => topic.topic_id));
-      const working = jobs.filter(job => job && !finished.has(job.data.topic_id));
+      const reports = [], working = [];
+      for (const job of jobs) {
+        if (!job || finished.has(job.data.topic_id)) continue;
+        const data = job.data;
+        if (data.status === 'succeeded' && data.result && !data.topic_id) {
+          const title = data.result.title || data.title || '深度调研专报';
+          reports.push(node('article', 'card content-article',
+            button(title, () => openHostedTopic(data.job_id, title, true), 'text-button content-title')));
+          // Keep only a summary for this account and view. Reopen with fresh citation proofs.
+          complete.set(String(data.job_id), {data:{job_id:data.job_id,status:data.status,result:{title}}});
+        } else working.push(job);
+      }
+      polling = jobs.some(job => !job) || working.some(job => !['failed','cancelled'].includes(job.data.status));
       if (pending.length && jobs.some(job => job && finished.has(job.data.topic_id))) {
         const resolved = new Set(jobs.filter(job => job && finished.has(job.data.topic_id)).map(job => job.data.job_id));
         try { mobileApi.writeLocal(key, list(mobileApi.readLocal(key, [])).filter(id => !resolved.has(id))); }
         catch (_) { /* Keep the list readable even if browser storage is unavailable. */ }
       }
-      libraryBody(target, ...working.map(({data}) => node('p', 'notice', data.status === 'failed'
+      libraryBody(target, ...reports, ...working.map(({data}) => node('p', 'notice', ['failed','cancelled'].includes(data.status)
         ? (data.error || '调研失败') : data.progress?.message || data.stage || '正在生成调研专报…')),
       jobs.some(job => !job) && notice('部分专题进度暂不可用。'),
       ...own.map(topic => node('article', 'card content-article',
@@ -300,8 +314,7 @@ function mountHostedTopics(target, serial) {
       if (active()) target.replaceChildren(notice(message(error), '', refresh));
     }
   };
-  void refresh();
-  return refreshWhileVisible(active, refresh, 5000);
+  return refreshWhileVisible(() => polling && active(), refresh, 5000);
 }
 
 async function renderReaderTopics(background = false, loaded = null){

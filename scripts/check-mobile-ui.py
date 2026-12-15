@@ -352,6 +352,33 @@ def verify_hosted_ask(page):
     assert page.locator('.radar-brief figure i').count()==1
     page.locator('.radar-brief button').first.click()
     assert page.locator('.radar-brief details').evaluate('n=>n.open')
+    page.evaluate('''() => {
+      const key=hostedJobKey();
+      mobileApi.writeLocal(key,['31']);
+      const original=mobileApi.request;
+      mobileApi.request=async (path,opts)=>{
+        if(path==='/custom-topics')return {data:{items:[]}};
+        if(path==='/custom-topics/jobs/31')return {data:{job_id:'31',status:'succeeded',
+          result:{title:'调研样稿',as_of:'2026-12-15',answer_blocks:[
+            {heading:'核心提要',text:'要点',cites:['F22.1','F22.1']},
+            {heading:'成因与反证',text:'证据[W1]',cites:['W1']},
+            {heading:'成因与反证',text:'P0 跟踪原件'}],
+            citations:[{id:'F22.1',label:'记录'},{id:'W1',label:'联网'}],
+            internet_context:[{id:'W1',title:'联网原文',url:'https://example.org/r',quote:'原文摘录'}]}}};
+        return original(path,opts);
+      };
+      const target=document.getElementById('contentBody');
+      mountHostedTopics(target,nextSerial('topics'));
+    }''')
+    page.get_by_role('button',name='调研样稿').click()
+    page.locator('.radar-brief .brief-label').wait_for()
+    assert page.locator('.radar-brief h3').all_text_contents()==['成因与反证']
+    assert page.locator('.radar-brief .cite-source').count()==1
+    page.locator('.radar-brief .cite-web').click()
+    assert page.locator('.radar-brief details').evaluate('n=>n.open')
+    assert page.locator('.radar-brief details a').get_attribute('href')=='https://example.org/r'
+    assert page.locator('.radar-brief').evaluate('n=>n.scrollWidth<=n.clientWidth')
+    page.evaluate('mobileApi.writeLocal(hostedJobKey(),[])')
     page.reload()
 
 

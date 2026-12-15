@@ -6,15 +6,21 @@ globalThis.renderRadarBrief = function renderRadarBrief(result, title, openRef) 
     n.className=cls;
     return n;
   };
-  const root=el('article','','radar-brief');
+  const card=el('article','','radar-brief');
+  const bar=el('header','决策参考 · 专报','brief-bar');
+  const date=String(result.as_of_date||result.as_of||'').slice(0,10);
+  if(date)bar.append(el('span','截至 '+date));
+  const root=el('div','','brief-body');
+  card.append(bar,root);
   const appendix=el('details');
   appendix.append(el('summary','内部附录 · 数据口径、查询范围与证据核查索引'));
   const refs=Array.isArray(result.citations)?result.citations:[];
   const anchors=new Map();
+  const web=new Map((Array.isArray(result.internet_context)?result.internet_context:[]).map(x=>[x.id,x]));
   function link(url,label) {
     try {
       const u=new URL(url);
-      if(['http:','https:'].includes(u.protocol)){
+      if(['http:','https:'].includes(u.protocol)&&!u.username&&!u.password){
         const a=el('a',label);a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';return a;
       }
     } catch { /* Unavailable source. */ }
@@ -24,17 +30,21 @@ globalThis.renderRadarBrief = function renderRadarBrief(result, title, openRef) 
   refs.forEach((ref,index)=>{
     const code=String(ref.ref_id||ref.id||ref.citation_id||index+1).replace(/[\[\]]/g,'');
     const p=el('p','['+code+'] ');
-    const label=ref.label||ref.title||ref.version_id||'查看原文';
+    const online=web.get(code);
+    const label=online?.title||ref.label||ref.title||ref.version_id||'查看原文';
     if(ref.version_id && ref.provenance_proof){
       const b=el('button',label); b.onclick=()=>openRef(ref);p.append(b);
-    } else p.append(link(ref.source_url||ref.url,label));
+    } else p.append(link(online?.url||ref.source_url||ref.url,label));
+    const excerpt=online?.quote||ref.excerpt;
+    if(ref.record_id)p.append(el('small',ref.record_id));
+    if(typeof excerpt==='string'&&!/^[\s]*[\[{]/.test(excerpt))p.append(el('small',excerpt));
     anchors.set(code,p);refsList.append(p);
   });
   function rich(n,str) {
-    for(const part of String(str).split(/(\[[SRMJ]\d+\]|【联网】|（推断[^）]*）|（据媒体）|（继承自起始卡）|https?:\/\/[^\s）。，、<>")]+|\bP[012]\b)/g)){
+    for(const part of String(str).split(/(\[[A-Z]+\d+(?:\.\d+)*\]|【联网】|（推断[^）]*）|（据媒体）|（继承自起始卡）|https?:\/\/[^\s）。，、<>")]+|\bP[012]\b)/g)){
       if(!part)continue;
-      if(/^\[[SRMJ]\d+\]$/.test(part)){
-        const btn=el('button',part);
+      if(/^\[[A-Z]+\d+(?:\.\d+)*\]$/.test(part)){
+        const btn=el('button',part,part.startsWith('[W')?'cite-web':'cite-source');
         btn.onclick=()=>{
           appendix.open=true;
           (anchors.get(part.slice(1,-1))||appendix).scrollIntoView({block:'center'});
@@ -84,8 +94,14 @@ globalThis.renderRadarBrief = function renderRadarBrief(result, title, openRef) 
     return f;
   }
   root.append(rich(el('h2'),result.title||title||'决策参考 · 专报'));
-  if(result.subtitle||result.as_of_date)root.append(el('small',result.subtitle||result.as_of_date));
-  if(result.summary)root.append(rich(el('blockquote'),result.summary));
+  if(result.subtitle)root.append(el('small',result.subtitle));
+  function summary(text) {
+    const box=el('blockquote');
+    box.append(el('strong','核心提要','brief-label'),rich(el('div'),text.replace(/^【核心提要】/,'').trim()));
+    root.append(box);
+    return box;
+  }
+  if(result.summary)summary(result.summary);
   let section=root;
   function markdown(value) {
     const lines=String(value).split('\n');
@@ -105,19 +121,38 @@ globalThis.renderRadarBrief = function renderRadarBrief(result, title, openRef) 
         while(lines[i+1]?.trim().startsWith('|'))rows.push(cells(lines[++i]));
         section.append(table(rows,cells(line)));continue;
       }
-      section.append(rich(el(line.includes('【核心提要】')?'blockquote':/^#/.test(lines[i])?'h3':'p'),line));
+      if(line.startsWith('【核心提要】'))summary(line);
+      else section.append(rich(el(/^#/.test(lines[i])?'h3':'p'),line));
     }
   }
   const blocks=result.answer_blocks?.length?result.answer_blocks:result.blocks;
+  let previous='';
   if(Array.isArray(blocks)&&blocks.length)for(const b of blocks){
+    if(!b)continue;
+    const text=typeof b==='string'?b:b.text||b.content||b.title||'';
+    const heading=b.heading||'';
+    if(/^【?(内部附录|证据附录)/.test(heading||text))section=appendix;
+    const isSummary=heading==='核心提要';
+    if(heading && heading!==previous && !isSummary) section.append(el('h3',heading));
+    previous=heading;
+    let target=section;
     if(b.type==='table'&&Array.isArray(b.rows)) section.append(table(b.rows,b.headers||b.columns));
     else if(['chart','chart-json','bar','grouped_bar','funnel'].includes(b.type)){
       const c=b.chart||b.data||b;
       section.append(chart(c)||el('pre',JSON.stringify(c)));
-    } else markdown(typeof b==='string'?b:b.text||b.heading||b.content||b.title||'');
-    if(Array.isArray(b.citation_ids))for(const id of b.citation_ids)section.append(rich(el('span'),'['+id+']'));
+    } else if(isSummary && text)target=summary(text);
+    else if(text)markdown(text);
+    const ids=b.cites||b.citation_ids;
+    if(Array.isArray(ids)){
+      const row=el('div','','brief-cites');
+      for(const id of new Set(ids)){
+        const token='['+String(id).replace(/[\[\]]/g,'')+']';
+        if(!String(text).includes(token))rich(row,token);
+      }
+      if(row.childNodes.length)target.append(row);
+    }
   } else markdown(result.markdown||result.report_markdown||result.body||result.content||'');
   if(result.coverage_statement)appendix.append(el('p',result.coverage_statement));
   appendix.append(refsList);root.append(appendix);
-  return root;
+  return card;
 };

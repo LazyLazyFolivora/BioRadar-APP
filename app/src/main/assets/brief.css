@@ -1,16 +1,25 @@
-.radar-brief{border-top:3px solid #143844;padding:16px 4px;color:#243745;font-size:15px;line-height:1.8;overflow-wrap:anywhere;min-width:0}
+.radar-brief{background:white;border:1px solid #e2e8f0;border-radius:12px;box-shadow:0 3px 12px #0f172a0a;overflow:hidden;color:#243745;font-size:15px;line-height:1.8;overflow-wrap:anywhere;min-width:0}
 .radar-brief h2,.radar-brief h3,.radar-brief figcaption{color:#143844;line-height:1.45;margin:0 0 12px;font-weight:700}
-.radar-brief h2{font-size:22px}
+.radar-brief .brief-bar{background:#102d48;color:#e2e8f0;display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;padding:10px 16px;font-size:12.5px;font-weight:600}
+.radar-brief .brief-body{padding:20px clamp(14px,4vw,28px) 24px}
+.radar-brief h2{font-size:22px;line-height:1.35;border-bottom:2px solid #143844;padding-bottom:10px}
+.radar-brief h3{border-left:4px solid #68829d;padding-left:9px}
+.radar-brief .brief-label{display:inline-block;font-size:12px;background:#143844;color:white;border-radius:4px;padding:1px 8px;margin-bottom:8px}
+.radar-brief .brief-cites{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.radar-brief details small{display:block;font-size:13px}
+.radar-brief button.cite-source,.radar-brief button.cite-web{background:#e0f2fe;color:#0369a1;font-size:12px;font-weight:700;line-height:1.55;padding:4px 6px;border-radius:4px}
+.radar-brief button.cite-web{background:#e9edff;color:#324e9a}
+.radar-brief button:focus-visible{outline:2px solid #0369a1}
 .radar-brief h3{font-size:17px;margin-top:20px}
 .radar-brief p{margin:12px 0}
-.radar-brief blockquote{margin:16px 0;padding:14px;background:#f8fafc;border-left:3px solid #1e3a5f}
+.radar-brief blockquote{margin:16px 0;padding:14px;background:linear-gradient(180deg,#f0fdfa,#f8fafc);border:1px solid #99f6e4;border-left:4px solid #143844;border-radius:8px}
 .radar-brief .table-scroll{overflow-x:auto;max-width:100%;margin:14px 0}
 .radar-brief table{border-collapse:collapse;min-width:100%;font-size:13px;white-space:nowrap}
 .radar-brief th,.radar-brief td{padding:8px 10px;text-align:right;font-variant-numeric:tabular-nums}
 .radar-brief tr>:first-child{text-align:left}
 .radar-brief th{color:#143844;background:#e7eff6}
 .radar-brief tr:nth-child(even){background:#f8fafc}
-.radar-brief figure{margin:20px 0;padding:12px;border:1px solid #e2e8f0;border-radius:10px;font-size:13px}
+.radar-brief figure{background:#fafcfe;margin:20px 0;padding:12px;border:1px solid #e2e8f0;border-radius:10px;font-size:13px}
 .radar-brief .series{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px;font-variant-numeric:tabular-nums}
 .radar-brief .series i{display:block;height:9px;border-radius:2px}
 .radar-brief .mark,.radar-brief button{background:#f1f5f9;color:#475569;border:0;border-radius:5px;padding:3px 5px;font-size:.88em}
