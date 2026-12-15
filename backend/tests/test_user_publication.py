@@ -54,6 +54,39 @@ class UserPublicationTests(unittest.TestCase):
         with self.assertRaises(HTTPException): review_content(self.db,self.settings,identity,request,"editor")
         self.assertEqual(len(list_user_content(self.db,self.settings,status="published")["items"]),1)
 
+    def test_owner_withdraws_only_public_brief(self):
+        from fastapi.testclient import TestClient
+        from radar_backend.api import create_app
+
+        self.rule()
+        source = self.finish(self.submit())
+        public = user_detail(self.db, source)["public_id"]
+        root = "/api/v1/mobile/articles/"
+        path = root + public + "/withdraw"
+        with TestClient(create_app(self.settings, self.db)) as client:
+            self.assertEqual(client.post(path, json={"expected_revision": 1}).status_code, 401)
+            with patch("radar_backend.auth.Auth.user", return_value="A"):
+                info = client.get(root + source).json()["data"]["own_publication"]
+                self.assertEqual(info["id"], public)
+                self.assertEqual(client.get(root + public).json()["data"]["own_publication"], info)
+                payload = {"expected_revision": info["revision"]}
+                self.assertEqual(client.post(root + source + "/withdraw", json=payload).status_code, 404)
+                self.assertEqual(client.post(path, json={"expected_revision": info["revision"]+1}).status_code, 409)
+            with patch("radar_backend.auth.Auth.user", return_value="B"):
+                self.assertNotIn("own_publication", client.get(root + public).json()["data"])
+                self.assertEqual(client.post(path, json=payload).status_code, 404)
+            with patch("radar_backend.auth.Auth.user", return_value="A"):
+                for _ in range(2):
+                    self.assertEqual(client.post(path, json=payload).status_code, 200)
+                self.assertEqual(client.get(root + source).json()["data"]["own_publication"]["status"], "withdrawn")
+        self.assertEqual(self.contents.detail(source,"A").source, "user")
+        with self.assertRaises(HTTPException):
+            self.contents.detail(public,"B")
+        self.assertEqual(user_detail(self.db,source)["status"], "withdrawn")
+        with self.db.session() as session:
+            self.assertEqual(len(session.scalars(sa.select(AdminAudit).where(
+                AdminAudit.action=="user.brief.withdraw", AdminAudit.object_id==public)).all()), 1)
+
     def test_rule_auto_only_new_work_and_revocation(self):
         old=self.submit()
         self.rule()

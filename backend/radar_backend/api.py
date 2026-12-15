@@ -37,6 +37,7 @@ from .schemas import (
 )
 from .services import ContentService, TopicService, compile_view, job_history_views, job_view, topic_view
 from .storage import Database, GenerationJob, Notification, ReadingEvent, TopicSubscription
+from .user_content import WithdrawBriefRequest, owned_public_brief, withdraw_brief
 from .workers import worker_status
 from .topic_schedule import TopicScheduleRequest
 
@@ -357,6 +358,13 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
             # Read again under the delivery lock in case a correction committed concurrently.
             article = contents.detail(str(content_id), owner, kind, include_withdrawn=True)
             doc = document_v11(session, article, owner)
+            if kind == "brief":
+                public = owned_public_brief(session, owner, str(content_id))
+                if public and public.status in ("published", "withdrawn"):
+                    doc["own_publication"] = {
+                        "id": public.id, "status": public.status,
+                        "revision": public.moderation_revision,
+                    }
             if not doc["withdrawn"]:
                 session.add(ReadingEvent(user_id=owner, content_id=article.id, kind="click"))
         return Envelope(data=doc, mock=article.is_demo)
@@ -364,6 +372,11 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     @app.get(PREFIX + "/articles/{content_id}", response_model=Envelope[dict])
     def article(content_id: UUID, owner: User):
         return reader_document(content_id, owner, "brief")
+
+    @app.post(PREFIX + "/articles/{content_id}/withdraw", response_model=Envelope[dict])
+    def withdraw_article(content_id: UUID, payload: WithdrawBriefRequest, owner: User):
+        withdraw_brief(db, owner, str(content_id), payload.expected_revision)
+        return Envelope(data={"status": "withdrawn"})
 
     @app.get(PREFIX + "/reports/{content_id}", response_model=Envelope[dict])
     def report(content_id: UUID, owner: User):

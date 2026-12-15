@@ -33,6 +33,49 @@ class ReviewRequest(BaseModel):
     target_topic_id: UUID | None = None
 
 
+class WithdrawBriefRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_revision: int = Field(ge=1)
+
+
+def owned_public_brief(session, owner, identity, *, lock=False):
+    """Read from either detail page, but only mutate the explicit public copy."""
+    public = aliased(Content)
+    query = (
+        select(public)
+        .join(ContentReuse, ContentReuse.content_id == public.id)
+        .join(Content, Content.id == ContentReuse.source_content_id)
+        .where(Content.source == "user", Content.owner_user_id == owner,
+               Content.kind == "brief", public.source == "platform", public.kind == "brief")
+    )
+    if lock:
+        query = query.where(public.id == identity).with_for_update(of=public)
+    else:
+        query = query.where(
+            (public.id == identity) |
+            ((Content.id == identity) & (Content.current_revision == ContentReuse.source_revision))
+        )
+    return session.scalar(query)
+
+
+def withdraw_brief(db, owner, identity, expected_revision):
+    from .documents import record_change
+
+    with db.session.begin() as session:
+        public = owned_public_brief(session, owner, identity, lock=True)
+        if public is None:
+            raise HTTPException(404, "未找到可撤回的快讯")
+        if public.status == "withdrawn":
+            return
+        if public.status != "published" or public.moderation_revision != expected_revision:
+            raise HTTPException(409, "公开状态已变化，请重新打开快讯")
+        public.status = "withdrawn"
+        public.moderation_revision += 1
+        record_change(session, public, "withdrawal", "作者已撤回这篇快讯")
+        session.add(AdminAudit(actor=owner, action="user.brief.withdraw", object_id=public.id,
+                               details={"moderation_revision": public.moderation_revision}))
+
+
 def policy_lock(session, owner):
     session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))"), {"key":"publication-rule:"+owner})
 

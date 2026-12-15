@@ -790,6 +790,38 @@ def verify_reader_tools(page, output):
     assert not page.evaluate('deviceActive')
 
 
+def verify_brief_withdrawal(page):
+    page.evaluate(FIXTURES)
+    page.evaluate("""() => {
+      const old = mobileApi.request;
+      const publication = {id:'public-copy', revision:3, status:'published'};
+      window.withdrawals = [];
+      mobileApi.request = async (path, opts={}) => {
+        if(path==='/articles/original') return {data:{id:'original', title:'私人原稿',
+          source:'user', sections:[], own_publication:{...publication}}};
+        if(path==='/articles/public-copy/withdraw') {
+          withdrawals.push(opts.body);
+          publication.status='withdrawn';
+          return {data:{status:'withdrawn'}};
+        }
+        return old(path,opts);
+      };
+    }""")
+    page.evaluate("openGeneratedArticle('layout-test')")
+    control = page.get_by_role('button', name='撤回公开快讯', exact=True)
+    assert control.count() == 0
+    page.evaluate("openGeneratedArticle('original')")
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    control.click()
+    assert page.evaluate("withdrawals") == []
+    page.once("dialog", lambda dialog: dialog.accept())
+    control.click()
+    page.locator('#contentBody').get_by_text('已撤回公开快讯，私人原稿已保留。', exact=True).wait_for()
+    assert control.count() == 0
+    assert page.evaluate("withdrawals") == [{"expected_revision": 3}]
+    page.evaluate('bioBack()')
+
+
 def verify_account_reading(page, output):
     page.evaluate(FIXTURES)
     page.evaluate("""() => {
@@ -1288,6 +1320,7 @@ def main():
             verify_late_root_response(page)
             verify_processing(page, output)
             verify_account_reading(page, output)
+            verify_brief_withdrawal(page)
             page.reload()
             verify_reader_tools(page, output)
             values = page.evaluate("""[

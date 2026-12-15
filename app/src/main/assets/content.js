@@ -759,6 +759,35 @@ function renderArticleActions(article, item) {
   bar.hidden = false;
 }
 
+function authorPublication(article, id, serial) {
+  const publication = article.own_publication;
+  if (!publication || article.withdrawn) return null;
+  if (publication.status === 'withdrawn') return node('p', 'article-limitation', '已撤回公开快讯，私人原稿已保留。');
+  if (publication.status !== 'published') return null;
+  const account = mobileApi.accountId;
+  const withdraw = button('撤回公开快讯', async () => {
+    if (withdraw.disabled || account !== mobileApi.accountId || !current('content', serial)) return;
+    if (!confirm('撤回《' + article.title + '》？\n快讯将从公开列表下架，私人原稿会保留。已读用户仍可查看标有撤回提示的历史正文。')) return;
+    withdraw.disabled = true;
+    withdraw.textContent = '撤回中…';
+    try {
+      const result = await mobileApi.request('/articles/' + encodeURIComponent(publication.id) + '/withdraw',
+        {body:{expected_revision:publication.revision}});
+      if (result.data?.status !== 'withdrawn') throw new Error('未能确认撤回结果，请刷新后查看。');
+    } catch (error) {
+      withdraw.disabled = false;
+      withdraw.textContent = '撤回公开快讯';
+      if (current('content', serial)) toast(message(error));
+      return;
+    }
+    if (account !== mobileApi.accountId) return;
+    toast('已撤回公开快讯，私人原稿已保留。');
+    if (current('content', serial)) void openGeneratedArticle(id);
+    if (state.tab === 'pulse') void refreshPulse();
+  }, 'text-button');
+  return node('div', 'author-publication', node('span', '', '你生成的快讯 · 已公开'), withdraw);
+}
+
 async function openGeneratedArticle(id, report = false) {
   readerRoute('article:' + id, () => openGeneratedArticle(id, report));
   const serial = openContentPanel(report ? '专题报告' : '资讯详情');
@@ -867,6 +896,7 @@ async function openGeneratedArticle(id, report = false) {
       node('div', 'article-meta',
         !report && readerColumns[article.column_code] && pill(readerColumns[article.column_code], 'navy'),
         article.published_at && (report ? '发布于 ' + readerTime(article.published_at) + '（北京时间）' : readerTime(article.published_at))),
+      !report && authorPublication(article, id, serial),
       ...documentNotices(article),
       !clean && (article.lead || article.summary) && node('p', 'content-summary', readerProse(article.lead || article.summary)),
       ...(list(article.coverage?.gaps).length && !list(article.blocks).some(block => block.type === 'coverage_note')
