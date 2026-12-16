@@ -82,6 +82,12 @@ def main():
                         assert page.get_by_role('button',name='上传 APK',exact=True).is_visible()
                     page.set_viewport_size({'width':1280,'height':1000})
                     page.get_by_label('选择 APK').set_input_files(str(apk))
+                    page.route('**/api/v1/admin/app-updates/apks',
+                        lambda route: route.fulfill(status=413,content_type='text/html',
+                            body='<html><body><h1>413 Request Entity Too Large</h1></body></html>'))
+                    page.get_by_role('button',name='上传 APK',exact=True).click()
+                    page.get_by_text('安装包超过网关上传限制（HTTP 413）',exact=False).wait_for()
+                    page.unroute('**/api/v1/admin/app-updates/apks')
                     page.get_by_role('button',name='上传 APK',exact=True).click()
                     page.get_by_text('上传完成，尚未发布。',exact=False).wait_for()
                     assert page.get_by_label('versionCode',exact=True).input_value()=='23'

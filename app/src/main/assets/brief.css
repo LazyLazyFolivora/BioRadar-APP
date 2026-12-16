@@ -6,7 +6,14 @@
 .radar-brief h3{border-left:4px solid #68829d;padding-left:9px}
 .radar-brief .brief-label{display:inline-block;font-size:12px;background:#143844;color:white;border-radius:4px;padding:1px 8px;margin-bottom:8px}
 .radar-brief .brief-cites{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
-.radar-brief details small{display:block;font-size:13px}
+.radar-brief .brief-cites-fold{display:block}
+.radar-brief .brief-cites-fold>details{margin:0;padding:0;border:0;color:#526a80;font-size:12px}
+.radar-brief .brief-cites-fold summary{display:inline-flex;align-items:center;gap:4px;min-height:32px;padding:3px 8px;border-radius:6px;background:#f1f5f9;color:#526a80;font-size:12px;font-weight:600;cursor:pointer;user-select:none}
+.radar-brief .brief-cites-fold summary::after{content:'▾'}
+.radar-brief .brief-cites-fold details[open] summary{margin-bottom:6px}
+.radar-brief .brief-cites-fold details[open] summary::after{content:'▴'}
+.radar-brief .brief-cite-list{display:flex;flex-wrap:wrap;gap:5px}
+.radar-brief .brief-appendix small{display:block;font-size:13px}
 .radar-brief button.cite-source,.radar-brief button.cite-web{background:#e0f2fe;color:#0369a1;font-size:12px;font-weight:700;line-height:1.55;padding:4px 6px;border-radius:4px}
 .radar-brief button.cite-web{background:#e9edff;color:#324e9a}
 .radar-brief button:focus-visible{outline:2px solid #0369a1}
@@ -36,6 +43,6 @@
 .radar-brief .P0{color:#b91c1c;background:#fff1f2}
 .radar-brief .P1{color:#92400e;background:#fffbeb}
 .radar-brief .P2{color:#1e3a5f}
-.radar-brief details{border-top:1px solid #cbd5e1;padding-top:16px;margin-top:24px;font-size:13px;color:#475569}
-.radar-brief summary{font-weight:600;color:#1e3a5f}
+.radar-brief .brief-appendix{border-top:1px solid #cbd5e1;padding-top:16px;margin-top:24px;font-size:13px;color:#475569}
+.radar-brief .brief-appendix>summary{font-weight:600;color:#1e3a5f}
 .radar-brief pre{white-space:pre-wrap}

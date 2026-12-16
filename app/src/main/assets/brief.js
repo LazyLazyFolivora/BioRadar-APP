@@ -12,7 +12,7 @@ globalThis.renderRadarBrief = function renderRadarBrief(result, title, openRef) 
   if(date)bar.append(el('span','截至 '+date));
   const root=el('div','','brief-body');
   card.append(bar,root);
-  const appendix=el('details');
+  const appendix=el('details','','brief-appendix');
   appendix.append(el('summary','内部附录 · 数据口径、查询范围与证据核查索引'));
   const refs=Array.isArray(result.citations)?result.citations:[];
   const anchors=new Map();
@@ -47,6 +47,21 @@ globalThis.renderRadarBrief = function renderRadarBrief(result, title, openRef) 
       (anchors.get(token.slice(1,-1))||appendix).scrollIntoView({block:'center'});
     };
     return btn;
+  }
+  function citationGroup(tokens) {
+    const wrap=el('div','','brief-cites');
+    if(tokens.length<=2){
+      for(const token of tokens)wrap.append(citation(token));
+      return wrap;
+    }
+    wrap.classList.add('brief-cites-fold');
+    const fold=el('details');
+    fold.append(el('summary','依据 '+tokens.length+' 条'));
+    const list=el('div','','brief-cite-list');
+    for(const token of tokens)list.append(citation(token));
+    fold.append(list);
+    wrap.append(fold);
+    return wrap;
   }
   function rich(n,str) {
     for(const part of String(str).split(/(\[[A-Z]+\d+(?:\.\d+)*\]|【联网】|（推断[^）]*）|（据媒体）|（继承自起始卡）|https?:\/\/[^\s）。，、<>")]+|\bP[012]\b)/g)){
@@ -182,6 +197,7 @@ globalThis.renderRadarBrief = function renderRadarBrief(result, title, openRef) 
   }
   const blocks=structured?result.answer_blocks:result.blocks;
   let previous='';
+  let previousCitations='';
   if(Array.isArray(blocks)&&blocks.length)for(const b of blocks){
     if(!b)continue;
     const text=typeof b==='string'?b:b.text||b.content||b.title||'';
@@ -189,6 +205,7 @@ globalThis.renderRadarBrief = function renderRadarBrief(result, title, openRef) 
     if(!structured&&/^【?(内部附录|证据附录)/.test(heading||text))section=appendix;
     const isSummary=heading==='核心提要';
     if(heading && heading!==previous && !isSummary && (b.type==='paragraph'||heading!==b.title)) section.append(el('h3',heading));
+    if(heading && heading!==previous) previousCitations='';
     if(heading)previous=heading;
     let target=section;
     if(b.type==='figure'){
@@ -202,13 +219,19 @@ globalThis.renderRadarBrief = function renderRadarBrief(result, title, openRef) 
     else if(text)markdown(text);
     const ids=[b.citation_ids,b.cites].filter(Array.isArray).flat();
     if(ids.length){
-      const row=el('div','','brief-cites');
-      for(const id of new Set(ids.map(id=>String(id).replace(/[\[\]]/g,'')))){
+      const tokens=[], seen=new Set();
+      for(const id of ids.map(value=>String(value).replace(/[\[\]]/g,''))){
+        if(!id||seen.has(id))continue;
+        seen.add(id);
         const token='['+id+']';
-        if(id&&!String(text).includes(token)&&!String(b.caption||'').includes(token))row.append(citation(token));
+        if(!String(text).includes(token)&&!String(b.caption||'').includes(token))tokens.push(token);
       }
-      if(row.childNodes.length)target.append(row);
-    }
+      const signature=[...tokens].sort().join('|');
+      if(tokens.length&&signature!==previousCitations){
+        previousCitations=signature;
+        target.append(citationGroup(tokens));
+      }else if(!tokens.length)previousCitations='';
+    } else previousCitations='';
   } else markdown(result.markdown||result.report_markdown||result.body||result.content||'');
   if(result.coverage_statement)appendix.append(el('p',result.coverage_statement));
   appendix.append(refsList);root.append(appendix);

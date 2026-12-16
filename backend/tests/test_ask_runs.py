@@ -14,7 +14,7 @@ from test_production import jobs
 from radar_backend import hosted_upstream as hosted
 from radar_backend.api import create_app
 from radar_backend.ask_runs import Runs, execute, run_queue
-from radar_backend.storage import AskRun, now
+from radar_backend.storage import AskRun, HostedResearch, now
 
 
 def client_for(handler):
@@ -238,3 +238,24 @@ class AskRunTests(unittest.TestCase):
                 assert client.post(cancel, headers=a).json()["data"]["status"] == "cancelled"
                 assert client.get(root, headers=a).json()["data"]["job_ids"] == []
                 assert client.post(root + "/jobs/16/cancel", headers=a).status_code == 200
+
+    def test_dismiss_failed_job_removes_only_owner_record(self):
+        calls = []
+        def upstream(req):
+            calls.append((req.method, req.url.path))
+            return httpx.Response(200, json={"items": []})
+
+        with jobs() as service, patch.object(hosted, "upstream_client", client_for(upstream)):
+            settings, db = service.config.settings, service.db
+            with db.session.begin() as session:
+                session.add(HostedResearch(user_id="a", job_id="53", title="失败任务"))
+                session.add(HostedResearch(user_id="b", job_id="53", title="另一账号"))
+            with TestClient(create_app(settings, db)) as client:
+                root = "/api/v1/mobile/custom-topics"
+                a = {"Authorization": token(settings, "a")}
+                b = {"Authorization": token(settings, "b")}
+                dismissed = client.post(root + "/jobs/app-53/dismiss", headers=a, json={})
+                assert dismissed.json()["data"] == {"job_id": "53", "status": "dismissed"}
+                assert calls == []
+                assert client.get(root, headers=a).json()["data"]["job_ids"] == []
+                assert client.get(root, headers=b).json()["data"]["job_ids"] == ["53"]

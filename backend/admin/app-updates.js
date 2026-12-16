@@ -13,11 +13,26 @@ window.AppReleases = (() => {
       xhr.onerror=()=>reject(Error('上传连接失败，请重试'));
       xhr.ontimeout=()=>reject(Error('上传超时，请重试'));
       xhr.onload=()=>{
+        let result=null;
         try{
-          const result=JSON.parse(xhr.responseText);
-          if(xhr.status<200||xhr.status>=300)throw Error(result.message||result.detail||'APK 上传失败');
-          resolve(result.data);
-        }catch(error){reject(error);}
+          result=JSON.parse(xhr.responseText);
+        }catch(_){/* Proxy errors are commonly HTML, not JSON. */}
+        if(xhr.status<200||xhr.status>=300){
+          const message=result&&typeof result==='object'&&(result.message||result.detail);
+          if(message){reject(Error(message));return;}
+          if(xhr.status===413){
+            reject(Error('安装包超过网关上传限制（HTTP 413），请管理员检查 Nginx 的 client_max_body_size 配置。'));
+            return;
+          }
+          reject(Error(`上传请求失败（HTTP ${xhr.status}），代理未返回有效详情，请检查网关配置。`));
+          return;
+        }
+        if(!result||typeof result!=='object'){
+          reject(Error('上传接口返回了非 JSON 响应，请检查上传代理配置。'));
+          return;
+        }
+        if(!result.data){reject(Error('上传接口未返回安装包信息。'));return;}
+        resolve(result.data);
       };
       xhr.send(file);
     });
