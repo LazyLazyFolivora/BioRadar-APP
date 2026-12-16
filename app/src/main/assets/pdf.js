@@ -143,6 +143,7 @@ li { margin: 3pt 0; }
     const remove = [
       '.article-toc', '.article-back-top', '.document-feedback', '.article-related',
       '.brief-evidence', '.report-menu', '.pdf-export-actions', '.chart-retry',
+      '.brief-cites-fold', '.article-cite-fold',
       '.article-sources button', '.document-confidence button',
       'script, iframe, object, embed, form, input, textarea, select'
     ];

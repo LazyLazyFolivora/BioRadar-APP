@@ -104,6 +104,7 @@ function readerTopicCard(item, mine) {
   const cover = report?.cover_media_sha256 ? node('div', 'article-cover') : null;
   if (cover) loadMedia(cover, report.cover_media_sha256, report.cover_media?.caption || '来源配图');
   const heading = report && !mine ? report.title : (item.title || item.label);
+  const preview = report?.lead || report?.summary || (item.prompt && item.prompt !== heading ? item.prompt : '');
   const publication = ({ pending: '待平台审核', rejected: '暂未选入推荐', approved: '已审核，待上架',
     published: '已进入平台推荐', withdrawn: '已从平台推荐下架', draft: '待平台上架' })[item.publication_status] || '尚未公开';
   const retry = button('重试生成', async () => {
@@ -120,7 +121,7 @@ function readerTopicCard(item, mine) {
         node('span', failed ? 'content-failure' : 'inline-status', failed ? '本次生成未完成' : report ? '可阅读' : '尚未生成')),
     report ? button(heading, read, 'text-button content-title') : node('h3', 'content-title', heading),
     cover,
-    node('p', 'content-preview', report?.lead || report?.summary || item.prompt),
+    preview && node('p', 'content-preview', preview),
     pending && node('div', 'topic-generation-panel',
       node('p', '', job.status === 'queued' ? '任务已提交，正在等待处理。' : '正在检索资料、整理分析依据。'),
       node('p', 'inline-status', '完成后，这张卡片会出现“阅读专题”。你可以先浏览其他内容，完成后会收到应用内通知。')),
@@ -214,7 +215,9 @@ function openHostedTopicComposer(initial = '', once = false) {
       if (key !== hostedJobKey()) return;
       const pending = list(mobileApi.readLocal(key, []));
       const id = String(result.data.job_id);
-      try { saveHostedJobs(key, [id, ...pending], {id, title:result.data.title || hostedWorkingTitle(body.query)}); }
+      try { saveHostedJobs(key, [id, ...pending], {
+        id, title:result.data.title || hostedWorkingTitle(body.query), query:body.query
+      }); }
       catch (_) { toast('任务已提交，本机暂无法保存进度编号。'); }
       if (current('content', serial)) goToMyContent('topic_report');
     } catch (error) {
@@ -335,11 +338,57 @@ async function openOfficialTopic(topic, label = '', page = 1) {
   }
 }
 
+function hostedResultPreview(result) {
+  const blocks = list(result?.answer_blocks);
+  const summary = blocks.find(block => block && typeof block.text === 'string' && block.text.trim());
+  const text = result?.summary || result?.lead || summary?.text || result?.coverage_statement || '';
+  return String(text).replace(/\[[A-Z0-9]+(?:\.[0-9]+)*\]/g, '').replace(/\s+/g, ' ').trim().slice(0, 180);
+}
+
+function hostedCardMeta(label, status, statusClass = 'inline-status') {
+  return node('div', 'topic-card-meta',
+    node('span', 'inline-status', label),
+    status instanceof Node ? status : node('span', statusClass, status));
+}
+
+function hostedReportCard(meta, read) {
+  const card = node('article', 'card content-article topic-reader-card',
+    hostedCardMeta('深度调研', '可阅读'),
+    button(meta.title, read, 'text-button content-title'),
+    meta.preview && node('p', 'content-preview', meta.preview),
+    meta.asOf && node('p', 'inline-status', '数据截至 ' + meta.asOf),
+    node('div', 'form-row content-actions', button('阅读专题', read, 'primary-btn')));
+  if (meta.jobId) card.dataset.jobId = meta.jobId;
+  if (meta.topicId) card.dataset.topicId = meta.topicId;
+  card.addEventListener('click', event => {
+    if (!event.target.closest('button,details,a')) read();
+  });
+  return card;
+}
+
 function mountHostedTopics(target, serial) {
   const key = hostedJobKey();
   const complete = new Map();
   let polling = true;
   const active = () => key === hostedJobKey() && current('topics', serial) && target.isConnected;
+  const dismiss = id => {
+    const control = button('移除记录', async () => {
+      if (control.disabled || !active()) return;
+      control.disabled = true;
+      try {
+        await mobileApi.request('/custom-topics/jobs/' + encodeURIComponent(id) + '/dismiss', {body:{}});
+        if (key !== hostedJobKey()) return;
+        try { saveHostedJobs(key, list(mobileApi.readLocal(key, [])).filter(value => String(value) !== id)); }
+        catch (_) { /* The server record has already been removed. */ }
+        complete.delete(id);
+        if (active()) { toast('已移除记录'); await refresh(); }
+      } catch (error) {
+        if (active()) toast(message(error));
+        control.disabled = false;
+      }
+    }, 'text-button hosted-cancel');
+    return control;
+  };
   const refresh = async () => {
     try {
       const topics = await mobileApi.request('/custom-topics');
@@ -356,12 +405,13 @@ function mountHostedTopics(target, serial) {
           error.httpStatus === 404 ? {data:{job_id:id,status:'cancelled'}} : null)));
       if (!active()) return;
       const reports = [], working = [];
-      const captions = new Map(list(mobileApi.readLocal(key + ':titles', [])).map(item => [item.id, item.title]));
+      const savedMeta = new Map(list(mobileApi.readLocal(key + ':titles', [])).map(item => [String(item.id), item]));
       for (const job of jobs) {
         if (!job || finished.has(job.data.topic_id)) continue;
         const data = job.data;
-        const jobId = String(data.job_id);
-        const title = data.result?.title || data.title || captions.get(jobId) || '深度调研专报';
+        const jobId = String(data.job_id || job.id || '');
+        const saved = savedMeta.get(jobId) || {};
+        const title = data.result?.title || data.title || saved.title || '定制专题';
         if (data.status === 'succeeded' && data.topic_id) {
           // Newer upstream jobs return topic_id on success. Link to its detail view even if
           // /custom-topics has not listed the new topic yet; that detail loads report and charts.
@@ -371,10 +421,12 @@ function mountHostedTopics(target, serial) {
           complete.set(jobId, {data:{job_id:data.job_id,status:data.status,topic_id:data.topic_id,title,
             ...(data.trigger ? {trigger:data.trigger} : {})}});
         } else if (data.status === 'succeeded' && data.result) {
-          reports.push(node('article', 'card content-article',
-            button(title, () => openHostedTopic(data.job_id, title, true), 'text-button content-title')));
+          const preview = hostedResultPreview(data.result);
+          const asOf = String(data.result.as_of_date || data.result.as_of || '').slice(0, 10);
+          reports.push({jobId, title, preview, asOf});
           // Keep only a summary for this account and view. Reopen with fresh citation proofs.
-          complete.set(jobId, {data:{job_id:data.job_id,status:data.status,result:{title}}});
+          complete.set(jobId, {data:{job_id:data.job_id,status:data.status,
+            result:{title,preview,as_of_date:asOf}}});
         } else if (data.status !== 'cancelled') working.push(job);
       }
       polling = jobs.some(job => !job)
@@ -390,34 +442,63 @@ function mountHostedTopics(target, serial) {
         catch (_) { /* Keep the list readable even if browser storage is unavailable. */ }
       }
       const ownTopics = [...own, ...linked.values()];
-      libraryBody(target, ...reports, ...working.map(({data}) => {
+      const reportCards = reports.map(meta => hostedReportCard(meta,
+        () => openHostedTopic(meta.jobId, meta.title, true)));
+      const jobCards = working.map(({data}) => {
         const id = String(data.job_id);
-        const title = data.result?.title || data.title || captions.get(id) || '深度调研专报';
-        const pending = !['failed','succeeded'].includes(data.status);
-        const failure = typeof data.error === 'string' ? data.error
-          : data.error?.message || data.error?.detail || data.message || '调研失败';
-        const cancel = ['queued','running','pending'].includes(data.status)
-          && /^[1-9][0-9]*$/.test(id) && hostedCancelButton(id,title,false,active);
-        const card = node('article','card content-article',
-          node('strong','research-title',title),
-          pending ? node('div','research-wait',thinkingDots(), '深度调研中，可能需要 10–30 分钟')
-            : notice(data.status === 'failed' ? failure : '调研已完成，正在同步专题。'),
-          cancel && node('div','hosted-topic-actions',cancel));
+        const saved = savedMeta.get(id) || {};
+        const title = data.result?.title || data.title || saved.title || '定制专题';
+        const pending = ['queued','running','pending'].includes(data.status);
+        const failed = data.status === 'failed';
+        const status = pending ? processingStatus(data.status === 'queued' ? '排队中' : '正在生成')
+          : failed ? node('span', 'content-failure', '本次生成未完成')
+          : node('span', 'inline-status', data.status === 'succeeded' ? '可阅读' : '状态待更新');
+        const card = node('article', 'card content-article topic-reader-card',
+          hostedCardMeta('我的定制', status),
+          node('h3', 'content-title research-title', title));
         card.dataset.jobId = id;
+        if (pending) {
+          card.append(node('div', 'research-wait', thinkingDots(), '深度调研中，可能需要 10–30 分钟'));
+          const cancel = /^[1-9][0-9]*$/.test(id) && hostedCancelButton(id, title, false, active);
+          if (cancel) card.append(node('div', 'form-row content-actions', cancel));
+        } else if (failed) {
+          const failure = typeof data.error === 'string' ? data.error
+            : data.error?.message || data.error?.detail || data.message || '调研失败';
+          card.append(node('div', 'notice hosted-failure', failure));
+          const actions = [button(saved.query ? '重试生成' : '重新提交',
+            () => openHostedTopicComposer(saved.query || '', true), 'primary-btn')];
+          if (/^[1-9][0-9]*$/.test(id)) actions.push(dismiss(id));
+          card.append(node('div', 'form-row content-actions', ...actions));
+        } else {
+          card.append(node('div', 'notice', '调研已完成，正在同步专题。'));
+        }
         return card;
-      }),
+      });
+      const ownCards = ownTopics.map(topic => {
+        const title = topic.title || '定制专题';
+        const read = () => openHostedTopic(topic.topic_id, title);
+        const preview = hostedResultPreview(topic.result);
+        const period = topicPeriod(topic.trigger?.period)
+          || (topic.trigger?.on_new_card ? '匹配新卡时更新' : '定制专题');
+        const card = node('article', 'card content-article topic-reader-card',
+          hostedCardMeta('我的定制', '可阅读'),
+          button(title, read, 'text-button content-title'),
+          preview && node('p', 'content-preview', preview),
+          node('p', 'inline-status', period),
+          node('div', 'form-row content-actions',
+            button('阅读专题', read, 'primary-btn'),
+            /^app-[1-9][0-9]*$/.test(topic.topic_id) && hostedCancelButton(topic.topic_id, title, true, active)));
+        card.dataset.topicId = topic.topic_id;
+        card.addEventListener('click', event => {
+          if (!event.target.closest('button,details,a')) read();
+        });
+        return card;
+      });
+      libraryBody(target, ...reportCards, ...jobCards,
       !reports.length && !working.length && !ownTopics.length && !jobs.some(job=>!job)
         && node('p','inline-status','还没有托管专题或调研专报。'),
       jobs.some(job => !job) && notice('部分专题进度暂不可用。'),
-      ...ownTopics.map(topic => {
-        const card = node('article', 'card content-article',
-          button(topic.title, () => openHostedTopic(topic.topic_id, topic.title), 'text-button content-title'),
-          node('div','hosted-topic-actions',
-            node('small','inline-status',topicPeriod(topic.trigger?.period) || (topic.trigger?.on_new_card ? '匹配新卡时更新' : '定制专题')),
-            /^app-[1-9][0-9]*$/.test(topic.topic_id) && hostedCancelButton(topic.topic_id,topic.title,true,active)));
-        card.dataset.topicId = topic.topic_id;
-        return card;
-      }));
+      ...ownCards);
     } catch (error) {
       if (active()) target.replaceChildren(notice(message(error), '', refresh));
     }

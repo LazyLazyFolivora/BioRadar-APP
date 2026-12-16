@@ -603,6 +603,18 @@ def hosted_router(settings, db, config):
             await asyncio.to_thread(forget_research, owner, key)
         return Envelope(data={"job_id": key, "status": "cancelled"})
 
+    @router.post("/custom-topics/jobs/{job_id}/dismiss", response_model=Envelope[dict])
+    async def dismiss_topic(job_id: str, owner: User):
+        # A failed terminal job cannot always be cancelled upstream. Remove only this
+        # account's local tracking record so it stops occupying "我的定制专题".
+        match = re.fullmatch(r"(?:app-)?([1-9][0-9]{0,18})", job_id)
+        if not match:
+            raise HTTPException(404, "专题或任务不存在")
+        key = match[1]
+        if db is not None:
+            await asyncio.to_thread(forget_research, owner, key)
+        return Envelope(data={"job_id": key, "status": "dismissed"})
+
     @router.get("/custom-topics/jobs/{job_id}", response_model=Envelope[dict])
     async def topic_job(job_id: str, owner: User):
         if not RESOURCE_ID.fullmatch(job_id):

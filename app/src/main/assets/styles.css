@@ -720,6 +720,12 @@ button:enabled:active {
 .article-footnotes { display: flex; flex-wrap: wrap; gap: 10px; }
 .article-footnote { color: var(--navy); display: inline-block; min-width: 26px; min-height: 26px; padding: 0 3px; font-size: 12px; white-space: nowrap; vertical-align: baseline; }
 .article-block-sources { display: block; color: var(--text-3); font-size: 12px; }
+.article-cite-fold { margin-top: 6px; }
+.article-cite-toggle { min-height: 32px; padding: 4px 8px !important; border: 0 !important; border-radius: 6px; background: #f1f5f9; color: #526a80 !important; font-size: 12px; font-weight: 600; }
+.article-cite-toggle::after { content: ' ▾'; }
+.article-cite-toggle[aria-expanded="true"]::after { content: ' ▴'; }
+.article-cite-list { display: flex; flex-wrap: wrap; gap: 8px 10px; margin-top: 6px; }
+.article-cite-list[hidden] { display: none; }
 .article-support-note { display: block; }
 .topic-directory-heading, .topic-recommendation h2 { margin: 0; color: var(--navy); font-size: 16px; }
 .topic-recommendation .report-card { margin-top: 8px; }
@@ -1116,6 +1122,11 @@ body,button,input,select,textarea {font-family:var(--font-sans)}
 #reportList .topic-reader-card .content-actions:empty {display:none}
 #reportList .topic-reader-card .primary-btn {background:#e8f2fc;color:#096aae;border-radius:22px;padding:6px 16px;min-height:40px}
 #reportList .topic-reader-card .content-preview {display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#reportList .topic-reader-card .notice {margin:0;padding:10px 12px;box-shadow:none}
+#reportList .topic-reader-card .hosted-failure {background:#fff7f6;border-color:#f0d4d1;color:#9d3d35}
+#reportList .topic-reader-card .research-wait {margin-top:2px}
+#reportList .topic-reader-card .content-actions .hosted-cancel {min-height:40px;padding:6px 10px;color:#a53b34;font-weight:550}
+.topic-card-meta .content-failure {color:#a33d34 !important;font-weight:600}
 
 /* Supplemental Android layouts */
 #pulseToolbar {display:none}

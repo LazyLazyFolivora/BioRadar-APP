@@ -385,17 +385,27 @@ def verify_hosted_topics(page, output):
     page.evaluate("window.job39={status:'succeeded',result:{title:'中国药科大学新药进展专报'}};renderReports()")
     box.get_by_text('中国药科大学新药进展专报',exact=True).wait_for()
     assert not box.locator('.research-wait').count()
+    report_card = box.locator('[data-job-id="39"]')
+    assert '深度调研' in report_card.locator('.topic-card-meta').inner_text()
+    assert '可阅读' in report_card.locator('.topic-card-meta').inner_text()
+    assert report_card.get_by_role('button', name='阅读专题', exact=True).count() == 1
     page.evaluate("""() => {
       const previous=mobileApi.request;
       window.jobPolls={45:0,47:0};
       window.topicDetailCalls=0;
       window.chartLoads=0;
+      window.dismissed=[];
       const chartPath='/custom-topics/charts/' + '9'.repeat(64) + '.png';
       window.chartPath=chartPath;
       const ownTopic={topic_id:'app-16',title:'江苏省 ADC 进展',visibility:'private',
         owner_user_id:'a',trigger:{period:'daily'}};
       mobileApi.request=async(path,options={})=>{
-        if(path==='/custom-topics' && !options.body) return {data:{items:[ownTopic],job_ids:['45','47']}};
+        if(path==='/custom-topics' && !options.body) return {data:{items:[ownTopic],
+          job_ids:dismissed.includes('45')?['47']:['45','47']}};
+        if(path==='/custom-topics/jobs/45/dismiss'){
+          dismissed.push('45');
+          return {data:{job_id:'45',status:'dismissed'}};
+        }
         if(path==='/custom-topics/jobs/45'){
           window.jobPolls[45]++;
           return {data:{job_id:'45',status:'failed',error:'资料不足，生成失败'}};
@@ -431,10 +441,14 @@ def verify_hosted_topics(page, output):
     failed_card = box.locator('[data-job-id="45"]')
     assert '资料不足，生成失败' in failed_card.inner_text()
     assert not failed_card.locator('.research-wait').count()
+    assert failed_card.get_by_role('button', name='重新提交', exact=True).count() == 1
     assert page.evaluate('jobPolls') == {'45':1,'47':1}
     page.wait_for_timeout(5400)
     assert page.evaluate('jobPolls') == {'45':1,'47':1}
     assert page.evaluate('topicDetailCalls') == 0
+    failed_card.get_by_role('button', name='移除记录', exact=True).click()
+    failed_card.wait_for(state='detached')
+    assert page.evaluate('dismissed') == ['45']
     topic_card.get_by_role('button', name='专题图文专报', exact=True).click()
     page.locator('.radar-brief .report-paragraph').wait_for()
     page.wait_for_function('window.chartLoads===1 && document.querySelector(".report-chart img")?.naturalWidth>0')
@@ -631,6 +645,86 @@ def verify_hosted_ask(page):
     page.evaluate('delete window.AndroidMobile')
     page.evaluate('mobileApi.writeLocal(hostedJobKey(),[])')
     page.reload()
+
+
+def verify_citation_folding(page):
+    result = page.evaluate("""async () => {
+      const host = document.createElement('div');
+      host.id = 'citation-audit-host';
+      host.style.cssText = 'position:absolute;left:-9999px;top:0;width:360px';
+      document.body.append(host);
+      const ids = ['F1','F2','F3','W1'];
+      const paragraphs = [
+        {type:'paragraph',heading:'核心判断',text:'第一段结论。',cites:ids},
+        {type:'paragraph',heading:'核心判断',text:'第二段补充。',cites:ids},
+        {type:'paragraph',heading:'下一节',text:'另一段结论。',cites:ids},
+        {type:'paragraph',heading:'少量依据',text:'只有两个依据。',cites:['F1','F2']},
+        {type:'paragraph',heading:'少量依据',text:'重复的两个依据。',cites:['F1','F2']}
+      ];
+      const report = renderRadarBrief({
+        title:'引用折叠测试', answer_blocks:paragraphs,
+        citations:[{id:'F1',label:'登记资料一'},{id:'F2',label:'登记资料二'},
+          {id:'F3',label:'登记资料三'},{id:'W1',label:'网络资料'}],
+        internet_context:[{id:'W1',title:'网络原文',url:'https://example.org/cite',quote:'摘录'}]
+      }, '专题', ()=>{});
+      host.append(report);
+      const hostedFolds = [...report.querySelectorAll('.brief-cites-fold')];
+      const firstFold = hostedFolds[0]?.querySelector('details');
+      const firstList = hostedFolds[0]?.querySelector('.brief-cite-list');
+      const before = {open:Boolean(firstFold?.open), listBoxes:firstList?.getClientRects().length || 0};
+      firstFold?.querySelector('summary')?.click();
+      const after = {open:Boolean(firstFold?.open), listBoxes:firstList?.getClientRects().length || 0};
+      firstList?.querySelector('button')?.click();
+      const appendixOpen = Boolean(report.querySelector('.brief-appendix')?.open);
+      const hostedHtml = await ReportPdf.buildDocument('引用折叠测试', report);
+      const parsedHosted = new DOMParser().parseFromString(hostedHtml, 'text/html');
+
+      const legacy = document.createElement('div');
+      legacy.className = 'reader-report';
+      legacy.append(...renderDocumentBlocks({
+        blocks:[
+          {type:'heading',block_id:'h1',level:1,text:'第一节'},
+          {type:'paragraph',block_id:'p1',text:'第一段。',citation_ids:['c1']},
+          {type:'paragraph',block_id:'p2',text:'第二段。',citation_ids:['c1']},
+          {type:'heading',block_id:'h2',level:1,text:'第二节'},
+          {type:'paragraph',block_id:'p3',text:'第三段。',citation_ids:['c1']}
+        ], citations:[{id:'c1'}]
+      }, new Map([['c1',[1,2,3,4]]]), new Map()));
+      document.body.append(legacy);
+      const legacyFolds = [...legacy.querySelectorAll('.article-cite-fold')];
+      const legacyList = legacyFolds[0]?.querySelector('.article-cite-list');
+      const legacyBefore = {hidden:Boolean(legacyList?.hidden), boxes:legacyList?.getClientRects().length || 0};
+      legacyFolds[0]?.querySelector('.article-cite-toggle')?.click();
+      const legacyAfter = {hidden:Boolean(legacyList?.hidden), boxes:legacyList?.getClientRects().length || 0};
+      const legacyHtml = await ReportPdf.buildDocument('旧专题引用测试', legacy);
+      const parsedLegacy = new DOMParser().parseFromString(legacyHtml, 'text/html');
+      const output = {
+        hostedFolds:hostedFolds.length,
+        hostedSmall:report.querySelectorAll('.brief-cites:not(.brief-cites-fold)').length,
+        hostedButtons:report.querySelectorAll('.brief-cite-list button').length,
+        hostedSummary:hostedFolds[0]?.querySelector('summary')?.textContent,
+        before, after, appendixOpen,
+        hostedPdfFolds:parsedHosted.querySelectorAll('.brief-cites-fold').length,
+        hostedPdfRefs:parsedHosted.body.textContent.includes('登记资料一'),
+        legacyFolds:legacyFolds.length,
+        legacyButtons:legacy.querySelectorAll('.article-cite-list button').length,
+        legacyBefore, legacyAfter,
+        legacyPdfFolds:parsedLegacy.querySelectorAll('.article-cite-fold').length
+      };
+      host.remove(); legacy.remove();
+      return output;
+    }""")
+    assert result['hostedFolds'] == 2, result
+    assert result['hostedSmall'] == 1 and result['hostedButtons'] == 8, result
+    assert result['hostedSummary'] == '依据 4 条', result
+    assert result['before']['open'] is False, result
+    assert result['after']['open'] is True and result['after']['listBoxes'] > 0, result
+    assert result['appendixOpen'] is True, result
+    assert result['hostedPdfFolds'] == 0 and result['hostedPdfRefs'] is True, result
+    assert result['legacyFolds'] == 2 and result['legacyButtons'] == 8, result
+    assert result['legacyBefore'] == {'hidden':True,'boxes':0}, result
+    assert result['legacyAfter']['hidden'] is False and result['legacyAfter']['boxes'] > 0, result
+    assert result['legacyPdfFolds'] == 0, result
 
 
 def verify_ask_reconnect(page):
@@ -1496,6 +1590,7 @@ def main():
             verify_hosted_topics(page, output)
             verify_ask_indicator(page, output)
             verify_hosted_ask(page)
+            verify_citation_folding(page)
             verify_ask_reconnect(page)
             verify_keyword_search(page, output)
             verify_notifications(page)

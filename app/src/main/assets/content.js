@@ -135,10 +135,32 @@ function citationNumbers(ids, byCard) {
   return [...new Set(list(ids).flatMap(id => byCard.get(id) || []))];
 }
 
-function citedProse(value, ids, byCard, byNumber, source = sourceButton) {
+function citationGroup(numbers, source = sourceButton) {
+  const wrap = node('span', 'article-block-sources');
+  if (numbers.length <= 2) {
+    wrap.append('来源 ', ...numbers.map(source));
+    return wrap;
+  }
+  wrap.classList.add('article-cite-fold');
+  const list = node('span', 'article-cite-list', ...numbers.map(source));
+  list.hidden = true;
+  const toggle = button('依据 ' + numbers.length + ' 条', () => {
+    const open = list.hidden;
+    list.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+  }, 'article-cite-toggle');
+  toggle.setAttribute('aria-expanded', 'false');
+  wrap.append(toggle, list);
+  return wrap;
+}
+
+function citedProse(value, ids, byCard, byNumber, source = sourceButton, citationState = null) {
   const text = readerProse(value);
   const allowed = new Set(citationNumbers(ids, byCard));
-  if (!allowed.size) return [text];
+  if (!allowed.size) {
+    if (citationState) citationState.signature = '';
+    return [text];
+  }
   const used = new Set();
   const parts = [];
   let start = 0;
@@ -154,7 +176,13 @@ function citedProse(value, ids, byCard, byNumber, source = sourceButton) {
   }
   parts.push(text.slice(start));
   const unplaced = [...allowed].filter(number => !used.has(number));
-  if (unplaced.length) parts.unshift(node('span', 'article-block-sources', '来源 ', ...unplaced.map(source)));
+  if (unplaced.length) {
+    const signature = [...unplaced].sort((a, b) => a - b).join(',');
+    if (!citationState || citationState.signature !== signature) {
+      if (citationState) citationState.signature = signature;
+      parts.unshift(citationGroup(unplaced, source));
+    }
+  } else if (citationState) citationState.signature = '';
   return parts;
 }
 
@@ -170,15 +198,17 @@ function renderDocumentBlocks(article, byCard = new Map(), byNumber = new Map(),
     }
     return [...result].map(text => node('span', 'article-support-note article-limitation', text));
   }
+  const citationState = { signature: '' };
   function prose(text, ids) {
     if (article.ask) return [askMarkdown(text, citationNumbers(ids, byCard), source), ...supportNotes(ids)];
-    return [...citedProse(text, ids, byCard, byNumber, source), ...supportNotes(ids)];
+    return [...citedProse(text, ids, byCard, byNumber, source, citationState), ...supportNotes(ids)];
   }
   function footnotes(ids) {
     return node('span', 'article-footnotes', ...citationNumbers(ids, byCard).map(source), ...supportNotes(ids));
   }
   return list(article.blocks).flatMap(block => {
     let element;
+    if (block.type === 'heading') citationState.signature = '';
     if (article.ask && ['paragraph','markdown','text'].includes(block.type)) {
       return [node('div','ask-section', ...prose(block.text ?? block.markdown ?? block.content, block.citation_ids))];
     }
@@ -819,10 +849,12 @@ async function openGeneratedArticle(id, report = false) {
       if (originalNumber) byNumber.set(originalNumber, [...new Set(numbers)]);
     }
     const sections = Array.isArray(article.blocks) ? renderDocumentBlocks(article, byCard, byNumber) : list(article.sections).map(section => {
+      const citationState = { signature: '' };
       return node('section', 'article-section',
         section.heading && node('h3', '', section.heading),
         ...String(section.text || '').split(/\n+/).filter(text => text.trim())
-          .map(text => node('p', 'content-paragraph', ...citedProse(text, section.citation_ids, byCard, byNumber))));
+          .map(text => node('p', 'content-paragraph',
+            ...citedProse(text, section.citation_ids, byCard, byNumber, sourceButton, citationState))));
     });
     const citations = references.map(source => {
       const detail = node('details', 'content-citation',
