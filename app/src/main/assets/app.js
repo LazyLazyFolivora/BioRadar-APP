@@ -283,6 +283,30 @@ function openTextFeedback(docId = null) {
 }
 
 let profileRevision = 0;
+const MAX_PROFILE_AFFILIATIONS = 20;
+const MAX_AFFILIATION_LENGTH = 80;
+
+function profileAffiliations() {
+  return list(mobileApi.readLocal(profileKey('affiliations'), []))
+    .map(value => String(value ?? '').trim().replace(/\s+/g, ' '))
+    .filter(Boolean).slice(0, MAX_PROFILE_AFFILIATIONS);
+}
+
+function parseProfileAffiliations(value) {
+  const result = [], seen = new Set();
+  for (const line of String(value || '').split(/\r?\n/)) {
+    const name = line.trim().replace(/\s+/g, ' ');
+    if (!name) continue;
+    if (name.length > MAX_AFFILIATION_LENGTH) throw new Error('单个机构名称不能超过 80 个字符。');
+    const key = name.toLocaleLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(name);
+    if (result.length > MAX_PROFILE_AFFILIATIONS) throw new Error('所属机构最多填写 20 个。');
+  }
+  return result;
+}
+
 async function syncReaderProfile(body) {
   const revision = ++profileRevision;
   const id = mobileApi.accountId;
@@ -291,6 +315,8 @@ async function syncReaderProfile(body) {
   if (!body && mobileApi.readerTools) mobileApi.writeLocal(profileKey('avatar'), data.avatar || '');
   mobileApi.writeLocal(profileKey('name'), data.nickname);
   mobileApi.writeLocal(profileKey('searches'), data.searches);
+  if (Array.isArray(data.affiliations)) mobileApi.writeLocal(profileKey('affiliations'), data.affiliations);
+  else if (body?.affiliations) mobileApi.writeLocal(profileKey('affiliations'), body.affiliations);
   renderProfile();
 }
 
@@ -301,6 +327,10 @@ function renderProfile() {
   $('appVersionLabel').textContent = window.AndroidMobile?.versionName ? '当前版本 ' + AndroidMobile.versionName() : '安卓客户端版本更新';
   $('profileName').textContent = mobileApi.connected ? mobileApi.readLocal(profileKey('name'), '') || mobileApi.account || '当前账号' : mobileApi.demo ? '演示体验' : '未登录';
   $('profileStatus').textContent = mobileApi.connected ? '个人账号' : mobileApi.demo ? '当前内容为演示样例' : '前往配置登录后查看个人内容';
+  const affiliations = profileAffiliations();
+  const summary = $('profileAffiliationsSummary');
+  summary.hidden = !affiliations.length;
+  summary.textContent = affiliations.join(' · ');
 }
 
 function profileKey(name) {
@@ -317,14 +347,28 @@ function openProfileEditor() {
   input.placeholder = mobileApi.account || '当前账号';
   const label = node('label', 'form-label', '显示昵称');
   label.htmlFor = input.id;
+  const affiliationsInput = node('textarea', 'form-field');
+  affiliationsInput.id = 'profileAffiliations';
+  affiliationsInput.rows = 3;
+  affiliationsInput.maxLength = 1000;
+  affiliationsInput.placeholder = '每行一个机构，例如：\n中国药科大学\nXX医药有限公司';
+  affiliationsInput.value = profileAffiliations().join('\n');
+  const affiliationsLabel = node('label', 'form-label', '所属机构（选填）');
+  affiliationsLabel.htmlFor = affiliationsInput.id;
   $('contentBody').replaceChildren(node('section', 'card profile-editor',
     avatarControls(serial), node('strong','', $('profileName').textContent), node('small','','个人账号')), label, input, node('p', 'inline-status', mobileApi.readerActions ? '昵称随账号同步。' : '昵称仅保存在本机。'),
+    affiliationsLabel, affiliationsInput, node('p','inline-status','可填写高校、任职单位或兼职公司多个机构，每行一个；仅用于理解你的阅读背景。'),
     button('保存', async event => {
+      let affiliations;
+      try { affiliations = parseProfileAffiliations(affiliationsInput.value); }
+      catch (error) { toast(message(error)); affiliationsInput.focus(); return; }
+      const nickname = input.value.trim();
       const save = event.currentTarget;
       save.disabled = true;
       try {
-        if (mobileApi.readerActions) await syncReaderProfile({nickname:input.value.trim()});
-        else mobileApi.writeLocal(profileKey('name'), input.value.trim());
+        mobileApi.writeLocal(profileKey('name'), nickname);
+        mobileApi.writeLocal(profileKey('affiliations'), affiliations);
+        if (mobileApi.readerActions) await syncReaderProfile({nickname, affiliations});
         if (!current('content', serial)) return;
         renderProfile(); closeContentPanel(); toast('已保存');
       } catch (error) { toast(message(error)); }
@@ -1260,7 +1304,7 @@ async function askRadar(query) {
   try {
     const body = mobileApi.demo ? {
       query, mode: state.mode, conversation_id: state.conversation, space_code: state.scope.space_code
-    } : {query};
+    } : {query, user_affiliations:profileAffiliations()};
     if (requestId) body.request_id = requestId;
     if (!mobileApi.demo && state.conversation) body.conversation_id = state.conversation;
     let draft = '', scheduled = false;

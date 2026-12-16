@@ -89,6 +89,11 @@ class AskRunTests(unittest.TestCase):
                     client.post(root, headers=a, json={"query": "different", "request_id": identity}).status_code
                     == 409
                 )
+                profile = client.post("/api/v1/mobile/me/profile", headers=a, json={
+                    "affiliations": ["中国药科大学", "XX医药有限公司", "中国药科大学"],
+                })
+                assert profile.status_code == 200
+                assert profile.json()["data"]["affiliations"] == ["中国药科大学", "XX医药有限公司"]
 
                 async def follow():
                     worker = asyncio.create_task(run_queue(db, s))
@@ -112,6 +117,8 @@ class AskRunTests(unittest.TestCase):
                 asyncio.run(follow())
                 assert sent[1]["follow_token"] == "secret"
                 assert all(payload["user_profile"] == "" for payload in sent)
+                assert sent[0]["user_affiliations"] == []
+                assert sent[1]["user_affiliations"] == ["中国药科大学", "XX医药有限公司"]
                 assert len(client.get(root + "/history/" + thread, headers=a).json()["data"]["turns"]) == 2
                 assert client.post(root + "/history/" + thread + "/delete", headers=a).status_code == 200
                 assert client.get(path, headers=a).status_code == 404
@@ -205,7 +212,8 @@ class AskRunTests(unittest.TestCase):
                 return httpx.Response(200, json={"job_id": "16", "status": "cancelled"})
             if req.method == "POST":
                 assert req.headers["Idempotency-Key"] == request_key
-                assert payload == {"user_id": "a", "user_profile": "", "mode": "track", "query": "江苏省ADC进展", "period": "daily"}
+                assert payload == {"user_id": "a", "user_profile": "", "user_affiliations": [],
+                                   "mode": "track", "query": "江苏省ADC进展", "period": "daily"}
                 return httpx.Response(202, json={"job_id": "16"})
             return httpx.Response(200, json={"items": []})
 

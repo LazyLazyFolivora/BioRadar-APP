@@ -1096,6 +1096,7 @@ body,button,input,select,textarea {font-family:var(--font-sans)}
 
 .profile-editor {display:grid;justify-items:center;gap:8px;margin-bottom:16px}
 .profile-editor small {color:#697787}
+.profile-account-copy .profile-affiliations {margin:4px 0 0;color:#35698d;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 .settings-links button {display:flex;align-items:center;justify-content:space-between;width:100%;min-height:51px;font-size:14px;color:#1a2028}
 .settings-links button:after {content:"›";color:#77808e}
 .settings-links button+button {border-top:1px solid #edf0f5}

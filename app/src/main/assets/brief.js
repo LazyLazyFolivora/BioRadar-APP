@@ -188,7 +188,7 @@ globalThis.renderRadarBrief = function renderRadarBrief(result, title, openRef) 
     const heading=b.heading||'';
     if(!structured&&/^【?(内部附录|证据附录)/.test(heading||text))section=appendix;
     const isSummary=heading==='核心提要';
-    if(heading && heading!==previous && !isSummary && heading!==b.title) section.append(el('h3',heading));
+    if(heading && heading!==previous && !isSummary && (b.type==='paragraph'||heading!==b.title)) section.append(el('h3',heading));
     if(heading)previous=heading;
     let target=section;
     if(b.type==='figure'){

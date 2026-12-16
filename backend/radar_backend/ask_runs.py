@@ -150,7 +150,7 @@ class Runs(History):
 
 
 async def execute(runs, settings, row):
-    from .hosted_upstream import ASK_TIMEOUT, ask, upstream_client
+    from .hosted_upstream import ASK_TIMEOUT, ask, stored_affiliations, upstream_client
 
     owner, thread = row.user_id, row.thread_id
     version = follow = None
@@ -164,12 +164,13 @@ async def execute(runs, settings, row):
 
     try:
         question = runs.box.decrypt(row.question).decode()
+        affiliations = await asyncio.to_thread(stored_affiliations, runs.db, owner)
         if thread:
             follow, version = await asyncio.to_thread(runs.reserve, owner, thread, ASK_TIMEOUT + 30)
         async with upstream_client(settings, owner) as client:
             if not await asyncio.to_thread(runs.checkpoint, row.id):
                 return
-            task = asyncio.create_task(ask(client, owner, question, follow, emit))
+            task = asyncio.create_task(ask(client, owner, question, follow, emit, affiliations))
             try:
                 async with asyncio.timeout(ASK_TIMEOUT):
                     while not task.done():

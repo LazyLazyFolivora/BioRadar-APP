@@ -205,7 +205,8 @@ function openHostedTopicComposer(initial = '', once = false) {
     status.replaceChildren(thinkingDots(), '正在提交调研…');
     const key = hostedJobKey();
     try {
-      const body = {query:query.value.trim(), mode:period.value === 'once' ? 'once' : 'track'};
+      const body = {query:query.value.trim(), mode:period.value === 'once' ? 'once' : 'track',
+        user_affiliations:profileAffiliations()};
       if (body.mode === 'track') body.period = period.value;
       const fingerprint = JSON.stringify(body);
       if (lastRequest !== fingerprint) { requestId = requestUuid(); lastRequest = fingerprint; }
@@ -345,6 +346,8 @@ function mountHostedTopics(target, serial) {
       if (!active()) return;
       const own = list(topics.data?.items).filter(topic =>
         topic.visibility === 'private' && topic.owner_user_id === mobileApi.accountId);
+      const ownIds = new Set(own.map(topic => topic.topic_id));
+      const linked = new Map();
       const finished = new Set(own.map(topic => topic.topic_id));
       const known = [...new Set([...list(topics.data?.job_ids), ...list(mobileApi.readLocal(key, []))].map(String))];
       const pending = known.filter(id => !finished.has('app-' + id));
@@ -357,15 +360,25 @@ function mountHostedTopics(target, serial) {
       for (const job of jobs) {
         if (!job || finished.has(job.data.topic_id)) continue;
         const data = job.data;
-        if (data.status === 'succeeded' && data.result && !data.topic_id) {
-          const title = data.result.title || data.title || captions.get(String(data.job_id)) || '深度调研专报';
+        const jobId = String(data.job_id);
+        const title = data.result?.title || data.title || captions.get(jobId) || '深度调研专报';
+        if (data.status === 'succeeded' && data.topic_id) {
+          // Newer upstream jobs return topic_id on success. Link to its detail view even if
+          // /custom-topics has not listed the new topic yet; that detail loads report and charts.
+          if (!ownIds.has(data.topic_id)) linked.set(data.topic_id, {
+            ...data, topic_id:data.topic_id, title, visibility:'private', owner_user_id:mobileApi.accountId
+          });
+          complete.set(jobId, {data:{job_id:data.job_id,status:data.status,topic_id:data.topic_id,title,
+            ...(data.trigger ? {trigger:data.trigger} : {})}});
+        } else if (data.status === 'succeeded' && data.result) {
           reports.push(node('article', 'card content-article',
             button(title, () => openHostedTopic(data.job_id, title, true), 'text-button content-title')));
           // Keep only a summary for this account and view. Reopen with fresh citation proofs.
-          complete.set(String(data.job_id), {data:{job_id:data.job_id,status:data.status,result:{title}}});
+          complete.set(jobId, {data:{job_id:data.job_id,status:data.status,result:{title}}});
         } else if (data.status !== 'cancelled') working.push(job);
       }
-      polling = jobs.some(job => !job) || working.some(job => !['failed','cancelled'].includes(job.data.status));
+      polling = jobs.some(job => !job)
+        || working.some(job => ['queued','running','pending'].includes(job.data.status));
       const resolved = new Set(known.filter(id=>finished.has('app-'+id)));
       for (const job of jobs) {
         if (job && (job.data.status === 'cancelled' || finished.has(job.data.topic_id))) {
@@ -376,26 +389,35 @@ function mountHostedTopics(target, serial) {
         try { saveHostedJobs(key, list(mobileApi.readLocal(key, [])).filter(id => !resolved.has(String(id)))); }
         catch (_) { /* Keep the list readable even if browser storage is unavailable. */ }
       }
+      const ownTopics = [...own, ...linked.values()];
       libraryBody(target, ...reports, ...working.map(({data}) => {
         const id = String(data.job_id);
         const title = data.result?.title || data.title || captions.get(id) || '深度调研专报';
         const pending = !['failed','succeeded'].includes(data.status);
+        const failure = typeof data.error === 'string' ? data.error
+          : data.error?.message || data.error?.detail || data.message || '调研失败';
         const cancel = ['queued','running','pending'].includes(data.status)
           && /^[1-9][0-9]*$/.test(id) && hostedCancelButton(id,title,false,active);
-        return node('article','card content-article',
+        const card = node('article','card content-article',
           node('strong','research-title',title),
           pending ? node('div','research-wait',thinkingDots(), '深度调研中，可能需要 10–30 分钟')
-            : notice(data.status === 'failed' ? data.error || '调研失败' : '调研已完成，正在同步专题。'),
+            : notice(data.status === 'failed' ? failure : '调研已完成，正在同步专题。'),
           cancel && node('div','hosted-topic-actions',cancel));
+        card.dataset.jobId = id;
+        return card;
       }),
-      !reports.length && !working.length && !own.length && !jobs.some(job=>!job)
+      !reports.length && !working.length && !ownTopics.length && !jobs.some(job=>!job)
         && node('p','inline-status','还没有托管专题或调研专报。'),
       jobs.some(job => !job) && notice('部分专题进度暂不可用。'),
-      ...own.map(topic => node('article', 'card content-article',
-        button(topic.title, () => openHostedTopic(topic.topic_id, topic.title), 'text-button content-title'),
-        node('div','hosted-topic-actions',
-          node('small','inline-status',topicPeriod(topic.trigger?.period) || (topic.trigger?.on_new_card ? '匹配新卡时更新' : '定制专题')),
-          /^app-[1-9][0-9]*$/.test(topic.topic_id) && hostedCancelButton(topic.topic_id,topic.title,true,active)))));
+      ...ownTopics.map(topic => {
+        const card = node('article', 'card content-article',
+          button(topic.title, () => openHostedTopic(topic.topic_id, topic.title), 'text-button content-title'),
+          node('div','hosted-topic-actions',
+            node('small','inline-status',topicPeriod(topic.trigger?.period) || (topic.trigger?.on_new_card ? '匹配新卡时更新' : '定制专题')),
+            /^app-[1-9][0-9]*$/.test(topic.topic_id) && hostedCancelButton(topic.topic_id,topic.title,true,active)));
+        card.dataset.topicId = topic.topic_id;
+        return card;
+      }));
     } catch (error) {
       if (active()) target.replaceChildren(notice(message(error), '', refresh));
     }

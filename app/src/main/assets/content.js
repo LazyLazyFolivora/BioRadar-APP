@@ -1180,6 +1180,9 @@ async function openContentJobs() {
       });
       for (const [id, entry] of cache) if (!keep.has(id)) { entry.row.remove(); cache.delete(id); }
       status.textContent = hasPending ? '有任务正在处理，状态会自动更新。' : jobs.length ? '' : '暂无任务。';
+      // Failed, cancelled, and completed rows are terminal: refresh once and then stop
+      // instead of keeping a failed job on a background timer.
+      if (!hasPending) stopped = true;
     } catch (error) {
       if (!current('content', serial)) return;
       if (error.retryable === false) {
