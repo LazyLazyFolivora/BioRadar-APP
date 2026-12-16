@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 import httpx
 import jwt
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 
@@ -23,8 +23,9 @@ from .ask_history import EXPIRED, History
 from .ask_runs import ACTIVE, Runs
 from .auth import Auth
 from .media import MAX_IMAGE_BYTES
+from .profile_fields import normalize_affiliations
 from .schemas import Envelope
-from .storage import HostedResearch
+from .storage import HostedResearch, ReaderProfile
 
 logger = logging.getLogger(__name__)
 IDENTITY = re.compile(r"[A-Za-z0-9_:@-][A-Za-z0-9_.:@-]{0,79}")
@@ -36,14 +37,27 @@ CHARTS_PATH = "/api/v1/upstream/custom-topics/charts/"
 CHART_FILE = re.compile(r"[0-9a-f]{64}\.png")
 
 
-def upstream_query(query: str) -> dict[str, str]:
-    # Cold start. Never forward a profile or account supplied by the handset.
-    return {"query": query, "user_profile": ""}
+def upstream_query(query: str, affiliations=()) -> dict:
+    # Free-text profile hints remain empty; only validated affiliations are forwarded.
+    return {
+        "query": query,
+        "user_profile": "",
+        "user_affiliations": normalize_affiliations(affiliations),
+    }
 
 
 class HostedQuery(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True)
+    model_config = ConfigDict(str_strip_whitespace=True, extra="ignore")
     query: str = Field(min_length=1, max_length=6000)
+    user_affiliations: list[str] = Field(default_factory=list)
+
+    @field_validator("user_affiliations")
+    @classmethod
+    def valid_affiliations(cls, value):
+        try:
+            return normalize_affiliations(value)
+        except ValueError as error:
+            raise ValueError(str(error)) from error
 
 
 class ResearchRequest(HostedQuery):
@@ -51,13 +65,16 @@ class ResearchRequest(HostedQuery):
     period: Literal["once", "daily", "weekly", "monthly"] | None = None
     request_id: UUID | None = None
 
-    def upstream_body(self):
+    def upstream_body(self, affiliations=None):
         # Older Android versions used period="once" and omitted mode.
         if self.mode == "track" and self.period == "once" or (
             self.mode == "once" and self.period not in (None, "once")
         ):
             raise HTTPException(422, "单次调研与周期追踪参数冲突")
-        body = upstream_query(self.query)
+        body = upstream_query(
+            self.query,
+            self.user_affiliations if affiliations is None else affiliations,
+        )
         if self.mode == "once" or self.period == "once":
             body["mode"] = "once"
         elif self.mode or self.period:
@@ -97,8 +114,52 @@ def chart_signature(settings, owner, filename, expires):
     return hmac.digest(settings.auth_secret.encode(), message.encode(), "sha256").hex()
 
 
+def chart_filename(url):
+    if not isinstance(url, str):
+        return None
+    for prefix in (CHARTS_PATH, "/custom-topics/charts/"):
+        if url.startswith(prefix):
+            filename = url[len(prefix):]
+            return filename if CHART_FILE.fullmatch(filename) else None
+    return None
+
+
+def stored_affiliations(db, owner):
+    if db is None:
+        return []
+    try:
+        with db.session() as session:
+            row = session.get(ReaderProfile, owner)
+            return normalize_affiliations(row.affiliations if row else [])
+    except ValueError:
+        logger.warning("reader_profile_affiliations_invalid")
+        return []
+    except Exception:
+        logger.warning("reader_profile_affiliations_unavailable")
+        return []
+
+
+def resolve_affiliations(db, owner, provided=()):
+    stored = stored_affiliations(db, owner)
+    if stored:
+        return stored
+    values = normalize_affiliations(provided)
+    if values:
+        if db is not None:
+            try:
+                with db.session.begin() as session:
+                    session.execute(insert(ReaderProfile).values(user_id=owner, affiliations=values)
+                                    .on_conflict_do_update(index_elements=["user_id"], set_={"affiliations": values}))
+            except Exception:
+                # A profile write must not block a report; direct requests can still forward the values.
+                logger.warning("reader_profile_affiliations_save_failed")
+        return values
+    return []
+
+
 def prepare_report(settings, owner, result):
-    # The WebView has a native bridge. Only pass plain text and structured blocks.
+    # Upstream results stay as forward-compatible dicts: unknown fields, top-level charts,
+    # paragraph citation_ids and figure/table blocks without text must pass unchanged.
     result = dict(result)
     markup = result.pop("brief_html", None)
     if isinstance(markup, str) and not result.get("title"):
@@ -116,10 +177,8 @@ def prepare_report(settings, owner, result):
             result["answer_blocks"][index] = figure
             url = figure.pop("image_url", None)
             figure.pop("image_proof", None)
-            if not isinstance(url, str) or not url.startswith(CHARTS_PATH):
-                continue
-            filename = url[len(CHARTS_PATH):]
-            if CHART_FILE.fullmatch(filename):
+            filename = chart_filename(url)
+            if filename:
                 figure["image_url"] = "/custom-topics/charts/" + filename
                 figure["image_proof"] = f"{expires}." + chart_signature(settings, owner, filename, expires)
     return sign_citations(settings, owner, result)
@@ -244,10 +303,10 @@ async def stop_session(client, owner, session_id):
     logger.warning("hosted_ask_stop_unconfirmed session_id=%s", session_id)
 
 
-async def ask(client, owner, query, follow_token=None, emit=None):
+async def ask(client, owner, query, follow_token=None, emit=None, affiliations=()):
     session_id, result, completed = None, None, False
     try:
-        body = {"user_id": owner, **upstream_query(query)}
+        body = {"user_id": owner, **upstream_query(query, affiliations)}
         if follow_token:
             body["follow_token"] = follow_token
         async with client.stream("POST", "/api/v1/upstream/ask", json=body,
@@ -381,6 +440,7 @@ def hosted_router(settings, db, config):
 
     @router.post("/ask", response_model=Envelope[dict])
     async def hosted_ask(payload: AskRequest, owner: User, request: Request):
+        affiliations = await asyncio.to_thread(resolve_affiliations, db, owner, payload.user_affiliations)
         if payload.request_id and db is not None:
             from fastapi.responses import StreamingResponse
 
@@ -410,7 +470,7 @@ def hosted_router(settings, db, config):
 
             async def events():
                 queue = asyncio.Queue(maxsize=64)
-                task = asyncio.create_task(run_ask(payload, owner, request, queue.put))
+                task = asyncio.create_task(run_ask(payload, owner, request, queue.put, affiliations))
                 try:
                     while not task.done() or not queue.empty():
                         try:
@@ -430,16 +490,16 @@ def hosted_router(settings, db, config):
 
             return StreamingResponse(events(), media_type="text/event-stream",
                                      headers={"Cache-Control":"no-store", "X-Accel-Buffering":"no"})
-        return await run_ask(payload, owner, request)
+        return await run_ask(payload, owner, request, affiliations=affiliations)
 
-    async def run_ask(payload, owner, request, emit=None):
+    async def run_ask(payload, owner, request, emit=None, affiliations=()):
         identity = str(payload.conversation_id) if payload.conversation_id else None
         follow, version, expired = None, None, False
         if identity:
             follow, version = await asyncio.to_thread(history.reserve, owner, identity, ASK_TIMEOUT + 30)
         try:
             async with upstream_client(settings, owner) as client:
-                answer = asyncio.create_task(ask(client, owner, payload.query, follow, emit))
+                answer = asyncio.create_task(ask(client, owner, payload.query, follow, emit, affiliations))
                 disconnect = asyncio.create_task(asyncio.sleep(ASK_TIMEOUT + 1) if emit else wait_for_disconnect(request))
                 try:
                     done, _ = await asyncio.wait({answer, disconnect}, timeout=ASK_TIMEOUT,
@@ -510,7 +570,8 @@ def hosted_router(settings, db, config):
     @router.post("/custom-topics", status_code=202, response_model=Envelope[dict])
     async def create_topic(payload: ResearchRequest, owner: User,
                            idempotency_key: UUID | None = Header(None, alias="Idempotency-Key")):
-        data = await json_call(settings, owner, "POST", topics_path, body=payload.upstream_body(),
+        affiliations = await asyncio.to_thread(resolve_affiliations, db, owner, payload.user_affiliations)
+        data = await json_call(settings, owner, "POST", topics_path, body=payload.upstream_body(affiliations),
                                request_id=idempotency_key or payload.request_id or uuid4(), expected=202)
         if not isinstance(data.get("job_id"), str) or not RESOURCE_ID.fullmatch(data["job_id"]):
             raise HTTPException(502, "托管专题未返回任务编号")
@@ -549,9 +610,25 @@ def hosted_router(settings, db, config):
         data = await json_call(settings, owner, "GET", f"{topics_path}/jobs/{job_id}")
         if data.get("owner_user_id") not in (None, owner) or str(data.get("job_id")) != job_id:
             raise HTTPException(404, "专题或任务不存在")
-        if data.get("status") == "succeeded" and isinstance(data.get("result"), dict):
-            data["result"] = prepare_report(settings, owner, data["result"])
-            data["title"] = data["result"].get("title") or data.get("title")
+        if data.get("status") == "succeeded":
+            topic_id = data.get("topic_id")
+            if not isinstance(data.get("result"), dict) and isinstance(topic_id, str) and RESOURCE_ID.fullmatch(topic_id):
+                # Newer upstream jobs may expose only topic_id on success. Hydrate the report once
+                # from the owner-scoped topic detail so the handset never stalls on a terminal job.
+                try:
+                    detail = await json_call(settings, owner, "GET", f"{topics_path}/{topic_id}")
+                    if detail.get("topic_id") == topic_id and visible_topic(detail, owner):
+                        for key in ("title", "trigger", "next_run_at", "last_update_error", "main_card_seqs"):
+                            if data.get(key) is None and detail.get(key) is not None:
+                                data[key] = detail[key]
+                        if isinstance(detail.get("result"), dict):
+                            data["result"] = detail["result"]
+                except HTTPException as exc:
+                    logger.warning("hosted_topic_detail_unavailable job_id=%s topic_id=%s status=%s",
+                                   job_id, topic_id, exc.status_code)
+            if isinstance(data.get("result"), dict):
+                data["result"] = prepare_report(settings, owner, data["result"])
+                data["title"] = data["result"].get("title") or data.get("title")
         if not data.get("title") and db is not None:
             data["title"] = await asyncio.to_thread(research_title_for, owner, job_id)
         return Envelope(data=data, mock=bool(data.get("mock")))

@@ -397,6 +397,7 @@ class ReaderProfile(Base):
     user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     nickname: Mapped[str] = mapped_column(String(30), default="")
     searches: Mapped[list] = mapped_column(JSONB, default=list)
+    affiliations: Mapped[list] = mapped_column(JSONB, default=list)
     avatar: Mapped[bytes | None] = mapped_column(LargeBinary)
 
 

@@ -353,6 +353,7 @@ def verify_hosted_topics(page, output):
         box.get_by_text(action,exact=True).wait_for(state='detached')
     assert page.evaluate('cancelled') == ['22','app-16']
     assert not box.locator('.research-wait').count()
+    page.evaluate("mobileApi.writeLocal(profileKey('affiliations'), ['中国药科大学','XX医药有限公司'])")
     page.evaluate("openHostedTopicComposer('测试')")
     page.locator('#hostedPeriod').select_option('daily')
     submit = page.get_by_role('button',name='提交定制',exact=True)
@@ -362,6 +363,7 @@ def verify_hosted_topics(page, output):
     submit.click()
     first, retry, once = page.evaluate('sent')
     assert first == retry and first['period']=='daily' and first['mode']=='track'
+    assert first['user_affiliations'] == ['中国药科大学','XX医药有限公司']
     assert once['mode']=='once' and 'period' not in once and first['request_id']!=once['request_id']
     page.evaluate("""() => {
       const previous = mobileApi.request;
@@ -383,6 +385,74 @@ def verify_hosted_topics(page, output):
     page.evaluate("window.job39={status:'succeeded',result:{title:'中国药科大学新药进展专报'}};renderReports()")
     box.get_by_text('中国药科大学新药进展专报',exact=True).wait_for()
     assert not box.locator('.research-wait').count()
+    page.evaluate("""() => {
+      const previous=mobileApi.request;
+      window.jobPolls={45:0,47:0};
+      window.topicDetailCalls=0;
+      window.chartLoads=0;
+      const chartPath='/custom-topics/charts/' + '9'.repeat(64) + '.png';
+      window.chartPath=chartPath;
+      const ownTopic={topic_id:'app-16',title:'江苏省 ADC 进展',visibility:'private',
+        owner_user_id:'a',trigger:{period:'daily'}};
+      mobileApi.request=async(path,options={})=>{
+        if(path==='/custom-topics' && !options.body) return {data:{items:[ownTopic],job_ids:['45','47']}};
+        if(path==='/custom-topics/jobs/45'){
+          window.jobPolls[45]++;
+          return {data:{job_id:'45',status:'failed',error:'资料不足，生成失败'}};
+        }
+        if(path==='/custom-topics/jobs/47'){
+          window.jobPolls[47]++;
+          return {data:{job_id:'47',status:'succeeded',topic_id:'app-47',title:'专题图文专报'}};
+        }
+        if(path==='/custom-topics/app-47'){
+          window.topicDetailCalls++;
+          return {data:{topic_id:'app-47',title:'专题图文专报',visibility:'private',owner_user_id:'a',
+            trigger:{on_new_card:false,period:null},result:{
+              answer_blocks:[
+                {type:'paragraph',heading:'核心判断',text:'结论[F1]',citation_ids:['F1']},
+                {type:'figure',title:'管线对比',caption:'图注',image_url:chartPath,
+                  image_proof:'9999999999.' + 'a'.repeat(64),citation_ids:['F1']},
+                {type:'table',caption:'项目表',columns:['企业','阶段'],rows:[['甲企业','临床 III 期']]}
+              ],
+              citations:[{id:'F1',label:'公开资料'}],
+              charts:[{sha256:'9'.repeat(64),title:'管线对比'}]
+            }}};
+        }
+        if(path===chartPath){
+          window.chartLoads++;
+          return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j4MsAAAAASUVORK5CYII=';
+        }
+        return previous(path,options);
+      };
+      state.topicView='mine';state.topic='';renderReports();
+    }""")
+    topic_card = box.locator('[data-topic-id="app-47"]')
+    topic_card.get_by_role('button', name='专题图文专报', exact=True).wait_for(timeout=5000)
+    failed_card = box.locator('[data-job-id="45"]')
+    assert '资料不足，生成失败' in failed_card.inner_text()
+    assert not failed_card.locator('.research-wait').count()
+    assert page.evaluate('jobPolls') == {'45':1,'47':1}
+    page.wait_for_timeout(5400)
+    assert page.evaluate('jobPolls') == {'45':1,'47':1}
+    assert page.evaluate('topicDetailCalls') == 0
+    topic_card.get_by_role('button', name='专题图文专报', exact=True).click()
+    page.locator('.radar-brief .report-paragraph').wait_for()
+    page.wait_for_function('window.chartLoads===1 && document.querySelector(".report-chart img")?.naturalWidth>0')
+    assert page.evaluate('topicDetailCalls') == 1 and page.evaluate('chartLoads') == 1
+    assert page.locator('.radar-brief .report-paragraph').inner_text().startswith('结论')
+    assert page.locator('.radar-brief .report-paragraph .cite-source').inner_text() == '[F1]'
+    assert page.locator('.radar-brief .report-chart figcaption').inner_text() == '管线对比'
+    assert page.locator('.radar-brief .report-chart .chart-caption').inner_text() == '图注'
+    assert page.locator('.radar-brief .table-scroll caption').inner_text() == '项目表'
+    assert page.locator('.radar-brief .table-scroll th').all_text_contents() == ['企业','阶段']
+    assert '甲企业' in page.locator('.radar-brief .table-scroll td').first.inner_text()
+    order = page.locator('.radar-brief .brief-body').evaluate("""root => [...root.children].map(e =>
+      e.classList.contains('report-paragraph') ? 'paragraph' :
+      e.classList.contains('report-chart') ? 'figure' :
+      e.classList.contains('table-scroll') ? 'table' :
+      e.tagName === 'H3' ? 'heading' : '').filter(Boolean)""")
+    assert order[:4] == ['heading','paragraph','figure','table']
+    page.evaluate('closeContentPanel()')
     page.evaluate("saveHostedJobs(hostedJobKey(),[])")
     page.reload()
 
@@ -454,12 +524,14 @@ def verify_hosted_ask(page):
           answer_blocks:[{type:'paragraph',text:'公告摘要 **4 家** [1]\\n\\n- 第一项\\n- 第二项\\n\\n|名称|数量|\\n|---|---|\\n|样本|4|',citation_ids:['c1']}],
           citations:[{id:'c1',label:'测试出处',version_id:'v1',provenance_proof:'proof'}]}};
       };
+      mobileApi.writeLocal(profileKey('affiliations'), ['中国药科大学','XX医药有限公司']);
       resetChat();switchTab('ask');
     }""")
     page.locator('#aiInput').fill('百利天恒公告')
     page.locator('#aiInput').press('Enter')
     page.get_by_text('仅覆盖已公开公告',exact=True).wait_for()
-    assert page.evaluate('window.askBody') == {'query':'百利天恒公告'}
+    assert page.evaluate('window.askBody') == {'query':'百利天恒公告',
+      'user_affiliations':['中国药科大学','XX医药有限公司']}
     assert '公告摘要' in page.locator('#chatFeed').inner_text()
     page.locator('#chatFeed .cite-btn').first.wait_for()
     assert page.locator('#chatFeed .ask-md strong').inner_text() == '4 家'
@@ -480,7 +552,8 @@ def verify_hosted_ask(page):
     page.locator('#aiInput').fill('继续追问')
     page.locator('#aiInput').press('Enter')
     page.get_by_text('仅覆盖已公开公告',exact=True).wait_for()
-    assert page.evaluate('window.askBody') == {'query':'继续追问','conversation_id':'chat-one'}
+    assert page.evaluate('window.askBody') == {'query':'继续追问','conversation_id':'chat-one',
+      'user_affiliations':['中国药科大学','XX医药有限公司']}
     page.evaluate('''() => {
       Object.defineProperty(mobileApi,'hostedTopics',{get:()=>true,configurable:true});
       setAiMode('deep');
@@ -744,6 +817,13 @@ def verify_profile_navigation(page, width, output):
     assert page.locator('#tab-profile').is_visible()
     assert page.locator('#password').input_value() == ''
     assert not page.locator('#environmentBadge').is_visible()
+    page.locator('#tab-profile').get_by_role('button', name='编辑资料', exact=True).click()
+    page.locator('#profileDisplayName').fill('测试用户')
+    page.locator('#profileAffiliations').fill('中国药科大学\nXX医药有限公司\n中国药科大学')
+    page.get_by_role('button', name='保存', exact=True).click()
+    page.locator('#contentOverlay').wait_for(state='hidden')
+    assert page.locator('#profileAffiliationsSummary').inner_text() == '中国药科大学 · XX医药有限公司'
+    assert page.evaluate('profileAffiliations()') == ['中国药科大学', 'XX医药有限公司']
     page.locator('#tab-profile').get_by_role('button', name='使用说明').click()
     assert page.locator('#contentTitle').inner_text() == '使用说明'
     assert '提交后自动进入“我的专题”' in page.locator('#contentBody').inner_text()

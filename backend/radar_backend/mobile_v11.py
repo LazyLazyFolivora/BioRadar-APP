@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import case, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
@@ -17,6 +17,7 @@ from .auth import Auth
 from .card_contract import key_facts, source_excerpt
 from .documents import decorate_summaries, document_lines, document_v11, export_docx, local_time, receive
 from .navigation import COLUMN_CODES, HOME_COLUMNS, TOPIC_ALIASES, local_official_topic
+from .profile_fields import normalize_affiliations
 from .schemas import Envelope
 from .services import article_summary, visible
 from .storage import (
@@ -73,6 +74,17 @@ class ProfileUpdate(BaseModel):
     nickname: str | None = Field(None, max_length=30)
     search: str | None = Field(None, max_length=200)
     clear_searches: bool = False
+    affiliations: list[str] | None = None
+
+    @field_validator("affiliations")
+    @classmethod
+    def valid_affiliations(cls, value):
+        if value is None:
+            return None
+        try:
+            return normalize_affiliations(value)
+        except ValueError as error:
+            raise ValueError(str(error)) from error
 
 
 class ReadNotices(BaseModel):
@@ -637,6 +649,7 @@ def mobile_router(db, config, contents, topics):
         with db.session() as session:
             row = session.get(ReaderProfile, owner)
             return Envelope(data={"nickname": row.nickname if row else "", "searches": row.searches if row else [],
+                                  "affiliations": list(row.affiliations or []) if row else [],
                                   **({"avatar": base64.b64encode(row.avatar).decode()} if row and row.avatar else {})})
 
     @router.post("/me/profile", response_model=Envelope[dict])
@@ -650,7 +663,10 @@ def mobile_router(db, config, contents, topics):
                 row.searches = []
             elif term := (payload.search or "").strip():
                 row.searches = [term, *(q for q in row.searches if q != term)][:8]
-            return Envelope(data={"nickname": row.nickname, "searches": row.searches})
+            if payload.affiliations is not None:
+                row.affiliations = payload.affiliations
+            return Envelope(data={"nickname": row.nickname, "searches": row.searches,
+                                  "affiliations": list(row.affiliations or [])})
 
     @router.post("/docs/{doc_id}/feedback", response_model=Envelope[dict])
     def feedback(doc_id: UUID, payload: FeedbackRequest, owner: User):

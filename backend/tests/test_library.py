@@ -755,7 +755,15 @@ class LibraryTests(unittest.TestCase):
                 self.assertFalse(client.get(base + f"/docs/{article.id}/related").json()["data"]["items"])
                 profile = base + "/me/profile"
                 client.post(profile, json={"nickname": "用户", "search": "ADC"})
-                self.assertEqual(client.get(profile).json()["data"], {"nickname": "用户", "searches": ["ADC"]})
+                self.assertEqual(client.get(profile).json()["data"], {
+                    "nickname": "用户", "searches": ["ADC"], "affiliations": [],
+                })
+                updated = client.post(profile, json={"affiliations": [
+                    " 中国药科大学 ", "XX医药有限公司", "中国药科大学",
+                ]})
+                self.assertEqual(updated.json()["data"]["affiliations"], ["中国药科大学", "XX医药有限公司"])
+                self.assertEqual(client.get(profile).json()["data"]["affiliations"],
+                                 ["中国药科大学", "XX医药有限公司"])
                 auth.return_value = "B"
                 self.assertFalse(client.get(profile).json()["data"]["searches"])
 
