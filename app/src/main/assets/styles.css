@@ -1039,6 +1039,11 @@ button:enabled:active {
 .article-action-bar button[aria-pressed="true"] { color:#1265a5; }
 .article-action-bar button[aria-pressed="true"] svg { fill:#dceefa; }
 .share-copy { width:100%; min-height:180px; resize:vertical; padding:12px; font:inherit; }
+.pdf-header-action { display:inline-flex; align-items:center; justify-content:center; min-width:36px; height:44px; padding:0 4px;
+  border:0; border-radius:0; background:transparent; color:#096eaf; font:700 11px/1 var(--font-sans,sans-serif);
+  letter-spacing:.02em; white-space:nowrap; cursor:pointer; }
+.pdf-header-action:disabled { opacity:.55; cursor:default; }
+.pdf-header-action[aria-busy="true"] { letter-spacing:0; }
 
 /* Use installed CJK fonts and the platform fallback throughout WebView. */
 body,button,input,select,textarea {font-family:var(--font-sans)}
@@ -1293,4 +1298,9 @@ list-tail button {min-height:44px; padding:0 14px}
 
 .hosted-topic-actions {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:6px;border-top:1px solid #ebeff5}
 .hosted-topic-actions .hosted-cancel {flex:none;min-height:44px;color:#ad3a32;padding:0 4px}
+.research-title, .hosted-topic-actions .inline-status {overflow-wrap:anywhere}
+.research-wait {display:flex;align-items:center;gap:8px;margin-top:6px;color:#16658c;font-size:13px;line-height:1.6}
+.research-wait .thinking-dots {color:inherit;gap:4px}
+.research-wait .thinking-dots i {width:5px;height:5px}
 .official-row.hosted-public {grid-template-columns:minmax(0,1fr) 16px;padding:12px 14px}
+.report-detail #contentHeaderActions>.pdf-header-action {min-width:36px;color:#096eaf;font-weight:700}

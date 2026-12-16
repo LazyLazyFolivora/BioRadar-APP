@@ -14,6 +14,15 @@
 .radar-brief p{margin:12px 0}
 .radar-brief blockquote{margin:16px 0;padding:14px;background:linear-gradient(180deg,#f0fdfa,#f8fafc);border:1px solid #99f6e4;border-left:4px solid #143844;border-radius:8px}
 .radar-brief .table-scroll{overflow-x:auto;max-width:100%;margin:14px 0}
+.radar-brief .report-paragraph,.radar-brief blockquote>div,.radar-brief .chart-caption{white-space:pre-wrap}
+.radar-brief caption{font-weight:700;text-align:left;white-space:normal;padding:0 0 8px;color:#143844}
+.radar-brief .report-chart-slot{overflow:auto;max-height:70vh;text-align:center;color:#526a80}
+.radar-brief .report-chart-slot button{display:block;width:100%;border:0;background:none;padding:0;cursor:zoom-in}
+.radar-brief .report-chart-slot img{display:block;width:100%;height:auto}
+.radar-brief .report-chart-slot .full-size{width:max-content;max-width:none;cursor:zoom-out}
+.radar-brief .full-size img{width:auto;max-width:none}
+.radar-brief .report-chart-slot .chart-retry{min-height:44px;cursor:pointer}
+.radar-brief .chart-caption{margin-top:8px;line-height:1.6;color:#475569}
 .radar-brief table{border-collapse:collapse;min-width:100%;font-size:13px;white-space:nowrap}
 .radar-brief th,.radar-brief td{padding:8px 10px;text-align:right;font-variant-numeric:tabular-nums}
 .radar-brief tr>:first-child{text-align:left}

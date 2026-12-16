@@ -962,6 +962,7 @@ async function openGeneratedArticle(id, report = false) {
         control.append(lineIcon(path));
         actions.append(control);
       }
+      if (report) ReportPdf.addHeaderAction(actions, {title:article.title, root:body});
       if (sources) addAction('参考文献', 'M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm8 0v6h5M8 13h8m-8 4h8', () => { if (report) sources.open = true; sources.scrollIntoView({ block: 'start' }); });
       addAction('分享', 'm14 4 7 7-7 7v-5c-5 0-8 2-11 6 0-7 4-11 11-11z', () => shareArticle(article));
     }

@@ -171,6 +171,23 @@ function hostedJobKey() {
   return 'hostedTopicJobs:' + mobileApi.serverOrigin + ':' + mobileApi.accountId;
 }
 
+// Older servers return only a job id. Keep a bounded caption, never the full request body.
+function hostedWorkingTitle(query) {
+  const text = query.replace(/\s+/g, ' ').trim().replace(/[，,。！？!?；;]+$/, '');
+  const subject = text.replace(/^(?:请|麻烦)?(?:帮我|给我)?(?:深度|深入|持续)?(?:调研|分析|跟踪|追踪)(?:一下)?[，,:：\s]*/, '') || text;
+  const chars = Array.from(subject.replace(/(?:现在|目前)?(?:走到哪一步了?|进展如何|进展怎么样了?)$/, '进展'));
+  return chars.length > 36 ? chars.slice(0,35).join('').trimEnd() + '…' : chars.join('');
+}
+
+function saveHostedJobs(key, ids, caption) {
+  const keep = [...new Set(ids.map(String))].slice(0, 30);
+  mobileApi.writeLocal(key, keep);
+  const captions = list(mobileApi.readLocal(key + ':titles', []))
+    .filter(entry => keep.includes(entry.id) && entry.id !== caption?.id);
+  if (caption) captions.push(caption);
+  mobileApi.writeLocal(key + ':titles', captions);
+}
+
 function openHostedTopicComposer(initial = '', once = false) {
   const serial = openContentPanel(once ? '深度调研' : '定制专题');
   const period = node('select','form-field');
@@ -195,7 +212,8 @@ function openHostedTopicComposer(initial = '', once = false) {
       const result = await mobileApi.request('/custom-topics', {body:{...body,request_id:requestId}});
       if (key !== hostedJobKey()) return;
       const pending = list(mobileApi.readLocal(key, []));
-      try { mobileApi.writeLocal(key, [result.data.job_id, ...pending].slice(0, 30)); }
+      const id = String(result.data.job_id);
+      try { saveHostedJobs(key, [id, ...pending], {id, title:result.data.title || hostedWorkingTitle(body.query)}); }
       catch (_) { toast('任务已提交，本机暂无法保存进度编号。'); }
       if (current('content', serial)) goToMyContent('topic_report');
     } catch (error) {
@@ -239,7 +257,7 @@ function hostedCancelButton(id, title, deleting, active) {
   const control = button(deleting ? '删除专题' : '取消生成', async () => {
     if (!active() || key !== hostedJobKey()) return;
     const prompt = deleting ? '删除「' + title + '」并停止后续追踪？删除后将无法从专题列表恢复。'
-      : '取消任务 #' + id + ' 的生成？若已生成周期专题，也会停止后续追踪。';
+      : '取消「' + title + '」的生成（#' + id + '）？若已生成周期专题，也会停止后续追踪。';
     if (!confirm(prompt)) return;
     control.disabled = true;
     try {
@@ -247,7 +265,7 @@ function hostedCancelButton(id, title, deleting, active) {
       if (key !== hostedJobKey()) return;
       if (reply.data?.status !== 'cancelled') throw Error('上游未确认取消，请刷新后重试');
       const jobId = id.replace(/^app-/, '');
-      try { mobileApi.writeLocal(key,list(mobileApi.readLocal(key,[])).filter(v=>String(v)!==jobId)); }
+      try { saveHostedJobs(key,list(mobileApi.readLocal(key,[])).filter(v=>String(v)!==jobId)); }
       catch { /* The upstream response remains authoritative. */ }
       if (active()) {
         toast(deleting ? '已删除专题并停止追踪' : '已取消生成');
@@ -268,8 +286,12 @@ async function openHostedTopic(id, title, once = false) {
   try {
     const {data} = await mobileApi.request((once ? '/custom-topics/jobs/' : '/custom-topics/') + encodeURIComponent(id));
     if (!current('content', serial)) return;
-    const blocks = data.result ? [renderRadarBrief(data.result, data.title||title,
-      ref=>openProvenance(ref.version_id,ref.provenance_proof))] : [];
+    const report = data.result ? renderRadarBrief(data.result, data.title||title,
+      ref=>openProvenance(ref.version_id,ref.provenance_proof)) : null;
+    const blocks = report ? [report] : [];
+    if (report) ReportPdf.addHeaderAction($('contentHeaderActions'), {
+      title:data.result.title || data.title || title, root:report
+    });
     if (data.result && !data.trigger?.period && (data.query || once)) {
       blocks.push(button('基于此问题创建周期专题',()=>openHostedTopicComposer(data.query || data.result.title || ''),'text-button'));
     }
@@ -331,11 +353,12 @@ function mountHostedTopics(target, serial) {
           error.httpStatus === 404 ? {data:{job_id:id,status:'cancelled'}} : null)));
       if (!active()) return;
       const reports = [], working = [];
+      const captions = new Map(list(mobileApi.readLocal(key + ':titles', [])).map(item => [item.id, item.title]));
       for (const job of jobs) {
         if (!job || finished.has(job.data.topic_id)) continue;
         const data = job.data;
         if (data.status === 'succeeded' && data.result && !data.topic_id) {
-          const title = data.result.title || data.title || '深度调研专报';
+          const title = data.result.title || data.title || captions.get(String(data.job_id)) || '深度调研专报';
           reports.push(node('article', 'card content-article',
             button(title, () => openHostedTopic(data.job_id, title, true), 'text-button content-title')));
           // Keep only a summary for this account and view. Reopen with fresh citation proofs.
@@ -350,19 +373,20 @@ function mountHostedTopics(target, serial) {
         }
       }
       if (resolved.size) {
-        try { mobileApi.writeLocal(key, list(mobileApi.readLocal(key, [])).filter(id => !resolved.has(String(id)))); }
+        try { saveHostedJobs(key, list(mobileApi.readLocal(key, [])).filter(id => !resolved.has(String(id)))); }
         catch (_) { /* Keep the list readable even if browser storage is unavailable. */ }
       }
       libraryBody(target, ...reports, ...working.map(({data}) => {
-        if (data.status === 'failed') return notice(data.error || '调研失败');
-        if (data.status === 'succeeded') return notice('调研已完成，正在同步专题。');
         const id = String(data.job_id);
+        const title = data.result?.title || data.title || captions.get(id) || '深度调研专报';
+        const pending = !['failed','succeeded'].includes(data.status);
+        const cancel = ['queued','running','pending'].includes(data.status)
+          && /^[1-9][0-9]*$/.test(id) && hostedCancelButton(id,title,false,active);
         return node('article','card content-article',
-          node('strong','',data.title || '调研任务 #' + id),
-          node('div','hosted-topic-actions',node('small','inline-status',
-            thinkingDots(), data.progress?.message || data.stage || '正在生成调研专报…'),
-            ['queued','running','pending'].includes(data.status) && /^[1-9][0-9]*$/.test(id)
-              && hostedCancelButton(id,'',false,active)));
+          node('strong','research-title',title),
+          pending ? node('div','research-wait',thinkingDots(), '深度调研中，可能需要 10–30 分钟')
+            : notice(data.status === 'failed' ? data.error || '调研失败' : '调研已完成，正在同步专题。'),
+          cancel && node('div','hosted-topic-actions',cancel));
       }),
       !reports.length && !working.length && !own.length && !jobs.some(job=>!job)
         && node('p','inline-status','还没有托管专题或调研专报。'),

@@ -40,31 +40,85 @@ globalThis.renderRadarBrief = function renderRadarBrief(result, title, openRef) 
     if(typeof excerpt==='string'&&!/^[\s]*[\[{]/.test(excerpt))p.append(el('small',excerpt));
     anchors.set(code,p);refsList.append(p);
   });
+  function citation(token) {
+    const btn=el('button',token,token.startsWith('[W')?'cite-web':'cite-source');
+    btn.onclick=()=>{
+      appendix.open=true;
+      (anchors.get(token.slice(1,-1))||appendix).scrollIntoView({block:'center'});
+    };
+    return btn;
+  }
   function rich(n,str) {
     for(const part of String(str).split(/(\[[A-Z]+\d+(?:\.\d+)*\]|【联网】|（推断[^）]*）|（据媒体）|（继承自起始卡）|https?:\/\/[^\s）。，、<>")]+|\bP[012]\b)/g)){
       if(!part)continue;
       if(/^\[[A-Z]+\d+(?:\.\d+)*\]$/.test(part)){
-        const btn=el('button',part,part.startsWith('[W')?'cite-web':'cite-source');
-        btn.onclick=()=>{
-          appendix.open=true;
-          (anchors.get(part.slice(1,-1))||appendix).scrollIntoView({block:'center'});
-        };
-        n.append(btn);
+        n.append(citation(part));
       } else if(/^https?:/.test(part)) n.append(link(part,part));
       else if(/^(【联网】|（推断|（据媒体|（继承|P[012]$)/.test(part)) n.append(el('span',part,'mark '+(/^P\d$/.test(part)?part:'')));
       else n.append(part);
     }
     return n;
   }
-  function table(rows,header) {
+  function table(rows,header,caption) {
     const wrap=el('div','','table-scroll'), t=el('table');
-    for (const row of [header,...rows]) {
-      if (!Array.isArray(row)) continue;
+    const columns=Array.isArray(header)?header:[];
+    if(caption)t.append(rich(el('caption'),caption));
+    if(columns.length){
       const tr=el('tr');
-      for(const cell of row)tr.append(rich(el(row===header?'th':'td'),cell?.text??cell));
+      for(const col of columns){
+        const th=rich(el('th'),col?.label??col?.title??col?.text??col?.key??col??'');
+        th.scope='col';tr.append(th);
+      }
+      t.append(tr);
+    }
+    for(const row of rows){
+      if(!row || typeof row!=='object')continue;
+      const cells=Array.isArray(row)?row:columns.map(col=>row[col?.key??col]);
+      const tr=el('tr');
+      for(const cell of cells)tr.append(rich(el('td'),cell?.text??cell??''));
       t.append(tr);
     }
     wrap.append(t);return wrap;
+  }
+  function figure(block) {
+    const f=el('figure','','report-chart');
+    if(block.title)f.append(rich(el('figcaption'),block.title));
+    const slot=el('div','','report-chart-slot');
+    f.append(slot);
+    if(block.caption)f.append(rich(el('div','','chart-caption'),block.caption));
+    const path=block.image_url;
+    if(typeof path!=='string'||!/^\/custom-topics\/charts\/[a-f0-9]{64}\.png$/.test(path)||!block.image_proof){
+      slot.textContent='图表暂不可用';
+      return f;
+    }
+    const account=mobileApi.accountId;
+    async function load(){
+      slot.textContent='正在加载图表…';
+      try {
+        const src=await mobileApi.request(path,{params:{proof:block.image_proof}});
+        if(typeof src!=='string'||!src.startsWith('data:image/png;base64,'))throw Error();
+        const img=el('img');
+        img.alt=block.title||block.caption||'专题数据图表';
+        img.src=src;
+        await img.decode();
+        if(account!==mobileApi.accountId || !slot.isConnected)return;
+        const zoom=el('button');
+        zoom.type='button';
+        zoom.setAttribute('aria-label','放大图表');
+        zoom.onclick=()=>{
+          const full=zoom.classList.toggle('full-size');
+          zoom.setAttribute('aria-label',full?'缩小图表':'放大图表');
+        };
+        zoom.append(img);
+        slot.replaceChildren(zoom);
+      } catch {
+        const retry=el('button','图表加载失败，点击重试','chart-retry');
+        retry.onclick=load;
+        slot.replaceChildren(retry);
+      }
+    }
+    load();
+    return f;
   }
   function chart(c) {
     const labels=c.labels||c.x, data=c.series;
@@ -101,7 +155,8 @@ globalThis.renderRadarBrief = function renderRadarBrief(result, title, openRef) 
     root.append(box);
     return box;
   }
-  if(result.summary)summary(result.summary);
+  const structured=Array.isArray(result.answer_blocks)&&result.answer_blocks.length>0;
+  if(!structured&&result.summary)summary(result.summary);
   let section=root;
   function markdown(value) {
     const lines=String(value).split('\n');
@@ -125,29 +180,32 @@ globalThis.renderRadarBrief = function renderRadarBrief(result, title, openRef) 
       else section.append(rich(el(/^#/.test(lines[i])?'h3':'p'),line));
     }
   }
-  const blocks=result.answer_blocks?.length?result.answer_blocks:result.blocks;
+  const blocks=structured?result.answer_blocks:result.blocks;
   let previous='';
   if(Array.isArray(blocks)&&blocks.length)for(const b of blocks){
     if(!b)continue;
     const text=typeof b==='string'?b:b.text||b.content||b.title||'';
     const heading=b.heading||'';
-    if(/^【?(内部附录|证据附录)/.test(heading||text))section=appendix;
+    if(!structured&&/^【?(内部附录|证据附录)/.test(heading||text))section=appendix;
     const isSummary=heading==='核心提要';
-    if(heading && heading!==previous && !isSummary) section.append(el('h3',heading));
-    previous=heading;
+    if(heading && heading!==previous && !isSummary && heading!==b.title) section.append(el('h3',heading));
+    if(heading)previous=heading;
     let target=section;
-    if(b.type==='table'&&Array.isArray(b.rows)) section.append(table(b.rows,b.headers||b.columns));
+    if(b.type==='figure'){
+      target=figure(b);section.append(target);
+    } else if(b.type==='table'&&Array.isArray(b.rows)) section.append(table(b.rows,b.columns||b.headers,b.caption));
     else if(['chart','chart-json','bar','grouped_bar','funnel'].includes(b.type)){
       const c=b.chart||b.data||b;
       section.append(chart(c)||el('pre',JSON.stringify(c)));
     } else if(isSummary && text)target=summary(text);
+    else if(structured&&text)section.append(rich(el('p','','report-paragraph'),text));
     else if(text)markdown(text);
-    const ids=b.cites||b.citation_ids;
-    if(Array.isArray(ids)){
+    const ids=[b.citation_ids,b.cites].filter(Array.isArray).flat();
+    if(ids.length){
       const row=el('div','','brief-cites');
-      for(const id of new Set(ids)){
-        const token='['+String(id).replace(/[\[\]]/g,'')+']';
-        if(!String(text).includes(token))rich(row,token);
+      for(const id of new Set(ids.map(id=>String(id).replace(/[\[\]]/g,'')))){
+        const token='['+id+']';
+        if(id&&!String(text).includes(token)&&!String(b.caption||'').includes(token))row.append(citation(token));
       }
       if(row.childNodes.length)target.append(row);
     }

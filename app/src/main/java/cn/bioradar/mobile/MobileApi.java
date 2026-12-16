@@ -36,21 +36,31 @@ final class MobileApi {
     private static final Set<String> IMAGE_TYPES = Set.of("image/png", "image/jpeg", "image/svg+xml", "image/webp", "image/gif");
     private static final int MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
     private static final Pattern MEDIA_ROUTE = Pattern.compile("/api/v1/mobile/media/(?:[a-f0-9]{64}|m-[0-9]{1,18})");
+    private static final Pattern PDF_REQUEST_ID = Pattern.compile("[a-z0-9-]{8,64}");
+    private static final int MAX_PDF_HTML_CHARS = 16 * 1024 * 1024;
     private final WebView webView;
     private final AppUpdater updater;
+    private final ReportPdfExporter pdfExporter;
     private final CampusDevice campus;
     private final String apiOrigin;
     private final ExecutorService executor = Executors.newFixedThreadPool(3);
     private final Map<String, PendingRequest> requests = new ConcurrentHashMap<>();
+    private final Map<String, PdfDraft> pdfDrafts = new ConcurrentHashMap<>();
     private volatile boolean closed;
     private volatile MediaSession mediaSession;
 
     private record MediaSession(URI origin, String token, String key, Set<HttpURLConnection> connections) {}
     private static final class PendingRequest { volatile HttpURLConnection connection; }
+    private static final class PdfDraft {
+        final String title;
+        final StringBuilder html = new StringBuilder();
+        PdfDraft(String title) { this.title = title; }
+    }
 
     MobileApi(WebView webView, AppUpdater updater) {
         this.webView = webView;
         this.updater = updater;
+        this.pdfExporter = new ReportPdfExporter((android.app.Activity) webView.getContext(), webView);
         this.campus = new CampusDevice(webView.getContext());
         this.apiOrigin = webView.getContext().getString(R.string.api_origin);
     }
@@ -83,6 +93,45 @@ final class MobileApi {
         if (text == null || text.isEmpty() || text.length() > 16000) return;
         Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
         launchPanel(Intent.createChooser(send, "分享资讯"), "未找到可分享的应用");
+    }
+
+    @JavascriptInterface
+    public void beginPdfDocument(String id, String title) {
+        if (closed || id == null || !PDF_REQUEST_ID.matcher(id).matches()
+            || title == null || title.trim().isEmpty() || title.length() > 200) return;
+        pdfDrafts.put(id, new PdfDraft(title.trim()));
+    }
+
+    @JavascriptInterface
+    public void appendPdfDocument(String id, String chunk) {
+        if (closed || id == null || chunk == null) return;
+        PdfDraft draft = pdfDrafts.get(id);
+        if (draft == null) return;
+        boolean overflow = false;
+        synchronized (draft) {
+            if (draft.html.length() + chunk.length() > MAX_PDF_HTML_CHARS) overflow = true;
+            else draft.html.append(chunk);
+        }
+        if (overflow && pdfDrafts.remove(id, draft)) {
+            pdfExporter.reject(id, "报告图表较多，暂时无法生成 PDF，请稍后重试。");
+        }
+    }
+
+    @JavascriptInterface
+    public void finishPdfDocument(String id) {
+        if (closed || id == null) return;
+        PdfDraft draft = pdfDrafts.remove(id);
+        if (draft == null) return;
+        String html;
+        synchronized (draft) {
+            html = draft.html.toString();
+        }
+        pdfExporter.export(id, draft.title, html);
+    }
+
+    @JavascriptInterface
+    public void cancelPdfDocument(String id) {
+        if (id != null) pdfDrafts.remove(id);
     }
 
     @JavascriptInterface
@@ -399,6 +448,8 @@ final class MobileApi {
 
     synchronized void close() {
         closed = true;
+        pdfDrafts.clear();
+        pdfExporter.close();
         setMediaSession("", "");
         for (String id : requests.keySet()) cancelRequest(id);
         executor.shutdownNow();

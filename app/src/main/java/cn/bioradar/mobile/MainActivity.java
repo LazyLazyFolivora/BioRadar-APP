@@ -50,6 +50,7 @@ public final class MainActivity extends Activity {
         Map.entry("/content.js", "application/javascript"),
         Map.entry("/library.js", "application/javascript"),
         Map.entry("/brief.js", "application/javascript"),
+        Map.entry("/pdf.js", "application/javascript"),
         Map.entry("/ask.css", "text/css"),
         Map.entry("/vendor/markdown-it.min.js", "application/javascript"),
         Map.entry("/ask-markdown.js", "application/javascript"),
