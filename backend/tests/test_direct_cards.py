@@ -98,6 +98,25 @@ def test_a_card_without_complete_body_stays_on_the_existing_pipeline():
     assert direct_cards.project(card) is None
 
 
+def test_overlong_title_is_truncated_for_the_revision_but_kept_in_the_original_projection():
+    from radar_backend.storage import Content, now
+
+    card = complete_card()
+    card["display_title"] = "长标题" * 120
+    projected = direct_cards.project(card)
+    content = Content(
+        id="content-id",
+        kind="brief",
+        source="platform",
+        requested_at=now(),
+        published_at=now(),
+        dedupe_key="x",
+    )
+    revision = direct_cards._revision_for(content, projected, 1)
+    assert len(revision.title) == 300
+    assert revision.document_json["direct_card"]["original_title"] == card["display_title"]
+
+
 def test_preview_or_blocked_cards_are_not_directly_published():
     assert direct_cards.project({**complete_card(), "is_preview": True}) is None
     assert direct_cards.project({**complete_card(), "parse_gate_blocked": True}) is None

@@ -223,6 +223,7 @@ def project(card: dict) -> dict | None:
             "card_id": card["card_id"],
             "card_revision": card.get("card_revision"),
             "seq": card.get("seq"),
+            "original_title": title,
         },
     }
     tags = []
@@ -270,7 +271,7 @@ def _revision_for(content: Content, projected: dict, revision: int) -> ContentRe
     return ContentRevision(
         content_id=content.id,
         revision=revision,
-        title=projected["title"],
+        title=projected["title"][:300],
         summary=projected["summary"],
         body=projected["body"],
         sections_json=projected["sections"],
