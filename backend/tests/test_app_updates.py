@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZipFile
 
+import segno
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
@@ -57,7 +58,8 @@ class AppUpdateTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.settings = Settings(_env_file=None, auth_secret="test-updates-"+"x"*40,
-                                 app_updates_dir=self.root, app_update_max_apk_mb=1)
+                                 app_updates_dir=self.root, app_update_max_apk_mb=1,
+                                 public_url="https://radar.example.test")
         self.store = AppReleaseStore(self.settings)
         def authenticate(_self, value):
             if value != "Bearer test-admin":
@@ -113,6 +115,28 @@ class AppUpdateTests(unittest.TestCase):
         self.assertFalse(self.client.get("/api/v1/mobile/app/update?version_code=1").json()["data"]["update_available"])
         restored = AppReleaseStore(self.settings)
         self.assertEqual(restored.current(), self.store.current())
+
+    def test_download_qr_is_public_png_for_the_latest_published_apk(self):
+        self.assertEqual(self.client.get("/api/v1/mobile/app/download-qr").status_code, 404)
+        old = self.upload()
+        self.store.publish(self.update(old), "editor")
+        latest = self.upload(apk_bytes(code=24, name="1.8.1"))
+        self.store.publish(self.update(latest), "editor")
+
+        with patch("radar_backend.app_updates.segno.make", wraps=segno.make) as make:
+            response = self.client.get("/api/v1/mobile/app/download-qr")
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.headers["content-type"], "image/png")
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertEqual(response.headers["x-apk-sha256"], latest["sha256"])
+        self.assertEqual(response.headers["x-apk-version-code"], "24")
+        self.assertTrue(response.content.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertEqual(
+            make.call_args.args[0],
+            f"https://radar.example.test/api/v1/mobile/app/releases/{latest['sha256']}.apk",
+        )
+        self.assertEqual(make.call_args.kwargs, {"error": "m", "micro": False})
 
     def test_metadata_mismatch_version_collision_and_stale_revision(self):
         metadata = self.upload()

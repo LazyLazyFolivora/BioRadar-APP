@@ -4,8 +4,9 @@ import json
 import tomllib
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -80,6 +81,7 @@ class Settings(BaseSettings):
     dashboard_store_dir: Path = ROOT / "var/dashboard"
     app_updates_dir: Path = ROOT / "var/app-updates"
     app_update_max_apk_mb: int = Field(default=256, ge=1, le=256)
+    public_url: str = Field(default="https://radar.jsbpia-ss.com", max_length=300)
     mcp_mode: Literal["fixture", "http"] = "fixture"
     mcp_url: str = ""
     upstream_consumer_id: str = Field(default="", max_length=128)
@@ -112,6 +114,23 @@ class Settings(BaseSettings):
     policy_file: Path = ROOT / "config/policy.toml"
     skills_file: Path = ROOT / "config/skills.json"
     presets_file: Path = ROOT / "config/presets.json"
+
+    @field_validator("public_url")
+    @classmethod
+    def public_url_origin(cls, value: str) -> str:
+        value = value.strip().rstrip("/")
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or parsed.path not in {"", "/"}
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError("公开站点地址必须是不含路径和查询参数的 HTTP(S) 地址")
+        return f"{parsed.scheme}://{parsed.netloc}"
 
     @model_validator(mode="before")
     @classmethod

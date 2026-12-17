@@ -1,6 +1,7 @@
 """Operator-managed Android releases. APKs stream from disk, never through SQL or JSON."""
 
 import hashlib
+import io
 import json
 import os
 import struct
@@ -11,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
+import segno
 from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -115,6 +117,7 @@ class AppReleaseStore:
         directory = settings.app_updates_dir
         self.root = directory if directory.is_absolute() else ROOT / directory
         self.max_bytes = settings.app_update_max_apk_mb * 1024 * 1024
+        self.public_url = settings.public_url.rstrip("/")
 
     @staticmethod
     def encode(value):
@@ -251,6 +254,25 @@ class AppReleaseStore:
         return FileResponse(path, media_type="application/vnd.android.package-archive", filename="BioRadar.apk",
             headers={"Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff"})
 
+    def download_qr(self):
+        current = self.current()
+        release = current.get("release")
+        sha = release.get("sha256") if isinstance(release, dict) else None
+        path = self.root / "apks" / f"{sha}.apk" if isinstance(sha, str) else None
+        if (
+            not release
+            or sha not in current.get("published", {})
+            or not path
+            or not path.is_file()
+        ):
+            raise HTTPException(404, "当前没有已发布的 APK")
+        url = self.public_url + release["download_path"]
+        buffer = io.BytesIO()
+        segno.make(url, error="m", micro=False).save(
+            buffer, kind="png", scale=8, border=4
+        )
+        return buffer.getvalue(), url, release
+
 
 def app_updates_router(store: AppReleaseStore):
     router = APIRouter(prefix="/api/v1/mobile/app", tags=["app-updates"])
@@ -266,5 +288,27 @@ def app_updates_router(store: AppReleaseStore):
     @router.get("/releases/{sha}.apk")
     def download(sha: str):
         return store.download(sha)
+
+    @router.get(
+        "/download-qr",
+        response_class=Response,
+        responses={
+            200: {"content": {"image/png": {}}, "description": "最新已发布 APK 的下载二维码"},
+            404: {"description": "当前没有已发布的 APK"},
+        },
+    )
+    def download_qr():
+        image, _, release = store.download_qr()
+        return Response(
+            image,
+            media_type="image/png",
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Disposition": 'inline; filename="bioradar-download-qr.png"',
+                "X-Content-Type-Options": "nosniff",
+                "X-APK-SHA256": release["sha256"],
+                "X-APK-Version-Code": str(release["version_code"]),
+            },
+        )
 
     return router
