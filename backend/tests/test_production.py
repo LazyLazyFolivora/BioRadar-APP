@@ -160,6 +160,7 @@ class ProductionTests(unittest.TestCase):
             ContentCitation,
             ContentRevision,
             UpstreamCardState,
+            UpstreamEvent,
         )
         from radar_backend.upstream import extract_cards
 
@@ -171,6 +172,7 @@ class ProductionTests(unittest.TestCase):
             mining={"grilling_assessment": {"core_zh": "底座直接生成的完整中文正文。"}},
         )
         content_id = str(uuid4())
+        received_at = now()
         with jobs.db.session.begin() as session:
             session.add(
                 UpstreamCardState(
@@ -182,6 +184,17 @@ class ProductionTests(unittest.TestCase):
                     payload=complete,
                     event_time=event_timestamp(complete["event_time"]),
                     column_code="industry",
+                )
+            )
+            session.add(
+                UpstreamEvent(
+                    namespace=namespace,
+                    consumer_id="test",
+                    is_preview=False,
+                    seq=1,
+                    card_id="c1",
+                    payload=complete,
+                    received_at=received_at,
                 )
             )
             session.add(
@@ -224,6 +237,7 @@ class ProductionTests(unittest.TestCase):
             old = session.get(ContentRevision, (content_id, 1))
             latest = session.get(ContentRevision, (content_id, content.current_revision))
             assert content.status == "published" and content.current_revision == 2
+            assert content.published_at == received_at
             assert old.body == "旧正文"
             assert latest.title == "底座成品标题"
             assert latest.document_json["direct_card"]["kind"] == "upstream_direct"

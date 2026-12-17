@@ -406,12 +406,14 @@ def backfill(db, namespace: str) -> dict[str, int]:
     counts = {"created": 0, "updated": 0, "upgraded": 0, "unchanged": 0, "generated": 0, "skipped": 0}
     with db.session.begin() as session:
         linked = {
-            card_id: (status, direct)
-            for card_id, status, direct in session.execute(
+            card_id: (content_id, status, direct, published_at)
+            for card_id, content_id, status, direct, published_at in session.execute(
                 select(
                     ContentCitation.upstream_card_id,
+                    Content.id,
                     Content.status,
                     ContentRevision.document_json.has_key("direct_card"),
+                    Content.published_at,
                 )
                 .join(Content, Content.id == ContentCitation.content_id)
                 .join(
@@ -426,6 +428,15 @@ def backfill(db, namespace: str) -> dict[str, int]:
                 )
             )
         }
+        received = {
+            seq: received_at
+            for seq, received_at in session.execute(
+                select(UpstreamEvent.seq, UpstreamEvent.received_at).where(
+                    UpstreamEvent.namespace == namespace,
+                    UpstreamEvent.is_preview.is_(False),
+                )
+            )
+        }
         rows = session.scalars(
             select(UpstreamCardState)
             .where(UpstreamCardState.namespace == namespace)
@@ -433,9 +444,14 @@ def backfill(db, namespace: str) -> dict[str, int]:
         ).all()
         for row in rows:
             existing = linked.get(row.card_id)
-            if existing and (existing[1] or existing[0] != "draft"):
-                counts["unchanged"] += 1
-                continue
+            if existing:
+                _, status, direct, published_at = existing
+                if not direct and status != "draft":
+                    counts["unchanged"] += 1
+                    continue
+                if direct and (received.get(row.last_seq) is None or published_at == received[row.last_seq]):
+                    counts["unchanged"] += 1
+                    continue
             if row.blocked or (row.payload or {}).get("card_type") == "update_notice_card":
                 counts["skipped"] += 1
                 continue
