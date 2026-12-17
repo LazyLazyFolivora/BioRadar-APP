@@ -331,7 +331,18 @@ def sync_card(session, raw: dict, namespace: str) -> str:
         content, current, _ = existing
         document = current.document_json or {}
         if not (document.get("direct_card") or {}).get("kind") == DIRECT_KIND:
-            return "generated"
+            if content.status != "draft":
+                return "generated"
+            revision = content.current_revision + 1
+            content.current_revision = revision
+            content.moderation_revision += 1
+            content.status = "published"
+            content.published_at = projected["published_at"]
+            content.dedupe_key = digest(["direct", card["card_id"]])
+            session.add(_revision_for(content, projected, revision))
+            session.flush()
+            session.add(_citation_for(content.id, revision, card))
+            return "upgraded"
         if document["direct_card"].get("card_revision") == card.get("card_revision"):
             return "unchanged"
         if content.status not in {"draft", "published"}:
@@ -369,12 +380,17 @@ def sync_card(session, raw: dict, namespace: str) -> str:
 
 
 def backfill(db, namespace: str) -> dict[str, int]:
-    """Project existing stored cards once; generated content is never overwritten."""
-    counts = {"created": 0, "updated": 0, "unchanged": 0, "generated": 0, "skipped": 0}
+    """Project stored cards once; published or withdrawn generated content stays untouched."""
+    counts = {"created": 0, "updated": 0, "upgraded": 0, "unchanged": 0, "generated": 0, "skipped": 0}
     with db.session.begin() as session:
-        linked = set(
-            session.scalars(
-                select(ContentCitation.upstream_card_id)
+        linked = {
+            card_id: (status, direct)
+            for card_id, status, direct in session.execute(
+                select(
+                    ContentCitation.upstream_card_id,
+                    Content.status,
+                    ContentRevision.document_json.has_key("direct_card"),
+                )
                 .join(Content, Content.id == ContentCitation.content_id)
                 .join(
                     ContentRevision,
@@ -387,14 +403,15 @@ def backfill(db, namespace: str) -> dict[str, int]:
                     ContentCitation.snapshot_json["upstream_namespace"].as_string() == namespace,
                 )
             )
-        )
+        }
         rows = session.scalars(
             select(UpstreamCardState)
             .where(UpstreamCardState.namespace == namespace)
             .order_by(UpstreamCardState.last_seq)
         ).all()
         for row in rows:
-            if row.card_id in linked:
+            existing = linked.get(row.card_id)
+            if existing and (existing[1] or existing[0] != "draft"):
                 counts["unchanged"] += 1
                 continue
             if row.blocked or (row.payload or {}).get("card_type") == "update_notice_card":

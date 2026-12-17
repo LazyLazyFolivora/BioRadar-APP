@@ -152,6 +152,82 @@ def lead(i):
 
 
 class ProductionTests(unittest.TestCase):
+    def test_backfill_upgrades_a_generated_draft_and_keeps_the_old_revision(self):
+        from radar_backend.card_contract import event_timestamp
+        from radar_backend.direct_cards import backfill
+        from radar_backend.storage import (
+            Content,
+            ContentCitation,
+            ContentRevision,
+            UpstreamCardState,
+        )
+        from radar_backend.upstream import extract_cards
+
+        jobs = self.jobs
+        namespace = upstream_namespace(jobs.config.settings)
+        complete = dict(
+            card(1, "industry"),
+            display_title="底座成品标题",
+            mining={"grilling_assessment": {"core_zh": "底座直接生成的完整中文正文。"}},
+        )
+        content_id = str(uuid4())
+        with jobs.db.session.begin() as session:
+            session.add(
+                UpstreamCardState(
+                    namespace=namespace,
+                    card_id="c1",
+                    last_seq=1,
+                    revision="1",
+                    blocked=False,
+                    payload=complete,
+                    event_time=event_timestamp(complete["event_time"]),
+                    column_code="industry",
+                )
+            )
+            session.add(
+                Content(
+                    id=content_id,
+                    kind="brief",
+                    source="platform",
+                    requested_at=now(),
+                    dedupe_key="old-draft",
+                    status="draft",
+                )
+            )
+            session.flush()
+            session.add(
+                ContentRevision(
+                    content_id=content_id,
+                    revision=1,
+                    title="旧模型稿",
+                    summary="旧摘要",
+                    body="旧正文",
+                    sections_json=[],
+                )
+            )
+            session.flush()
+            snapshot = dict(extract_cards({"cards": [complete]})[0], upstream_namespace=namespace)
+            session.add(
+                ContentCitation(
+                    content_id=content_id,
+                    revision=1,
+                    citation_no=1,
+                    upstream_card_id="c1",
+                    upstream_card_revision="1",
+                    result_nature="fact",
+                    snapshot_json=snapshot,
+                )
+            )
+        assert backfill(jobs.db, namespace)["upgraded"] == 1
+        with jobs.db.session() as session:
+            content = session.get(Content, content_id)
+            old = session.get(ContentRevision, (content_id, 1))
+            latest = session.get(ContentRevision, (content_id, content.current_revision))
+            assert content.status == "published" and content.current_revision == 2
+            assert old.body == "旧正文"
+            assert latest.title == "底座成品标题"
+            assert latest.document_json["direct_card"]["kind"] == "upstream_direct"
+
     def test_complete_fact_card_is_published_directly_without_secondary_generation(self):
         from radar_backend.storage import Content, ContentCitation, ContentRevision
 
