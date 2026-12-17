@@ -172,6 +172,21 @@ def make_admin_router(db, config, jobs, dashboards=None, releases=None):
                                    details={"segment":payload.segment}))
         return Envelope(data={"segment":payload.segment})
 
+    from .insight_reports import JOURNAL_MONTH, JournalPublisher
+
+    journal_publisher = JournalPublisher(config.settings.insight_reports_dir)
+
+    @router.get("/journals", response_model=Envelope[dict])
+    def admin_journals(admin: Admin):
+        return Envelope(data=journal_publisher.inspect())
+
+    @router.post("/journals", response_model=Envelope[dict], status_code=201)
+    async def publish_journal(request: Request, admin: Admin,
+                              month: Annotated[str, Query(pattern=JOURNAL_MONTH)],
+                              title: Annotated[str, Query(min_length=1, max_length=200)]):
+        journal = await journal_publisher.receive(request, month, title, admin.username)
+        return Envelope(data={"issue": journal})
+
     @router.get("/featured", response_model=Envelope[dict])
     def featured_topics(admin: Admin):
         return Envelope(data=featured.inspect(db, config.settings.environment == "production"))

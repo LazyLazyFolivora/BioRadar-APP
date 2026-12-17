@@ -36,7 +36,7 @@ export function createMobileGateway(configured, {
     return token;
   }
 
-  async function request(path, { params, body, signal, key, binary, authenticated = true } = {}) {
+  async function request(path, { params, body, signal, key, binary, authenticated = true, timeout = 65000 } = {}) {
     const url = new URL(path.replace(/^\//, ''), root);
     for (const [name, value] of Object.entries(params ?? {})) {
       for (const item of Array.isArray(value) ? value : [value]) {
@@ -53,10 +53,10 @@ export function createMobileGateway(configured, {
     if (requestToken) headers.Authorization = 'Bearer ' + requestToken;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (key) headers['Idempotency-Key'] = key;
-    const timeout = AbortSignal.timeout(path === 'ask' ? 170000 : 65000);
+    const timeoutSignal = AbortSignal.timeout(timeout);
     const response = await fetcher(url, {
       method: body === undefined ? 'GET' : 'POST', headers, credentials: 'omit',
-      redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      redirect: 'error', signal: signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal,
       body: body === undefined ? undefined : JSON.stringify(body)
     });
     if (binary && response.ok) return response.blob();
@@ -82,6 +82,58 @@ export function createMobileGateway(configured, {
       try { sessionStorage.removeItem(sessionKey); } catch { /* storage unavailable */ }
     }
   }
+  async function stream(path, { params, body, signal, onFrame, timeout = 170000 } = {}) {
+    const url = new URL(path.replace(/^\//, ''), root);
+    for (const [name, value] of Object.entries(params ?? {})) {
+      for (const item of Array.isArray(value) ? value : [value]) {
+        if (item != null && item !== '') url.searchParams.append(name, item);
+      }
+    }
+    const headers = { Accept: 'text/event-stream', 'X-Client-Version': 'bioradar-web/1.2' };
+    const requestToken = activeToken();
+    if (requestToken) headers.Authorization = 'Bearer ' + requestToken;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const timeoutSignal = AbortSignal.timeout(timeout);
+    const response = await fetcher(url, {
+      method: 'POST', headers, credentials: 'omit', redirect: 'error',
+      signal: signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal,
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null);
+      if (requestToken && requestToken === token && response.status === 401) {
+        disconnect();
+        onSessionExpired?.();
+      }
+      const detail = typeof payload?.detail === 'string' ? payload.detail : '';
+      throw new GatewayError(payload?.message || detail || '网关请求失败（HTTP ' + response.status + '）。', response.status);
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let chunk = '';
+    let frame = '';
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunk += decoder.decode(value, { stream: true });
+        let lineBreak;
+        while ((lineBreak = chunk.indexOf('\n')) >= 0) {
+          const line = chunk.slice(0, lineBreak).replace(/\r$/, '');
+          chunk = chunk.slice(lineBreak + 1);
+          if (line.startsWith('data:')) frame += line.slice(5).trimStart();
+          else if (line === '') {
+            if (frame) {
+              try { onFrame?.(JSON.parse(frame)); } catch { /* 忽略无法解析的帧 */ }
+              frame = '';
+            }
+          }
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  }
   return {
     get connected() { return Boolean(activeToken()); },
     get account() { return account; },
@@ -105,6 +157,6 @@ export function createMobileGateway(configured, {
         }
       }
     },
-    disconnect, request
+    disconnect, request, stream
   };
 }

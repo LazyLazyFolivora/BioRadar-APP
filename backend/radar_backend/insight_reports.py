@@ -1,13 +1,25 @@
+import hashlib
+import json
+import logging
+import os
+import tempfile
 from datetime import date
+from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import BaseModel, Field, model_validator
+from starlette.concurrency import run_in_threadpool
 
 from .auth import Auth
 from .config import Settings
+from .publication_files import atomic_write, publication_lock
 from .schemas import Envelope
+
+logger = logging.getLogger(__name__)
+MAX_JOURNAL_BYTES = 25 * 1024 * 1024
+JOURNAL_MONTH = r"^\d{4}-(0[1-9]|1[0-2])$"
 
 
 class Issue(BaseModel):
@@ -34,7 +46,7 @@ class Evidence(BaseModel):
 
 class Journal(BaseModel):
     id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,120}$")
-    month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    month: str = Field(pattern=JOURNAL_MONTH)
     title: str = Field(min_length=1, max_length=200)
 
 
@@ -52,6 +64,95 @@ class Catalog(BaseModel):
         return self
 
 
+def read_manifest(root: Path | None) -> tuple[dict, Catalog]:
+    if root is None:
+        return {}, Catalog()
+    try:
+        raw = json.loads((root / "published.json").read_bytes())
+        return raw, Catalog.model_validate(raw)
+    except FileNotFoundError:
+        return {}, Catalog()
+    except (OSError, ValueError) as exc:
+        raise HTTPException(503, "洞察报告目录暂不可用") from exc
+
+
+class JournalPublisher:
+    def __init__(self, root: Path | None):
+        self.root = root
+
+    def inspect(self) -> dict:
+        _, catalog = read_manifest(self.root)
+        return {
+            "configured": self.root is not None,
+            "max_pdf_bytes": MAX_JOURNAL_BYTES,
+            "issues": sorted(catalog.journals, key=lambda item: (item.month, item.id), reverse=True),
+        }
+
+    async def receive(self, request: Request, month: str, title: str, actor: str) -> Journal:
+        if self.root is None:
+            raise HTTPException(503, "请先配置智库月报发布目录")
+        title = title.strip()
+        if not title:
+            raise HTTPException(422, "请填写月报标题")
+        if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/pdf":
+            raise HTTPException(415, "请选择 PDF 文件")
+        declared = request.headers.get("content-length")
+        if declared:
+            try:
+                content_length = int(declared)
+            except ValueError as exc:
+                raise HTTPException(400, "PDF 文件大小无效") from exc
+            if not 0 <= content_length <= MAX_JOURNAL_BYTES:
+                raise HTTPException(413, "PDF 最大支持 25 MiB")
+        temporary = None
+        digest = hashlib.sha256()
+        size = 0
+        try:
+            await run_in_threadpool(self.root.mkdir, parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=self.root, prefix=".journal-", delete=False) as stream:
+                temporary = Path(stream.name)
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > MAX_JOURNAL_BYTES:
+                        raise HTTPException(413, "PDF 最大支持 25 MiB")
+                    digest.update(chunk)
+                    await run_in_threadpool(stream.write, chunk)
+                await run_in_threadpool(stream.flush)
+                await run_in_threadpool(os.fsync, stream.fileno())
+            journal = Journal(id=f"{month}-{digest.hexdigest()}", month=month, title=title)
+            return await run_in_threadpool(self.publish, journal, temporary, size, actor)
+        except OSError as exc:
+            raise HTTPException(503, "智库月报发布目录暂不可写") from exc
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+
+    def publish(self, journal: Journal, temporary: Path, size: int, actor: str) -> Journal:
+        with temporary.open("rb") as stream:
+            header = stream.read(5)
+            stream.seek(max(0, size - 1024))
+            if header != b"%PDF-" or not stream.read().rstrip().endswith(b"%%EOF"):
+                raise HTTPException(422, "PDF 格式不正确或文件未上传完整")
+        root = temporary.parent
+        with publication_lock(root / ".journal-publish.lock", "其他管理员正在发布月报，请稍后重试"):
+            manifest, catalog = read_manifest(root)
+            destination = root / (journal.id + ".pdf")
+            existing = [entry for entry in catalog.journals if entry.month == journal.month]
+            if existing:
+                if existing == [journal] and destination.is_file() and not destination.is_symlink():
+                    return journal
+                raise HTTPException(409, "该月份已有已发布月报")
+            temporary.replace(destination)
+            try:
+                manifest["journals"] = [*manifest.get("journals", []), journal.model_dump(mode="json")]
+                atomic_write(root / "published.json", json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"))
+            except OSError:
+                destination.unlink(missing_ok=True)
+                raise
+        logger.info("journal_published id=%s month=%s actor=%s bytes=%d", journal.id, journal.month, actor, size)
+        return journal
+
+
 def insight_reports_router(settings: Settings, db=None) -> APIRouter:
     router = APIRouter(prefix="/api/v1/mobile/daily", tags=["insight reports"])
     auth = Auth(settings, db)
@@ -61,14 +162,7 @@ def insight_reports_router(settings: Settings, db=None) -> APIRouter:
         return auth.user(authorization)
 
     def catalog() -> Catalog:
-        if root is None:
-            return Catalog()
-        try:
-            return Catalog.model_validate_json((root / "published.json").read_bytes())
-        except FileNotFoundError:
-            return Catalog()
-        except (OSError, ValidationError) as exc:
-            raise HTTPException(503, "洞察报告目录暂不可用") from exc
+        return read_manifest(root)[1]
 
     @router.get("/issues", dependencies=[Depends(authorized)])
     def issues():

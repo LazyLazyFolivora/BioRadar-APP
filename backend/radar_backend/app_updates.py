@@ -3,11 +3,8 @@
 import hashlib
 import io
 import json
-import os
 import struct
 import tempfile
-import time
-from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
@@ -18,6 +15,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from .config import ROOT, Settings
+from .publication_files import atomic_write, publication_lock
 from .schemas import Envelope
 
 PACKAGE = "cn.bioradar.mobile"
@@ -125,50 +123,10 @@ class AppReleaseStore:
 
     @staticmethod
     def atomic(path, value):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        name = None
-        try:
-            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
-                name = Path(stream.name)
-                stream.write(AppReleaseStore.encode(value))
-                stream.flush()
-                os.fsync(stream.fileno())
-            name.replace(path)
-        finally:
-            if name:
-                name.unlink(missing_ok=True)
+        atomic_write(path, AppReleaseStore.encode(value))
 
-    @contextmanager
     def locked(self):
-        # Cross-process lock, independent of optional Redis and platform SQL.
-        self.root.mkdir(parents=True, exist_ok=True)
-        with (self.root / ".publish.lock").open("a+b") as stream:
-            if stream.tell() == 0:
-                stream.write(b"0")
-                stream.flush()
-            deadline = time.monotonic() + 5
-            while True:
-                try:
-                    stream.seek(0)
-                    if os.name == "nt":
-                        import msvcrt
-                        msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-                    else:
-                        import fcntl
-                        fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except OSError:
-                    if time.monotonic() >= deadline:
-                        raise HTTPException(409, "其他管理员正在发布版本，请稍后重试")
-                    time.sleep(.05)
-            try:
-                yield
-            finally:
-                stream.seek(0)
-                if os.name == "nt":
-                    msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
-                else:
-                    fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+        return publication_lock(self.root / ".publish.lock", "其他管理员正在发布版本，请稍后重试")
 
     def current(self):
         path = self.root / "current.json"
