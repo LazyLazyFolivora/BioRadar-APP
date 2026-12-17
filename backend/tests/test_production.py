@@ -152,6 +152,75 @@ def lead(i):
 
 
 class ProductionTests(unittest.TestCase):
+    def test_complete_fact_card_is_published_directly_without_secondary_generation(self):
+        from radar_backend.storage import Content, ContentCitation, ContentRevision
+
+        jobs = self.jobs
+        namespace = upstream_namespace(jobs.config.settings)
+        complete = dict(
+            card(1, "industry"),
+            display_title="完整成品卡标题",
+            mining={
+                "grilling_assessment": {
+                    "core_zh": "底座已经生成完整的中文正文，不需要 APP 再改写。",
+                    "reader_implications": [
+                        {"persona": "药企研发", "question": "怎么看？", "so_what": "关注后续节点。"}
+                    ],
+                }
+            },
+        )
+        ingest_page(jobs.db, namespace, "test", 0, page(0, [complete]))
+        assert enqueue(jobs, namespace) == []
+        with jobs.db.session() as session:
+            assert session.scalar(sa.select(sa.func.count()).select_from(GenerationJob)) == 0
+            content = session.scalar(sa.select(Content))
+            revision = session.scalar(sa.select(ContentRevision))
+            citation = session.scalar(sa.select(ContentCitation))
+            assert content.status == "published"
+            assert revision.title == "完整成品卡标题"
+            assert "底座已经生成完整的中文正文" in revision.body
+            assert citation.snapshot_json["mining"]["grilling_assessment"]
+
+    def test_complete_lead_card_publishes_directly_and_reaches_the_column_feed(self):
+        from radar_backend.services import ContentService
+        from radar_backend.storage import Content, ContentCitation, ContentRevision
+
+        jobs = self.jobs
+        namespace = upstream_namespace(jobs.config.settings)
+        rich = dict(
+            lead(1),
+            column_code="industry",
+            display_title="太阳制药完成收购欧加隆",
+            mining={
+                "grilling_assessment": {
+                    "core_zh": "这是底座直接生成的完整中文正文。",
+                    "reader_implications": [
+                        {
+                            "persona": "药企研发",
+                            "question": "这笔交易意味着什么？",
+                            "so_what": "需要关注整合后的现金流。",
+                            "watch_next": "下一份季报。",
+                        }
+                    ],
+                }
+            },
+            internet_context={"points": [{"text": "联网补充事实", "type": "事实"}]},
+        )
+        assert ingest_page(jobs.db, namespace, "test", 0, page(0, [rich]))["inserted"] == 1
+        assert enqueue(jobs, namespace) == []  # already published directly; no second model rewrite
+        with jobs.db.session() as session:
+            content = session.scalar(sa.select(Content).where(Content.source == "platform"))
+            revision = session.scalar(sa.select(ContentRevision).where(ContentRevision.content_id == content.id))
+            citation = session.scalar(sa.select(ContentCitation).where(ContentCitation.content_id == content.id))
+            assert content.status == "published"
+            assert revision.title == "太阳制药完成收购欧加隆"
+            assert [block["type"] for block in revision.document_json["blocks"]][:3] == [
+                "coverage_note", "heading", "paragraph"
+            ]
+            assert citation.snapshot_json["mining"]["grilling_assessment"]["core_zh"] in revision.body
+        feed = ContentService(jobs.db, jobs.config).page("reader", column="industry", brief_only=True)
+        assert [item.title for item in feed.items] == ["太阳制药完成收购欧加隆"]
+
     def test_deepseek_editorial_queue(self):
         service = self.jobs
         service.config = Configuration(Settings.model_validate({
@@ -170,8 +239,14 @@ class ProductionTests(unittest.TestCase):
 
     def test_backfill_refreshes_published_citation_without_notifying_readers(self):
         from radar_backend.storage import (
-            Content, ContentCitation, ContentRevision, DocumentChange, DocumentReceipt,
-            Notification, NotificationOutbox, UpstreamCardState,
+            Content,
+            ContentCitation,
+            ContentRevision,
+            DocumentChange,
+            DocumentReceipt,
+            Notification,
+            NotificationOutbox,
+            UpstreamCardState,
         )
         from radar_backend.upstream import extract_cards
 
@@ -216,7 +291,7 @@ class ProductionTests(unittest.TestCase):
             assert session.scalar(sa.select(Notification.kind)) == "withdrawal"
 
     def test_feedback_outbox_idempotent_retry(self):
-        from radar_backend.card_feedback import queue_feedback, reserve, done
+        from radar_backend.card_feedback import done, queue_feedback, reserve
         from radar_backend.storage import CardFeedbackDelivery, Content, ContentCitation, ContentRevision
         db=self.jobs.db
         cid=str(uuid4())
@@ -246,9 +321,10 @@ class ProductionTests(unittest.TestCase):
 
     def test_backfill_excluded_from_ack_and_live_rank(self):
         from unittest.mock import patch
+
+        from radar_backend.card_contract import CARD_V13
         from radar_backend.storage import UpstreamCardState
         from radar_backend.sync import cursor_state
-        from radar_backend.card_contract import CARD_V13
         db = self.jobs.db
         base = dict(card(1), column_rank=5)
         historical = dict(card(2),schema_version=CARD_V13,_backfill=True)
@@ -447,8 +523,8 @@ class ProductionTests(unittest.TestCase):
 
     def test_home_subtags_and_cursor(self):
         from radar_backend.navigation import HOME_COLUMNS
-        from radar_backend.storage import Content, ContentCitation, ContentRevision
         from radar_backend.services import ContentService
+        from radar_backend.storage import Content, ContentCitation, ContentRevision
 
         service = ContentService(self.jobs.db, self.jobs.config)
         labels = [(c["column_code"], subtag) for c in HOME_COLUMNS for subtag in c["labels"]]

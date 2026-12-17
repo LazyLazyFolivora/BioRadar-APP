@@ -12,6 +12,7 @@ from .card_contract import BEIJING
 from .content_moderation import ModerationHold
 from .errors import PipelineError
 from .frontline import FRONTLINE, is_lead
+from .navigation import TOPIC_ALIASES
 from .publication import check_platform_brief_auto_approval, check_verified_cards
 from .runtime_config import configuration_snapshot
 from .storage import (
@@ -24,7 +25,6 @@ from .storage import (
     UpstreamCardState,
     now,
 )
-from .navigation import TOPIC_ALIASES
 from .sync import acknowledge, cursor_state, http_updates, ingest_page, upstream_namespace
 from .upstream import digest, extract_cards
 
@@ -407,10 +407,14 @@ async def run_cycle(jobs):
         if settings.editorial_ack and not result["is_preview"] and result["committed_seq"] > seq:
             await acknowledge(jobs.db, settings, None, consumer, result["committed_seq"])
         if not result["has_more"]:
+            from .direct_cards import backfill as backfill_direct_cards
+
+            direct = await asyncio.to_thread(backfill_direct_cards, jobs.db, namespace)
             ids = await asyncio.to_thread(enqueue, jobs, namespace)
             log.info(
-                "editorial_cycle committed_seq=%s submitted=%s jobs=%s",
+                "editorial_cycle committed_seq=%s direct=%s submitted=%s jobs=%s",
                 result["committed_seq"],
+                direct,
                 len(ids),
                 ids,
             )

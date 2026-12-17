@@ -48,13 +48,16 @@ def check_publication(session, content, settings, *, automatic=False, acknowledg
             ContentCitation.revision == content.current_revision,
         )
     ).all()
+    direct = ((revision.document_json or {}).get("direct_card") or {}) if revision else {}
     if not job:
         reuse = session.get(ContentReuse, content.id)
         if reuse:
             job = session.scalar(select(GenerationJob).where(
                 GenerationJob.result_content_id == reuse.source_content_id,
                 GenerationJob.status == "succeeded"))
-    if not job or not citations or not revision.coverage_json.get("review", {}).get("supported"):
+    if not citations or (not direct and (
+        not job or not revision.coverage_json.get("review", {}).get("supported")
+    )):
         raise HTTPException(409, "生成或证据核验未完成，不能发布")
     if settings.environment == "production" and content.is_demo:
         raise HTTPException(409, "演示内容不能在生产环境发布")
@@ -62,17 +65,33 @@ def check_publication(session, content, settings, *, automatic=False, acknowledg
         revision.title, revision.summary, revision.body, automatic=automatic,
         review_medical=job.input_json.get("config", {}).get("policy", {}).get("review_medical_phrases", False))
     # The platform preset gate is separate from the user editorial allowlist.
-    if automatic and job.owner_user_id is None and content.source == "platform" and content.kind == "brief":
+    if automatic and job and job.owner_user_id is None and content.source == "platform" and content.kind == "brief":
         check_platform_brief_auto_approval([c.snapshot_json for c in citations],
                                            job.result_json.get("review") or {}, is_demo=content.is_demo)
     from pydantic import ValidationError
 
     from .config import Skill
+    from .direct_cards import BLOCKING_VERIFY
     from .errors import PipelineError
     from .frontline import manual_frontline
     from .generation import Evidence, validate_draft
     from .schemas import Draft
     from .storage import UpstreamCardState
+
+    if direct:
+        try:
+            assert_current_materials(session, [c.snapshot_json for c in citations])
+            card = citations[0].snapshot_json
+            if (
+                len(citations) != 1
+                or card.get("is_preview")
+                or card.get("parse_gate_blocked")
+                or card.get("verification_status") in BLOCKING_VERIFY
+            ):
+                raise HTTPException(409, "上游成品卡已失效，不能发布")
+        except PipelineError as exc:
+            raise HTTPException(409, "上游成品卡已更新，请刷新后重试") from exc
+        return
 
     frontline = manual_frontline(job.input_json)
     if frontline:

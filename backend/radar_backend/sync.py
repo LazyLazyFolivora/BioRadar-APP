@@ -229,6 +229,10 @@ def ingest_page(db, namespace, consumer_id, since_seq, payload):
                     state.revision = str(card["revision"])
                     state.event_time = event_timestamp(card.get("event_time"))
                     state.column_code = card.get("column_code")
+            if not notice and not state.blocked:
+                from .direct_cards import sync_card
+
+                sync_card(session, card, namespace)
             # A published direct-query card may predate this consumer's first pull.
             # Compare each citation even if no local state existed for the card.
             citations = session.scalars(
