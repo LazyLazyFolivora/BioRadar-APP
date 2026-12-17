@@ -224,14 +224,12 @@ export function mountWorkbench(ui) {
       '<text x="78" y="104" font-size="13">BioRadar APP</text>' +
       '</g></svg>');
     images.forEach(img => { img.src = placeholder; });
-    if (gateway.connected) {
-      gateway.request('app/download-qr', { binary: true, authenticated: false }).then(blob => {
-        if (blob?.type?.startsWith('image/')) {
-          const url = URL.createObjectURL(blob);
-          images.forEach(img => { img.src = url; });
-        }
-      }).catch(() => { /* 接口不可用，保留占位 */ });
-    }
+    gateway.request('app/download-qr', { binary: true, authenticated: false }).then(blob => {
+      if (blob?.type?.startsWith('image/')) {
+        const url = URL.createObjectURL(blob);
+        images.forEach(img => { img.src = url; });
+      }
+    }).catch(() => { /* 接口不可用，保留占位 */ });
   }
   loadAppQr();
   function bindAccountAppCard() {
