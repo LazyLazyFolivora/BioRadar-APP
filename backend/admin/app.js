@@ -27,6 +27,8 @@ Object.assign(names,{featured:'官方精选',dashboard:'态势看板'});
 Object.assign(names,{feedback:'用户反馈',calendar:'日历同步'});
 Object.assign(names,{appupdates:'安卓版本'});
 Object.assign(descriptions,{appupdates:'上传 APK、配置当前发布版本与更新说明。'});
+Object.assign(names,{journals:'智库月报'});
+Object.assign(descriptions,{journals:'上传 PDF 并发布到网页端的智库月报。'});
 Object.assign(descriptions,{featured:'管理 App 专题页的推荐入口、展示顺序和内容来源。',dashboard:'维护看板数据与展示属性，发布到内存缓存供 App 获取。'});
 Object.assign(descriptions,{feedback:'查看移动端提交的意见和文章问题。',calendar:'查看历史月份回填进度、各数据源的同步时间与覆盖范围。'});
 Object.assign(descriptions,{usercontents:'查看用户原稿，审核是否公开。审核不影响本人阅读自己的结果。',publicationrules:'按用户和内容类型配置免人工审核；仅对启用后提交的新任务生效。'});
@@ -73,7 +75,9 @@ async function api(path,options={}) {
     }});
   } catch {throw new Error("无法连接后台服务，请检查服务是否正在运行。");}
   let data;
-  try {data=await response.json();}catch{throw new Error("服务返回异常，请稍后重试。");}
+  try {data=await response.json();}catch{
+    throw new Error(response.status===413?"文件超过服务器的上传大小限制。":"服务返回异常，请稍后重试。");
+  }
   if(!response.ok){
     if(response.status===401 && !path.endsWith("/login")) signOut();
     const errors=data.data?.errors?.map(x=>x.field.join(".")+": "+x.message).join("；");
@@ -131,10 +135,10 @@ async function renderPage() {
     }
   }
   $("#page-title").textContent=names[page];$("#breadcrumb").textContent=names[page];$("#page-description").textContent=descriptions[page];
-  $("#page-eyebrow").textContent={overview:"WORKSPACE",contents:"EDITORIAL REVIEW",usercontents:"USER CONTENT",publicationrules:"PUBLICATION RULES",presets:"RESEARCH PROGRAMS",library:"TOPIC LIBRARY",jobs:"GENERATION TASKS",skills:"RESEARCH METHODS",settings:"CONFIGURATION",audit:"AUDIT LOG",featured:"FEATURED TOPICS",feedback:"FEEDBACK",calendar:"CALENDAR"}[page];
+  $("#page-eyebrow").textContent={overview:"WORKSPACE",contents:"EDITORIAL REVIEW",usercontents:"USER CONTENT",publicationrules:"PUBLICATION RULES",presets:"RESEARCH PROGRAMS",library:"TOPIC LIBRARY",jobs:"GENERATION TASKS",skills:"RESEARCH METHODS",settings:"CONFIGURATION",audit:"AUDIT LOG",featured:"FEATURED TOPICS",feedback:"FEEDBACK",calendar:"CALENDAR",journals:"JOURNALS"}[page];
   const host=$("#page-content");clear(host,el("div",{class:"loading"},"正在加载…"));
   try{
-    const view=await ({overview:overview,contents:contents,usercontents:userContents,publicationrules:publicationRules,presets:presets,library:library,jobs:jobs,skills:skills,settings:settings,audit:audit,featured:()=>featuredEditor(),dashboard:()=>DashboardEditor.render(),appupdates:()=>AppReleases.render(),feedback:readerFeedback,calendar:calendarStatus}[page])();
+    const view=await ({overview:overview,contents:contents,usercontents:userContents,publicationrules:publicationRules,presets:presets,library:library,jobs:jobs,skills:skills,settings:settings,audit:audit,featured:()=>featuredEditor(),dashboard:()=>DashboardEditor.render(),appupdates:()=>AppReleases.render(),feedback:readerFeedback,calendar:calendarStatus,journals:journalPublishing}[page])();
     if(version===pageVersion)clear(host,view);
   }catch(error){
     if(version===pageVersion)clear(host,el("div",{class:"error-panel",role:"alert"},el("strong",{},"加载失败"),el("p",{},error.message),button("重新加载",()=>renderPage())));
@@ -142,6 +146,60 @@ async function renderPage() {
 }
 function panel(title,description,body,action) {
   return el("section",{class:"panel"},el("div",{class:"panel-header"},el("div",{},el("h2",{},title),description?el("p",{},description):null),action),body);
+}
+async function journalPublishing() {
+  const catalog = await api('/journals');
+  if (!catalog.configured) {
+    return panel('上传并发布', '', empty('尚未配置发布目录',
+      '请在服务端设置 RADAR_INSIGHT_REPORTS_DIR，并确保网关服务账号能够读写该目录。'));
+  }
+  const month = el('input', {type:'month', required:true});
+  const title = el('input', {type:'text', maxlength:200, required:true});
+  const picker = el('input', {type:'file', accept:'application/pdf,.pdf', required:true});
+  const status = el('p', {class:'muted', role:'status'});
+  const error = el('p', {class:'inline-error', role:'alert'});
+  const submit = el('button', {type:'submit', class:'primary'}, '上传并发布');
+  const label = (name, input) => el('label', {class:'field'}, el('span', {}, name), input);
+  const form = el('form', {class:'dashboard-form'},
+    label('刊期', month), label('刊物标题', title), label('PDF 文件', picker),
+    el('p', {class:'muted'}, '每月发布一期，单份 PDF 最大 ', catalog.max_pdf_bytes / (1024 * 1024), ' MiB。'),
+    status, error, el('div', {class:'form-actions'}, submit));
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    error.textContent = '';
+    const selected = picker.files[0];
+    const issueTitle = title.value.trim();
+    if (!issueTitle || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month.value) || !selected) {
+      error.textContent = '请填写刊期、标题并选择 PDF。';
+      return;
+    }
+    if (selected.size > catalog.max_pdf_bytes) {
+      error.textContent = '所选 PDF 超过上传大小限制。';
+      return;
+    }
+    if (!confirm('确认将「' + issueTitle + '」发布为 ' + month.value + ' 月报？发布后登录用户可阅读。')) return;
+    const query = new URLSearchParams({month:month.value, title:issueTitle});
+    submit.disabled = true;
+    status.textContent = '正在上传 PDF 并发布…';
+    try {
+      await api('/journals?' + query, {
+        method:'POST', body:selected, headers:{'Content-Type':'application/pdf'}
+      });
+      if (page === 'journals' && form.isConnected) {
+        toast('月报已发布。');
+        await renderPage();
+      }
+    } catch (failure) {
+      error.textContent = failure.message;
+    } finally {
+      submit.disabled = false;
+      status.textContent = '';
+    }
+  });
+  const published = catalog.issues.length ? table(['刊期','刊物标题'], catalog.issues.map(issue => [issue.month,issue.title])) :
+    empty('暂无已发布月报', '发布后会列在这里。');
+  return el('div', {}, panel('上传并发布', '', form), panel('已发布月报', '', published));
 }
 function empty(title,message,action) {return el("div",{class:"empty"},el("strong",{},title),el("p",{},message),action);}
 function keyline(title,value) {return el("div",{class:"keyline"},el("span",{},title),el("strong",{},value));}

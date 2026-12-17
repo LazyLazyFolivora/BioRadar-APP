@@ -1072,5 +1072,46 @@
         "title": "GLP-1 receptor agonism in metabolic dysfunction-associated steatohepatitis"
       }
     ]
+  },
+  "research": {
+    "topics": [
+      {
+        "topic_id": "app-42",
+        "title": "ADC 新药临床进展月度跟踪",
+        "prompt": "持续跟踪 ADC 新药的临床进展，每月汇总一次",
+        "visibility": "private",
+        "trigger": { "period": "monthly" },
+        "next_run_at": "2026-12-20T08:00:00+08:00"
+      }
+    ],
+    "jobs": [
+      { "job_id": "43", "status": "running", "question": "GLP-1 代谢赛道竞争格局" }
+    ],
+    "brief": {
+      "title": "ADC 领域竞争格局与临床进展",
+      "subtitle": "行业观察 · 公开资料整理",
+      "as_of_date": "2026-12-15",
+      "summary": "【核心提要】全球 ADC 赛道进入密集临床读出期，2026 年四季度有 6 项关键 III 期数据待读出；国产 ADC 在 HER2、TROP2、CLDN18.2 三大靶点上形成梯队，授权出海交易总额突破 300 亿美元。",
+      "answer_blocks": [
+        {
+          "heading": "竞争格局",
+          "text": "截至 2026 年 12 月，全球已有 15 款 ADC 获批上市。[W1] 国产 ADC 占据其中 4 席，集中布局 HER2、TROP2、CLDN18.2 三大靶点。[W2]"
+        },
+        {
+          "heading": "临床进展",
+          "text": "四季度进入数据读出的关键窗口：\n| 公司 | 药物 | 靶点 | 读出节点 |\n| --- | --- | --- | --- |\n| 恒瑞 | SHR-8068 | CLDN18.2 | 2026Q4 |\n| 科伦博泰 | SKB264 | TROP2 | 2026Q4 |"
+        },
+        {
+          "heading": "交易与授权",
+          "text": "2026 年国产 ADC 出海交易 12 笔，涉及总金额 128 亿美元，其中最高单笔首付款 2.6 亿美元。P1"
+        }
+      ],
+      "citations": [
+        { "ref_id": "W1", "label": "全球 ADC 获批清单（2026-12）", "version_id": "vid_ctr20254313" },
+        { "ref_id": "W2", "label": "国产 ADC 管线进展盘点", "source_url": "https://example.com/adc-review" }
+      ],
+      "internet_context": [],
+      "coverage_statement": "以上内容基于已获取的公开资料整理，未覆盖全部在研管线，结论不构成投资建议。"
+    }
   }
 }

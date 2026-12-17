@@ -1,5 +1,5 @@
 import { createDailyApi } from './daily-api.mjs';
-import { mountWorkbench } from './workbench.mjs?v=20261215-home-copy';
+import { mountWorkbench } from './workbench.mjs?v=20261217-askph';
 import { cardEvidenceIds, collectIssues, organizeReport, periodBounds, reportPeriods, summarizeReport } from './report-periods.mjs';
 import { createReportWizard } from './report-wizard.mjs?v=20261215-dev-sync';
 
@@ -201,12 +201,13 @@ function renderIssue(envelope, period) {
         link.setAttribute('aria-label', '查看参考文献 ' + number);
         return link;
       });
+      const firstNumber = evidenceRefs.size ? references.get([...evidenceRefs][0]).number : null;
       const row = node('section', 'report-passage',
         node('div', 'report-card-top', node('h3', '', card.title), bookmark(card, card.issueDate ?? issue.date)),
         card.summary && node('p', 'report-analysis', card.summary, ...citations),
         node('p', 'prov', sourceLine(card), card.issueDate ? ' · 收录 ' + card.issueDate : '',
           ...(card.summary ? [] : citations)),
-        button('查看证据', 'report-card-title', open));
+        button(firstNumber != null ? '[' + firstNumber + ']' : '查看证据', 'report-card-title', open));
       section.append(row);
     }
     if (!field.cards.length) section.append(node('p', 'report-empty prov', '本期暂无收录'));

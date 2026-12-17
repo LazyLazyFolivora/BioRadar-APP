@@ -13,7 +13,7 @@ export function mountPublicPages({ demo, gateway, node, onLogin }) {
   const submit = find('#loginBtn');
   const status = find('#loginStatus');
   const peek = find('#peekBtn');
-  let next = '#/app/daily';
+  let next = '#/app/pulse';
   let loginTask;
   let page, holdingsTimer, holdingsRequest;
   const holdings = [...home.querySelectorAll('[data-holding]')];
@@ -47,7 +47,6 @@ export function mountPublicPages({ demo, gateway, node, onLogin }) {
       if (holdingsRequest === controller) holdingsRequest = undefined;
     }
   }
-  document.addEventListener('visibilitychange', refreshHoldings);
 
   find('#homeDomains').replaceChildren(...content.domains.map(domain =>
     node('article', 'domcard', node('h3', '', domain.name),
@@ -56,6 +55,7 @@ export function mountPublicPages({ demo, gateway, node, onLogin }) {
     node('article', 'engrow', node('span', 'n', name), node('span', 'r', role), node('span', 'd', detail))));
 
   observeHomeAnimations();
+  document.addEventListener('visibilitychange', refreshHoldings);
 
   home.addEventListener('click', event => {
     const section = event.target.closest('[data-scroll]');
@@ -113,7 +113,8 @@ export function mountPublicPages({ demo, gateway, node, onLogin }) {
   });
 
   return hash => {
-    const appRoute = /^#\/app(?:\/[a-z]+)?$/.test(hash) || /^#\/app\/(?:pulse|radar)\/[^/?#]+$/.test(hash);
+    const appRoute = /^#\/app(?:\/[a-z]+)?$/.test(hash) || /^#\/app\/(?:pulse|radar)\/[^/?#]+$/.test(hash)
+      || /^#\/app\/topics\/research\/[^/?#]+$/.test(hash);
     const allowed = gateway.connected || demo;
     if (appRoute && !allowed) {
       next = hash;
@@ -127,8 +128,13 @@ export function mountPublicPages({ demo, gateway, node, onLogin }) {
     if (screen === 'home') {
       if (!background.hasAttribute('src')) background.src = background.dataset.radarSrc;
       document.title = 'BioRadar · 生物医药情报系统';
+      void refreshHoldings();
+      holdingsTimer = window.setInterval(refreshHoldings, 300000);
     } else {
       background.removeAttribute('src');
+      window.clearInterval(holdingsTimer);
+      holdingsRequest?.abort();
+      holdingsRequest = undefined;
     }
     if (screen === 'login') document.title = '登录 · BioRadar';
     if (screen !== page) {

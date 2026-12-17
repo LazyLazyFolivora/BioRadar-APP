@@ -540,6 +540,16 @@ server {{
     server_name {https["domain"]};
     ssl_certificate {https["certificate"]};
     ssl_certificate_key {https["certificate_key"]};
+    location = /api/v1/admin/journals {{
+        client_max_body_size 25m;
+        proxy_request_buffering off;
+        proxy_http_version 1.1;
+        proxy_pass http://127.0.0.1:{port};
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_read_timeout 180s;
+    }}
     location = /api/v1/admin/app-updates/apks {{
         client_max_body_size {c.get("app_updates", {}).get("max_apk_mb", 256)}m;
         client_body_timeout 600s;
