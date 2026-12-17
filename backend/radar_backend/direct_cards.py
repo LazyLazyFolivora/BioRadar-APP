@@ -15,6 +15,7 @@ from .storage import (
     ContentCitation,
     ContentRevision,
     UpstreamCardState,
+    UpstreamEvent,
     new_id,
     now,
 )
@@ -48,7 +49,9 @@ def _normal(card: dict) -> dict | None:
     return extracted[0] if extracted else None
 
 
-def _publish_time(card: dict) -> datetime:
+def _publish_time(card: dict, received_at: datetime | None = None) -> datetime:
+    if received_at is not None:
+        return received_at
     topic = card.get("topic_fields") if isinstance(card.get("topic_fields"), dict) else {}
     for value in (topic.get("published_at"), card.get("event_time"), card.get("as_of")):
         parsed = event_timestamp(value)
@@ -325,6 +328,22 @@ def sync_card(session, raw: dict, namespace: str) -> str:
     if not projected:
         return "skipped"
     card = {**projected["card"], "upstream_namespace": namespace}
+    seq = card.get("seq")
+    received_at = (
+        session.scalar(
+            select(UpstreamEvent.received_at)
+            .where(
+                UpstreamEvent.namespace == namespace,
+                UpstreamEvent.is_preview.is_(False),
+                UpstreamEvent.seq == seq,
+            )
+            .limit(1)
+        )
+        if isinstance(seq, int)
+        else None
+    )
+    if received_at is not None:
+        projected["published_at"] = received_at
     projected = {**projected, "card": card}
     existing = _linked(session, namespace, card["card_id"])
     if existing:
@@ -344,6 +363,9 @@ def sync_card(session, raw: dict, namespace: str) -> str:
             session.add(_citation_for(content.id, revision, card))
             return "upgraded"
         if document["direct_card"].get("card_revision") == card.get("card_revision"):
+            if content.published_at != projected["published_at"]:
+                content.published_at = projected["published_at"]
+                return "updated"
             return "unchanged"
         if content.status not in {"draft", "published"}:
             return "unchanged"

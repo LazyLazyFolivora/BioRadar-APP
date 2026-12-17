@@ -229,7 +229,7 @@ class ProductionTests(unittest.TestCase):
             assert latest.document_json["direct_card"]["kind"] == "upstream_direct"
 
     def test_complete_fact_card_is_published_directly_without_secondary_generation(self):
-        from radar_backend.storage import Content, ContentCitation, ContentRevision
+        from radar_backend.storage import Content, ContentCitation, ContentRevision, UpstreamEvent
 
         jobs = self.jobs
         namespace = upstream_namespace(jobs.config.settings)
@@ -252,7 +252,9 @@ class ProductionTests(unittest.TestCase):
             content = session.scalar(sa.select(Content))
             revision = session.scalar(sa.select(ContentRevision))
             citation = session.scalar(sa.select(ContentCitation))
+            event = session.scalar(sa.select(UpstreamEvent))
             assert content.status == "published"
+            assert content.published_at == event.received_at
             assert revision.title == "完整成品卡标题"
             assert "底座已经生成完整的中文正文" in revision.body
             assert citation.snapshot_json["mining"]["grilling_assessment"]
