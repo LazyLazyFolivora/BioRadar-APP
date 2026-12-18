@@ -62,3 +62,12 @@ python -m http.server 8080 --bind 127.0.0.1 --directory frontend/web
 | GET `daily/evidence/:id` | `{ status, coverageStatement?, evidence: { id, label?, capturedAt?, disclosedAt?, locator?, sha256?, excerpt?, snapshotUrl?, url? } \| null }` |
 
 `status` 支持 `normal`、`partial_coverage`、`unresolved`、`ambiguous`。栏目为 `{ title, cards }`。卡片必需字段为 `id`、`title` 和 `summary`；可选字段及日期精度、事实引证和对照格式可查看 `daily-fixture.mjs`。版本或字段缺失时页面显示已提供的部分。样例数据与正式读取模式分开。
+## 校园统一身份认证（网页）
+
+网页与 Android 复用移动网关。登录调用 POST `auth/school`，提交 `portal_token`，续期和退出分别调用 `auth/refresh`、`auth/logout`。学校凭据仅用于兑换。BioRadar 访问和续期凭据保存在当前标签页的 sessionStorage 中，退出后清除。不要将学校凭据放入 URL、日志或配置。
+
+校园入口默认关闭。启用前需确认生产网关已启用校园登录、网页与网关同源 HTTPS，且校方已提供能向 BioRadar 交接身份的授权页面。普通学校登录页不能替代该页面。
+
+以下为网页端预留的交接约定，尚未确认校方支持。将校方确认的 https://i.cpu.edu.cn 下的交接页面地址填入 index.html 的 bioradar-campus-bridge。网页打开新窗口并附带一次性 state。交接页面需校验应用白名单，仅向指定的 BioRadar 来源发送 postMessage，消息结构为 {type: "bioradar.school", state, portal_token}。网页同时检查学校来源、窗口引用和本次 state。不可用通配符作为目标来源。若学校仅提供 CAS ticket 或 OIDC code，不得将其直接作为 portal_token 使用。
+
+上线验收需使用真实校园账号检查认证、取消、回到原栏目、刷新、续期、设备注销，并核对同一学工号与移动端的用户标识一致。

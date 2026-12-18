@@ -4,12 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="bioradar-mobile-api" content="/api/v1/mobile/">
+  <meta name="bioradar-campus-bridge" content="">
   <title>洞察报告 · BioRadar</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&amp;display=swap">
-  <link rel="stylesheet" href="design.css?v=20261217-pill3">
-  <link rel="stylesheet" href="daily.css?v=20261217-askbar8">
+  <link rel="stylesheet" href="design.css?v=20261218-globe">
+  <link rel="stylesheet" href="daily.css?v=20261218-news-sections">
   <script src="vendor/markdown-it.min.js"></script>
-  <script type="module" src="app.mjs?v=20261217-askph"></script>
+  <script type="module" src="app.mjs?v=20261218-news-sections"></script>
 </head>
 <body>
 <svg width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden"><symbol id="bioradar-wordmark" viewBox="-5 -6 356 74" overflow="visible"><g fill="none" stroke="currentColor" style="stroke-width:var(--wordmark-stroke,6.4)" stroke-linecap="round" stroke-linejoin="round">
@@ -176,6 +177,7 @@
       <h2>登录</h2>
       <p class="login__intro">进入 BioRadar 工作台</p>
       <form class="login__form" id="loginForm" novalidate>
+        <button type="button" id="campusLogin" class="btn" hidden>校园统一身份认证</button>
         <div class="field" id="fAccount">
           <label for="inAccount">账号</label>
           <input id="inAccount" type="text" autocomplete="username" />
