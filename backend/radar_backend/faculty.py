@@ -10,6 +10,21 @@ from sqlalchemy import select
 from .schemas import Envelope
 from .storage import CampusDeviceSession, FacultySummary, ReaderProfile
 
+RADAR_METRICS = ("achievement", "undergrad", "graduate_hours", "other", "total_contract", "total_receipt")
+
+
+def _percentiles(values, rows):
+    """Percentage of other recorded scores strictly below this teacher's score."""
+    result = {}
+    for key in RADAR_METRICS:
+        if key not in values:
+            continue
+        scores = [row["values"][key] for row in rows if key in row["values"]]
+        if len(scores) > 1:
+            lower = sum(score < values[key] for score in scores)
+            result[key] = round(100 * lower / (len(scores) - 1), 2)
+    return result
+
 
 def can_view_faculty(session, settings, device: CampusDeviceSession) -> bool:
     """Prototype filter matching the app's display name. Nicknames are self-editable."""
@@ -42,6 +57,9 @@ def dashboard(session, query):
         if query.major and query.major not in subjects:
             continue
         rows.append(dict(id=key, name=name, department=dept, majors=subjects, values=values))
+    # Compare unrounded ledger scores before searching names or paginating.
+    selected = [str(i) for i in query.selected]
+    percentiles = {r["id"]: _percentiles(r["values"], rows) for r in rows if r["id"] in selected}
     metric = query.metric
     rows.sort(key=lambda r: (metric not in r["values"], -r["values"].get(metric, 0), r["name"], r["id"]))
     previous, rank = None, None
@@ -56,8 +74,7 @@ def dashboard(session, query):
             totals[key] = totals.get(key, 0) + amount
             maxima[key] = max(maxima.get(key, amount), amount)
         row["values"] = {k: v / 100_000_000 for k, v in values.items()}
-    selected = [str(i) for i in query.selected]
-    chosen = {r["id"]: r.copy() for r in rows if r["id"] in selected}
+    chosen = {r["id"]: dict(r, percentiles=percentiles[r["id"]]) for r in rows if r["id"] in selected}
     if chosen:
         for key, portrait in session.execute(select(table.id, table.portrait).where(table.id.in_(chosen.keys()))):
             chosen[key]["portrait"] = portrait

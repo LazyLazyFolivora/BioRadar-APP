@@ -64,6 +64,42 @@ class FacultyTests(unittest.TestCase):
             client.post(PREFIX + "/me/profile", json={"nickname": "其他昵称"}).raise_for_status()
             self.assertEqual(client.post(path, json={}).status_code, 403)
 
+    def test_radar_percentiles_use_other_recorded_teachers_in_scope(self):
+        settings = self.settings.model_copy(update={"campus_login_enabled": True, "faculty_viewers": ["授权甲"]})
+        with self.db.session.begin() as session:
+            people = []
+            for i, score in enumerate([0, 4, 4, 1000, None, 1, 2]):
+                values = {} if score is None else {"achievement": score * 100_000_000}
+                if i == 1:
+                    values["undergrad"] = 300_000_000
+                person = FacultySummary(name=f"教师{i}", department="其他" if i == 6 else "院部",
+                                        majors=["乙" if i == 5 else "甲"],
+                                        periods={"all": values, "2026": {"achievement": i * 100_000_000}})
+                session.add(person)
+                people.append(person)
+            session.flush()
+            ids = [person.id for person in people]
+        with TestClient(create_app(settings, self.db), base_url="https://testserver") as client:
+            self.assertTrue(self.login(client, "授权甲", "cpu:allowed"))
+            query = dict(department="院部", major="甲", search="教师4", page=2, metric="undergrad")
+
+            def selected(a, b):
+                body = dict(query, selected=[ids[a], ids[b]])
+                data = client.post(PREFIX + "/faculty/overview", json=body).json()["data"]
+                self.assertEqual(data["items"], [])
+                return data["selected"]
+
+            first, tied = selected(1, 2)
+            self.assertEqual(first["values"], {"achievement": 4, "undergrad": 3})
+            self.assertEqual(first["percentiles"], {"achievement": 33.33})
+            self.assertEqual(tied["percentiles"], first["percentiles"])
+            zero, top = selected(0, 3)
+            self.assertEqual(zero["percentiles"], {"achievement": 0})
+            self.assertEqual(top["percentiles"], {"achievement": 100})
+            self.assertEqual(selected(4, 1)[0]["percentiles"], {})
+            query["period"] = "2026"
+            self.assertEqual(selected(1, 2)[0]["percentiles"], {"achievement": 25})
+
     def test_campus_permission_pagination_and_minimal_response(self):
         viewers = ["授权甲", "授权乙", "授权丙"]
         settings = self.settings.model_copy(update={"campus_login_enabled": True, "faculty_viewers": viewers})
