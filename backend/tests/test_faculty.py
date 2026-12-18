@@ -1,0 +1,85 @@
+import os
+import unittest
+from unittest.mock import patch
+
+import test_library
+from fastapi.testclient import TestClient
+
+from radar_backend.api import create_app
+from radar_backend.import_faculty import summaries
+from radar_backend.storage import FacultySummary
+
+PREFIX = "/api/v1/mobile"
+
+
+class LedgerTests(unittest.TestCase):
+    def test_fixed_hours_primary_department_and_shared_credit(self):
+        data = {
+            "people": [{"key": key, "name": key, "unresolved": key == "pending"}
+                       for key in ("A", "B", "pending")],
+            "major_roster": {"people": {}, "majors": {}}, "finance_view": {"vertical_basis": "project"},
+            "primary_departments": {"people": {"A": {"department": "院系"}}}, "portraits": {},
+            "records": [
+                dict(k="A", m="graduate_hours", n=500, y=None),
+                dict(k="A", m="undergrad", n=None, y=2025),
+                dict(k="A", m="receipt", n=42, y=2025, kind="vertical"),
+                dict(k="A", m="contract", n=30, y=2021), dict(k="A", m="project", n=20, y=2026),
+                dict(k="pending", m="contract", n=100, y=2021),
+            ],
+            "collaborations": [dict(contributors=["A", "B"], y=2025, n=123)],
+        }
+        a, b = summaries(data)
+        self.assertEqual(a.department, "院系")
+        self.assertEqual(a.periods["all"]["total_contract"], 50)
+        self.assertEqual(a.periods["2021-2025"], dict(h_contract=30, total_contract=30, graduate_hours=500,
+                                                    v_receipt=42, total_receipt=42))
+        self.assertEqual(a.periods["2026"], dict(v_contract=20, total_contract=20, graduate_hours=500))
+        self.assertEqual(b.periods, {"all": {}, "2021-2025": {}})
+
+
+@unittest.skipUnless(os.environ.get("RADAR_TEST_DATABASE_URL"), "requires isolated PostgreSQL")
+class FacultyTests(unittest.TestCase):
+    setUp = test_library.LibraryTests.setUp
+    tearDown = test_library.LibraryTests.tearDown
+
+    def login(self, client, name, user_id):
+        identity = {"name": name, "user_id": user_id, "department": "测试"}
+        with patch("radar_backend.campus_auth.school_identity", return_value=identity):
+            response = client.post(PREFIX + "/auth/school", json={"portal_token": "fixture.school.signature"})
+        data = response.json()["data"]
+        client.headers["Authorization"] = "Bearer " + data["access_token"]
+        return data["capabilities"]["faculty"]
+
+    def test_campus_permission_pagination_and_minimal_response(self):
+        viewers = ["授权甲", "授权乙", "授权丙"]
+        settings = self.settings.model_copy(update={"campus_login_enabled": True, "faculty_viewers": viewers})
+        with self.db.session.begin() as session:
+            for i in range(22):
+                session.add(FacultySummary(name=f"教师{i:02}", department="测试学院", majors=["药理学"],
+                                           periods={"all": {"achievement": i * 100_000_000}}, portrait="photo"))
+        path = PREFIX + "/faculty/overview"
+        with TestClient(create_app(settings, self.db), base_url="https://testserver") as client:
+            self.assertEqual(client.post(path, json={}).status_code, 401)
+            self.assertFalse(self.login(client, "普通用户", "cpu:test"))
+            self.assertEqual(client.post(path, json={}).status_code, 403)
+            self.assertEqual(client.post(path, json={"name": viewers[0]}).status_code, 422)
+            client.post(PREFIX + "/me/profile", json={"nickname": viewers[0]}).raise_for_status()
+            self.assertEqual(client.post(path, json={}).status_code, 403)
+            for name in viewers:
+                self.assertTrue(self.login(client, name, "cpu:allowed"))
+                response = client.post(path, json={})
+                self.assertIn("no-store", response.headers["cache-control"])
+                data = response.json()["data"]
+                self.assertEqual(data["count"], 22)
+                self.assertEqual(len(data["items"]), 20)
+                self.assertNotIn("portrait", data["items"][0])
+                self.assertEqual(data["totals"]["achievement"], 231)
+                self.assertEqual(data["maxima"]["achievement"], 21)
+            key = data["items"][0]["id"]
+            result = client.post(path, json={"selected": [key], "search": "教师01"}).json()["data"]
+            self.assertEqual(result["selected"][0]["portrait"], "photo")
+            self.assertEqual(result["items"][0]["rank"], 21)
+            self.assertEqual(result["matches"], 1)
+            self.assertEqual(client.post(path, json={"period": "2026"}).json()["data"]["count"], 0)
+            self.assertEqual(client.post(path, json={"department": "其他"}).json()["data"]["count"], 0)
+            self.assertEqual(len(client.post(path, json={"page": 2}).json()["data"]["items"]), 2)

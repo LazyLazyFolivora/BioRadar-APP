@@ -348,6 +348,16 @@ class DocumentChange(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class FacultySummary(Base):
+    __tablename__ = "faculty_summaries"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(Text)
+    department: Mapped[str] = mapped_column(Text)
+    majors: Mapped[list] = mapped_column(JSONB)
+    periods: Mapped[dict] = mapped_column(JSONB)
+    portrait: Mapped[str | None] = mapped_column(Text)
+
+
 class Notification(Base):
     __tablename__ = "notifications"
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=new_id)

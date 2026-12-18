@@ -74,6 +74,7 @@ class Settings(BaseSettings):
     auth_users: dict[str, dict[str, str]] = Field(default_factory=dict)
     token_expire_seconds: int = Field(default=86400, ge=60, le=604800)
     campus_login_enabled: bool = False
+    faculty_viewers: list[str] = Field(default_factory=list, repr=False)
     cors_origins: list[str] = Field(default_factory=list)
     insight_reports_dir: Path | None = None
     fabric_ledger_path: Path | None = None

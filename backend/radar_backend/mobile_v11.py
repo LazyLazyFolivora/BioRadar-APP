@@ -861,4 +861,6 @@ def mobile_router(db, config, contents, topics):
                 },
             )
 
+    from .faculty import faculty_router
+    router.include_router(faculty_router(db, auth))
     return router

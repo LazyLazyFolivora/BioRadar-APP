@@ -94,7 +94,7 @@ def issue(device, refresh, settings, effective):
     return Envelope(data={
         "token": access, "access_token": access, "refresh_token": refresh,
         "expires_at": issued + ACCESS_SECONDS, "user": profile(device),
-        "capabilities": capabilities(settings, effective),
+        "capabilities": {**capabilities(settings, effective), "faculty": device.name in settings.faculty_viewers},
     })
 
 
