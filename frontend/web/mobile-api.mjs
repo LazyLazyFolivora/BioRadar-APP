@@ -17,13 +17,17 @@ export function createMobileGateway(configured, {
   if (!root.pathname.endsWith('/')) root.pathname += '/';
   const sessionKey = 'bioradar.mobile.session:' + root.href;
   let token, account, accountId, expiresAt, capabilities = {};
+  let refreshToken, renewing;
+  const campusAllowed = root.protocol === 'https:' && root.origin === new URL(pageUrl).origin;
 
   if (persistSession) {
     try {
       const saved = JSON.parse(sessionStorage.getItem(sessionKey));
       if (typeof saved?.token === 'string' && saved.token && typeof saved.account === 'string' &&
-          typeof saved.accountId === 'string' && Number.isFinite(saved.expiresAt) && saved.expiresAt > Date.now()) {
+          typeof saved.accountId === 'string' && Number.isFinite(saved.expiresAt) &&
+          (saved.expiresAt > Date.now() || (campusAllowed && saved.refreshToken))) {
         ({ token, account, accountId, expiresAt, capabilities } = saved);
+        if (campusAllowed) refreshToken = saved.refreshToken;
         capabilities ??= {};
       } else {
         sessionStorage.removeItem(sessionKey);
@@ -32,8 +36,52 @@ export function createMobileGateway(configured, {
   }
 
   function activeToken() {
-    if (expiresAt && expiresAt <= Date.now()) disconnect();
+    if (!refreshToken && expiresAt && expiresAt <= Date.now()) disconnect();
     return token;
+  }
+
+  function saveSession() {
+    if (!persistSession || !expiresAt) return;
+    try {
+      sessionStorage.setItem(sessionKey, JSON.stringify({ token, account, accountId, expiresAt, capabilities, refreshToken }));
+    } catch { /* The current tab still works when storage is unavailable. */ }
+  }
+
+  function acceptCampus(data) {
+    const access = data?.access_token || data?.token;
+    if (!access || !data.refresh_token || !data.user?.user_id ||
+        !Number.isFinite(data.expires_at) || data.expires_at * 1000 <= Date.now()) {
+      throw new GatewayError('校园登录会话无效，请重新登录。', 401);
+    }
+    token = access;
+    refreshToken = data.refresh_token;
+    expiresAt = data.expires_at * 1000;
+    accountId = String(data.user.user_id);
+    account = data.user.name || accountId;
+    capabilities = data.capabilities ?? {};
+    saveSession();
+  }
+
+  // Refresh tokens rotate. All concurrent feed and stream requests share one renewal.
+  async function sessionToken() {
+    if (!refreshToken || expiresAt > Date.now() + 60000) return activeToken();
+    if (!renewing) {
+      const previous = refreshToken;
+      const task = request('auth/refresh', { authenticated: false, body: { refresh_token: previous } })
+        .then(({ data }) => {
+          if (previous !== refreshToken) throw new DOMException('Session changed', 'AbortError');
+          acceptCampus(data);
+          return token;
+        }).catch(error => {
+          if (previous === refreshToken && error.status === 401) {
+            disconnect();
+            onSessionExpired?.();
+          }
+          throw error;
+        }).finally(() => { if (renewing === task) renewing = undefined; });
+      renewing = task;
+    }
+    return renewing;
   }
 
   async function request(path, { params, body, signal, key, binary, authenticated = true, timeout = 65000 } = {}) {
@@ -45,7 +93,7 @@ export function createMobileGateway(configured, {
     }
     const headers = { Accept: binary ? '*/*' : 'application/json', 'X-Client-Version': 'bioradar-web/1.2' };
     const hadToken = Boolean(token);
-    const requestToken = authenticated ? activeToken() : undefined;
+    const requestToken = authenticated ? await sessionToken() : undefined;
     if (authenticated && hadToken && !requestToken) {
       onSessionExpired?.();
       throw new GatewayError('登录已过期，请重新登录。', 401);
@@ -76,6 +124,7 @@ export function createMobileGateway(configured, {
   }
 
   function disconnect() {
+    refreshToken = renewing = undefined;
     token = account = accountId = expiresAt = undefined;
     capabilities = {};
     if (persistSession) {
@@ -90,7 +139,7 @@ export function createMobileGateway(configured, {
       }
     }
     const headers = { Accept: 'text/event-stream', 'X-Client-Version': 'bioradar-web/1.2' };
-    const requestToken = activeToken();
+    const requestToken = await sessionToken();
     if (requestToken) headers.Authorization = 'Bearer ' + requestToken;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     const timeoutSignal = AbortSignal.timeout(timeout);
@@ -139,6 +188,25 @@ export function createMobileGateway(configured, {
     get account() { return account; },
     get accountId() { return accountId; },
     get capabilities() { return capabilities; },
+    get campusAllowed() { return campusAllowed; },
+    get campusActive() { return Boolean(refreshToken); },
+    async loginSchool(portalToken, signal) {
+      if (!campusAllowed) throw new Error('校园登录需要同源 HTTPS 服务。');
+      const { data } = await request('auth/school', {
+        authenticated: false, body: { portal_token: portalToken }, signal
+      });
+      signal?.throwIfAborted();
+      disconnect();
+      acceptCampus(data);
+    },
+    async logoutSchool() {
+      if (renewing) await renewing;
+      if (!refreshToken) return;
+      await request('auth/logout', {
+        authenticated: false, body: { refresh_token: refreshToken }, timeout: 8000
+      });
+      disconnect();
+    },
     async login(username, password, signal) {
       disconnect();
       const { data } = await request('auth/login', { body: { username, password }, signal, authenticated: false });
@@ -150,11 +218,7 @@ export function createMobileGateway(configured, {
       capabilities = data.capabilities ?? {};
       if (Number.isFinite(data.expires_in) && data.expires_in > 0) {
         expiresAt = Date.now() + data.expires_in * 1000;
-        if (persistSession) {
-          try {
-            sessionStorage.setItem(sessionKey, JSON.stringify({ token, account, accountId, expiresAt, capabilities }));
-          } catch { /* The in-memory session is still active. */ }
-        }
+        saveSession();
       }
     },
     disconnect, request, stream

@@ -11,10 +11,70 @@ export function mountPublicPages({ demo, gateway, node, onLogin }) {
   const password = find('#inPassword');
   const form = find('#loginForm');
   const submit = find('#loginBtn');
+  const school = find('#campusLogin');
   const status = find('#loginStatus');
   const peek = find('#peekBtn');
   let next = '#/app/pulse';
   let loginTask;
+  const bridge = find('meta[name="bioradar-campus-bridge"]')?.content.trim();
+  if (!demo && gateway.campusAllowed && bridge) {
+    let endpoint;
+    try { endpoint = new URL(bridge); } catch { /* Unconfigured gateway. */ }
+    if (endpoint?.origin === 'https://i.cpu.edu.cn' && !endpoint.username && !endpoint.password) {
+      school.hidden = false;
+      school.addEventListener('click', async () => {
+        if (submit.disabled || school.disabled) return;
+        const task = loginTask = new AbortController();
+        const state = crypto.randomUUID();
+        const url = new URL(endpoint);
+        url.searchParams.set('state', state);
+        const popup = window.open(url, '_blank', 'popup,width=520,height=700');
+        if (!popup) {
+          status.textContent = '请允许弹出学校认证窗口后重试。';
+          return;
+        }
+        password.value = '';
+        school.disabled = submit.disabled = true;
+        status.textContent = '请在学校认证窗口中完成登录。';
+        try {
+          // Only accept the response from this attempt's school window.
+          const credential = await new Promise((resolve, reject) => {
+            const listener = event => {
+              const data = event.data;
+              if (event.source !== popup || event.origin !== endpoint.origin ||
+                  data?.type !== 'bioradar.school' || data.state !== state) return;
+              cleanup();
+              if (typeof data.portal_token !== 'string' || data.portal_token.length > 16384 ||
+                  !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(data.portal_token)) {
+                reject(new Error('学校未返回有效的认证凭据，请重试。'));
+              } else resolve(data.portal_token);
+            };
+            const stop = () => { cleanup(); reject(new Error('校园认证已取消或超时，请重新登录。')); };
+            const poll = setInterval(() => { if (popup.closed) stop(); }, 600);
+            const timer = setTimeout(stop, 180000);
+            function cleanup() {
+              clearInterval(poll);
+              clearTimeout(timer);
+              window.removeEventListener('message', listener);
+              task.signal.removeEventListener('abort', stop);
+              popup.close();
+            }
+            window.addEventListener('message', listener);
+            task.signal.addEventListener('abort', stop, { once: true });
+          });
+          task.signal.throwIfAborted();
+          status.textContent = '正在验证校园身份…';
+          await gateway.loginSchool(credential, task.signal);
+          onLogin();
+          location.hash = next;
+        } catch (error) {
+          if (!task.signal.aborted) status.textContent = error.message;
+        } finally {
+          if (loginTask === task) school.disabled = submit.disabled = false;
+        }
+      });
+    }
+  }
   let page, holdingsTimer, holdingsRequest;
   const holdings = [...home.querySelectorAll('[data-holding]')];
   const holdingsDate = find('#home-holdings-as-of');
@@ -104,7 +164,7 @@ export function mountPublicPages({ demo, gateway, node, onLogin }) {
     } catch (error) {
       if (!task.signal.aborted) {
         status.textContent = error.status === 404 && error.message.includes('身份网关')
-          ? '此网关由统一身份认证管理。当前网页尚未配置校园认证入口，请联系管理员。'
+          ? school.hidden ? '此网关由统一身份认证管理。当前网页尚未配置校园认证入口，请联系管理员。' : '请使用校园统一身份认证登录。'
           : error.message;
       }
     } finally {
@@ -114,6 +174,7 @@ export function mountPublicPages({ demo, gateway, node, onLogin }) {
 
   return hash => {
     const appRoute = /^#\/app(?:\/[a-z]+)?$/.test(hash) || /^#\/app\/(?:pulse|radar)\/[^/?#]+$/.test(hash)
+      || /^#\/app\/pulse\/column\/[a-z]+$/.test(hash)
       || /^#\/app\/topics\/research\/[^/?#]+$/.test(hash);
     const allowed = gateway.connected || demo;
     if (appRoute && !allowed) {
@@ -148,7 +209,7 @@ export function mountPublicPages({ demo, gateway, node, onLogin }) {
       }
       window.scrollTo(0, 0);
       if (screen === 'login') {
-        requestAnimationFrame(() => { if (!login.hidden) (demo ? submit : account).focus(); });
+        requestAnimationFrame(() => { if (!login.hidden) (demo ? submit : school.hidden ? account : school).focus(); });
       }
       else if (page === 'login') { loginTask?.abort(); password.value = ''; status.textContent = ''; }
       page = screen;
