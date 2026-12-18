@@ -8,7 +8,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from .schemas import Envelope
-from .storage import CampusDeviceSession, FacultySummary
+from .storage import CampusDeviceSession, FacultySummary, ReaderProfile
+
+
+def can_view_faculty(session, settings, device: CampusDeviceSession) -> bool:
+    """Prototype filter matching the app's display name. Nicknames are self-editable."""
+    nickname = session.scalar(select(ReaderProfile.nickname).where(ReaderProfile.user_id == device.user_id))
+    return ((nickname or "").strip() or device.name) in settings.faculty_viewers
 
 
 class FacultyQuery(BaseModel):
@@ -75,7 +81,7 @@ def faculty_router(db, auth):
             if claims.get("session_kind") != "campus":
                 raise HTTPException(403, "无权查看教师数据")
             device = session.get(CampusDeviceSession, claims["sid"])
-            if not device or device.user_id != claims["sub"] or device.name not in auth.settings.faculty_viewers:
+            if not device or device.user_id != claims["sub"] or not can_view_faculty(session, auth.settings, device):
                 raise HTTPException(403, "无权查看教师数据")
             return Envelope(data=dashboard(session, query))
 

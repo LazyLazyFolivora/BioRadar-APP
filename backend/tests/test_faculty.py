@@ -50,6 +50,20 @@ class FacultyTests(unittest.TestCase):
         client.headers["Authorization"] = "Bearer " + data["access_token"]
         return data["capabilities"]["faculty"]
 
+    def test_display_name_changes_apply_without_relogin(self):
+        settings = self.settings.model_copy(update={"campus_login_enabled": True, "faculty_viewers": ["示例甲"]})
+        path = PREFIX + "/faculty/overview"
+        with TestClient(create_app(settings, self.db), base_url="https://testserver") as client:
+            self.assertFalse(self.login(client, "测试教师", "cpu:sample"))
+            client.post(PREFIX + "/me/profile", json={"nickname": " 示例甲 "}).raise_for_status()
+            self.assertEqual(client.post(path, json={}).status_code, 200)
+            self.assertTrue(self.login(client, "测试教师", "cpu:sample"))
+            client.post(PREFIX + "/me/profile", json={"nickname": "示例甲老师"}).raise_for_status()
+            self.assertEqual(client.post(path, json={}).status_code, 403)
+            self.assertTrue(self.login(client, "示例甲", "cpu:another"))
+            client.post(PREFIX + "/me/profile", json={"nickname": "其他昵称"}).raise_for_status()
+            self.assertEqual(client.post(path, json={}).status_code, 403)
+
     def test_campus_permission_pagination_and_minimal_response(self):
         viewers = ["授权甲", "授权乙", "授权丙"]
         settings = self.settings.model_copy(update={"campus_login_enabled": True, "faculty_viewers": viewers})
@@ -63,8 +77,6 @@ class FacultyTests(unittest.TestCase):
             self.assertFalse(self.login(client, "普通用户", "cpu:test"))
             self.assertEqual(client.post(path, json={}).status_code, 403)
             self.assertEqual(client.post(path, json={"name": viewers[0]}).status_code, 422)
-            client.post(PREFIX + "/me/profile", json={"nickname": viewers[0]}).raise_for_status()
-            self.assertEqual(client.post(path, json={}).status_code, 403)
             for name in viewers:
                 self.assertTrue(self.login(client, name, "cpu:allowed"))
                 response = client.post(path, json={})

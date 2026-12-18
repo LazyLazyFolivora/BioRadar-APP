@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import delete, select
 from starlette.concurrency import run_in_threadpool
 
+from .faculty import can_view_faculty
 from .navigation import HOME_COLUMNS
 from .schemas import Envelope
 from .storage import CampusDeviceSession, LocalDeviceSession, now
@@ -85,7 +86,7 @@ def profile(device):
     return {"user_id": device.user_id, "name": device.name, "department": device.department}
 
 
-def issue(device, refresh, settings, effective):
+def issue(device, refresh, settings, effective, session):
     issued = int(now().timestamp())
     access = jwt.encode({
         "sub": device.user_id, "sid": device.id, "jti": device.access_id, "session_kind": "campus",
@@ -94,7 +95,7 @@ def issue(device, refresh, settings, effective):
     return Envelope(data={
         "token": access, "access_token": access, "refresh_token": refresh,
         "expires_at": issued + ACCESS_SECONDS, "user": profile(device),
-        "capabilities": {**capabilities(settings, effective), "faculty": device.name in settings.faculty_viewers},
+        "capabilities": {**capabilities(settings, effective), "faculty": can_view_faculty(session, settings, device)},
     })
 
 
@@ -118,7 +119,7 @@ def campus_router(db, config, auth):
                                          access_id=secrets.token_urlsafe(24), refresh_until=now() + timedelta(days=30))
             session.add(device)
             session.flush()
-            return issue(device, refresh, settings, effective)
+            return issue(device, refresh, settings, effective, session)
 
     @router.post("/auth/school", response_model=Envelope[dict])
     async def exchange(body: SchoolExchange, request: Request, response: Response):
@@ -139,7 +140,7 @@ def campus_router(db, config, auth):
             new_refresh = secrets.token_urlsafe(48)
             device.refresh_hash = digest(new_refresh)
             device.access_id = secrets.token_urlsafe(24)
-            return issue(device, new_refresh, settings, config.effective(db, session=session).settings)
+            return issue(device, new_refresh, settings, config.effective(db, session=session).settings, session)
 
     @router.post("/auth/logout", response_model=Envelope[dict])
     def logout(body: DeviceRefresh, request: Request, response: Response):
