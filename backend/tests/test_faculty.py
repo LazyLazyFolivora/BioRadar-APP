@@ -93,12 +93,38 @@ class FacultyTests(unittest.TestCase):
             self.assertEqual(first["values"], {"achievement": 4, "undergrad": 3})
             self.assertEqual(first["percentiles"], {"achievement": 33.33})
             self.assertEqual(tied["percentiles"], first["percentiles"])
+            self.assertEqual(first["radar_scores"], {"achievement": 50})
+            self.assertEqual(tied["radar_scores"], first["radar_scores"])
             zero, top = selected(0, 3)
+            self.assertEqual(zero["radar_scores"], {"achievement": 0})
+            self.assertEqual(top["radar_scores"], {"achievement": 100})
+            self.assertEqual(selected(4, 1)[0]["radar_scores"], {})
             self.assertEqual(zero["percentiles"], {"achievement": 0})
             self.assertEqual(top["percentiles"], {"achievement": 100})
             self.assertEqual(selected(4, 1)[0]["percentiles"], {})
             query["period"] = "2026"
             self.assertEqual(selected(1, 2)[0]["percentiles"], {"achievement": 25})
+
+    def test_radar_interpolates_each_side_of_median(self):
+        settings = self.settings.model_copy(update={"campus_login_enabled": True, "faculty_viewers": ["授权甲"]})
+        with self.db.session.begin() as session:
+            for i, score in enumerate([0, 2, 10, 19, 100]):
+                values = dict(achievement=score, undergrad=10, other=0, total_contract=[0, 0, 0, 1, 10][i])
+                session.add(FacultySummary(name=f"教师{i}", department="院部", majors=[],
+                                           periods={"all": values}, portrait=f"photo{i}"))
+        path = PREFIX + "/faculty/overview?portraits=true"
+        with TestClient(create_app(settings, self.db), base_url="https://testserver") as client:
+            self.assertEqual(client.post(path, json={}).status_code, 401)
+            self.assertTrue(self.login(client, "授权甲", "cpu:allowed"))
+            rows = client.post(path, json={}).json()["data"]["items"]
+            self.assertEqual([r["portrait"] for r in rows], ["photo4", "photo3", "photo2", "photo1", "photo0"])
+            query = dict(selected=[rows[3]["id"], rows[1]["id"]], search="教师2")
+            data = client.post(path, json=query).json()["data"]
+            self.assertEqual([r["portrait"] for r in data["items"]], ["photo2"])
+            low, high = data["selected"]
+            self.assertEqual(low["portrait"], "photo1")
+            self.assertEqual(low["radar_scores"], dict(achievement=19, undergrad=50, other=0, total_contract=0))
+            self.assertEqual(high["radar_scores"], dict(achievement=67, undergrad=50, other=0, total_contract=67))
 
     def test_campus_permission_pagination_and_minimal_response(self):
         viewers = ["授权甲", "授权乙", "授权丙"]
