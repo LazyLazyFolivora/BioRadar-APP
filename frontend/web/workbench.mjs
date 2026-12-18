@@ -1859,6 +1859,8 @@ export function mountWorkbench(ui) {
     pulseHero = pulseHeroTask = pulseHeroAccount = undefined;
   }
 
+  const sendArrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>';
+
   function pulseAskHero() {
     if (pulseHero && pulseHeroAccount === gateway.accountId) return pulseHero;
     clearPulseHero();
@@ -1869,7 +1871,8 @@ export function mountWorkbench(ui) {
     const viewRadar = node('a', 'ask-heading-link',
       node('span', 'ask-heading-link-label', '查看全球生物医药态势数据'), arrow);
     viewRadar.href = '#/app/radar';
-    const enterArrow = node('span', '', '→');
+    const enterArrow = node('span', 'ask-send');
+    enterArrow.innerHTML = sendArrow;
     enterArrow.setAttribute('aria-hidden', 'true');
     const enterAsk = node('a', 'ask-heading-entry', '问雷达', enterArrow);
     enterAsk.href = askPath;
@@ -1894,7 +1897,7 @@ export function mountWorkbench(ui) {
     input.addEventListener('input', autoResize);
     const answer = node('div');
     const send = node('button', 'ask-send');
-    send.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>';
+    send.innerHTML = sendArrow;
     send.type = 'submit'; send.setAttribute('aria-label', '发送问题');
     const controls = node('div', 'ask-switch');
     const bottomBar = node('div', 'askbar__bottom', controls);

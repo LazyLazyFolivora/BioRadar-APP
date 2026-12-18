@@ -851,7 +851,7 @@ button{cursor:pointer}
 [data-theme="azure"] .pilltab--slide button[aria-pressed="true"]{background:transparent;color:var(--blue-ink)}
 .ask-switch{margin-bottom:var(--sp3)}
 .ask-mode-help{margin:0 0 var(--sp3);color:var(--muted);font-size:var(--ui-label)}
-.askbar .ask-send{display:grid;place-items:center;flex:0 0 46px;width:46px;height:46px;align-self:center;padding:0;
+.askbar .ask-send,.ask-heading-entry .ask-send{display:grid;place-items:center;flex:0 0 46px;width:46px;height:46px;align-self:center;padding:0;
   border:0;border-radius:50%;background:linear-gradient(140deg,#5e83bd,#294d84);color:#fff;cursor:pointer;
   box-shadow:0 3px 9px rgba(48,82,135,.25)}
 .ask-send svg{width:21px;height:21px}
