@@ -89,6 +89,38 @@ def test_complete_upstream_card_projects_directly_with_original_layers():
     assert "联网补充" in projected["body"] and "读者拷问" in projected["body"]
 
 
+def test_verified_multi_target_archive_uses_original_fact_block_only_for_backfill():
+    verify = {
+        "mode": "biocheck_live",
+        "status": "supported",
+        "biocheck_status": "supported",
+        "allow_auto_publish": True,
+    }
+    card = {
+        **complete_card(),
+        "_backfill": True,
+        "topic_id": "multi_target",
+        "card_type": "fact_card",
+        "result_nature": "fact",
+        "verify": verify,
+        "lead": {},
+        "mining": {},
+        "internet_context": {},
+        "app_blocks": {"blocks": [{"block_type": "core_fact", "fact_sentence": "原始事实正文。"}]},
+    }
+    projected = direct_cards.project(card)
+    assert projected["body"] == "原始事实正文。"
+    assert projected["document"]["blocks"][1]["citation_ids"] == [card["card_id"]]
+    for change in (
+        {"_backfill": False}, {"topic_id": "news_home"}, {"card_type": "lead_card"},
+        {"is_preview": True}, {"parse_gate_blocked": True}, {"state": "retracted"},
+        {"citations": []}, {"app_blocks": {}}, {"verify": {**verify, "mode": "dry_run"}},
+        {"verify": {**verify, "biocheck_status": "insufficient"}},
+        {"verify": {**verify, "allow_auto_publish": False}},
+    ):
+        assert direct_cards.project({**card, **change}) is None, change
+
+
 def test_a_card_without_complete_body_stays_on_the_existing_pipeline():
     card = complete_card()
     card["mining"] = {}

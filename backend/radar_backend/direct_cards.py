@@ -211,6 +211,21 @@ def project(card: dict) -> dict | None:
     lead = card.get("lead") if isinstance(card.get("lead"), dict) else {}
     if not core and (points or implications):
         core = _text(fact.get("key_point")) or _text(lead.get("claim_zh")) or _text(card.get("summary_zh"))
+    # Older multi-target archives delivered the reader text only in the core_fact block.
+    if (
+        not core
+        and card.get("_backfill") is True
+        and card.get("topic_id") == "multi_target"
+        and card.get("card_type") == "fact_card"
+        and card.get("result_nature") == "fact"
+        and card.get("state") == "open"
+        and verify.get("mode") == "biocheck_live"
+        and verify.get("biocheck_status") == "supported"
+        and verify.get("status") == "supported"
+        and verify.get("allow_auto_publish") is True
+        and any(isinstance(c, dict) and _text(c.get("source_url")) for c in card.get("citations") or [])
+    ):
+        core = _text(next(iter(app_blocks(card, "core_fact")), {}).get("fact_sentence"))
     if not core:
         return None
     raw_status = verify.get("biocheck_status") or verify.get("status")
