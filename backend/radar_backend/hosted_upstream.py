@@ -367,6 +367,72 @@ def visible_topic(topic, owner):
     )
 
 
+def public_topic_articles(db, config, owner, seqs, offset):
+    """Resolve the public topic's reading order against current platform articles."""
+    from .documents import decorate_summaries, receive
+    from .media import visual_images
+    from .services import article_summary
+    from .storage import Content, ContentCitation, ContentRevision, now
+    from .sync import upstream_namespace
+
+    ordered = list(dict.fromkeys(n for n in seqs if type(n) is int and n > 0))
+    if not ordered:
+        return {"items": [], "next_offset": None, "total": 0}
+    settings = config.effective(db).settings
+    snapshot = ContentCitation.snapshot_json
+    seq = snapshot["seq"].as_string()
+    query = (
+        select(seq, Content.id)
+        .join_from(ContentCitation, Content, Content.id == ContentCitation.content_id)
+        .where(
+            Content.source == "platform", Content.kind == "brief", Content.status == "published",
+            Content.published_at <= now(), ContentCitation.revision == Content.current_revision,
+            snapshot["upstream_namespace"].as_string() == upstream_namespace(settings),
+            seq.in_([str(n) for n in ordered]),
+        )
+        .order_by(Content.published_at.desc(), Content.id)
+    )
+    if settings.environment == "production":
+        query = query.where(Content.is_demo.is_(False))
+    with db.session.begin() as session:
+        by_seq = {}
+        for number, doc_id in session.execute(query):
+            by_seq.setdefault(int(number), doc_id)
+        selected = {}
+        for n in ordered:
+            if n in by_seq:
+                selected.setdefault(by_seq[n], n)
+        ids = list(selected)[offset:offset + 100]
+        for doc_id in sorted(ids):
+            receive(session, owner, doc_id)
+        rows = session.execute(
+            query.add_columns(Content, ContentRevision, snapshot["app_blocks"])
+            .join_from(Content, ContentRevision, (ContentRevision.content_id == Content.id)
+                       & (ContentRevision.revision == Content.current_revision))
+            .where(Content.id.in_(ids))
+        )
+        summaries, covers = {}, {}
+        for number, doc_id, content, revision, blocks in rows:
+            if int(number) != selected[doc_id]:
+                continue
+            summaries[doc_id] = article_summary(content, revision)
+            if (revision.document_json or {}).get("direct_card"):
+                image = next(visual_images({"app_blocks": blocks}), None)
+                if image:
+                    covers[doc_id] = image
+        items = decorate_summaries(session, [summaries[i] for i in ids if i in summaries], owner)
+        for item in items:
+            doc_id = item["doc_id"]
+            item["upstream_seq"] = selected[doc_id]
+            image = covers.get(doc_id)
+            if not item.get("cover_media") and image:
+                if image["kind"] == "data_chart":
+                    sign_chart(settings, owner, image)
+                item["cover_media"] = image
+        end = offset + len(ids)
+        return {"items": items, "next_offset": end if end < len(selected) else None, "total": len(selected)}
+
+
 def hosted_router(settings, db, config):
     router = APIRouter(prefix="/api/v1/mobile")
     auth = Auth(settings, db)
@@ -658,12 +724,18 @@ def hosted_router(settings, db, config):
         return await load_chart(settings, owner, filename)
 
     @router.get("/custom-topics/{topic_id}", response_model=Envelope[dict])
-    async def topic_detail(topic_id: str, owner: User):
+    async def topic_detail(topic_id: str, owner: User, article_offset: int | None = Query(None, ge=0)):
         if not RESOURCE_ID.fullmatch(topic_id):
             raise HTTPException(404, "专题或任务不存在")
         data = await json_call(settings, owner, "GET", f"{topics_path}/{topic_id}")
         if not visible_topic(data, owner) or data.get("topic_id") != topic_id:
             raise HTTPException(404, "专题或任务不存在")
+        data.pop("related_articles", None)
+        if (article_offset is not None and data.get("visibility") == "public"
+                and isinstance(data.get("main_card_seqs"), list)):
+            data["related_articles"] = await asyncio.to_thread(
+                public_topic_articles, db, config, owner, data["main_card_seqs"], article_offset
+            )
         if isinstance(data.get("result"), dict):
             data["result"] = prepare_report(settings, owner, data["result"])
         return Envelope(data=data, mock=bool(data.get("mock")))

@@ -46,6 +46,7 @@ def metadata_only(old, new):
         "unlinked_mentions",
         "tags",
         "column_code",
+        "watchlist_ids",
         "cover_media", "cover_media_sha256", "cover_media_url", "cover_media_caption",
         "cover_media_kind", "cover_media_license", "cover_media_attribution",
         "cover_media_id", "preprint_notice", "is_preprint",

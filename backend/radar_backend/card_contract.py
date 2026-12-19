@@ -33,6 +33,9 @@ def card_validator():
     schema["properties"].setdefault("web_suggested_title", {"type": ["string", "null"]})
     schema["properties"].setdefault("rank_score", {"type": ["number", "null"]})
     schema["properties"].setdefault("_backfill", {"type": "boolean"})
+    schema["properties"].setdefault("watchlist_ids", {
+        "type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 128},
+    })
     return Draft202012Validator(schema)
 
 
