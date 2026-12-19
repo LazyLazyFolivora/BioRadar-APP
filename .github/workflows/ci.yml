@@ -97,7 +97,11 @@ jobs:
           python3 backend/deploy/native/publish-web.py "$PWD" "$GITHUB_SHA" --root "$release_root"
           test -f "$release_root/current/index.html"
           test -f "$release_root/current/situation/view.mjs"
+          for asset in frontend/web/*.webp frontend/web/vendor/markdown-it.min.js frontend/web/vendor/markdown-it.LICENSE.txt; do
+            cmp "$asset" "$release_root/current/${asset#frontend/web/}"
+          done
           test ! -e "$release_root/current/mobile-fixtures.json"
+          test ! -e "$release_root/current/serve.py"
 
   android:
     name: Android build

@@ -11,7 +11,10 @@ import tempfile
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
-REQUIRED = {"index.html", "app.mjs", "radar-background.html", "report-lab-blue.webp"}
+REQUIRED = {
+    "index.html", "app.mjs", "radar-background.html", "report-lab-blue.webp",
+    "vendor/markdown-it.min.js", "vendor/markdown-it.LICENSE.txt",
+}
 WEB = PurePosixPath("frontend/web")
 
 
@@ -30,13 +33,16 @@ def assets(repo: Path, revision: str) -> list[PurePosixPath]:
         metadata, raw_path = entry.split(b"\t", 1)
         path = PurePosixPath(raw_path.decode("utf-8")).relative_to(WEB)
         if not (str(path) in REQUIRED or path.parts[0] == "situation"
-                or (len(path.parts) == 1 and path.suffix in {".mjs", ".css"})):
+                or (len(path.parts) == 1 and path.suffix in {".mjs", ".css", ".webp"})):
             continue
         if metadata.split()[0] not in {b"100644", b"100755"} or any(part.startswith(".") for part in path.parts):
             raise ValueError(f"发布清单含不支持的文件：{path}")
         selected.append(path)
-    if not REQUIRED.issubset(map(str, selected)) or not any(path.parts[0] == "situation" for path in selected):
-        raise ValueError("该提交缺少网页端入口或 situation 静态资源")
+    missing = REQUIRED.difference(map(str, selected))
+    if missing:
+        raise ValueError("该提交缺少网页资源：" + ", ".join(sorted(missing)))
+    if not any(path.parts[0] == "situation" for path in selected):
+        raise ValueError("该提交缺少 situation 静态资源")
     return selected
 
 
