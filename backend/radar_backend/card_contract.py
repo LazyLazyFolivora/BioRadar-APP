@@ -27,7 +27,19 @@ OFFICIAL_EXCERPT_SOURCES = frozenset(
 @lru_cache(maxsize=1)
 def card_validator():
     schema = json.loads((ROOT / "config/upstream-card-v1.3.json").read_text("utf-8-sig"))
+    # Local pull/backfill extensions predate the v1.3.6 distribution schema.
+    for field in ("numbers", "look_points", "readers", "rank_reasons"):
+        schema["properties"].setdefault(field, {"type": ["array", "null"]})
+    schema["properties"].setdefault("web_suggested_title", {"type": ["string", "null"]})
+    schema["properties"].setdefault("rank_score", {"type": ["number", "null"]})
+    schema["properties"].setdefault("_backfill", {"type": "boolean"})
     return Draft202012Validator(schema)
+
+
+def app_blocks(card, kind):
+    payload = card.get("app_blocks")
+    blocks = payload.get("blocks") if isinstance(payload, dict) else None
+    return [b for b in blocks if isinstance(b, dict) and b.get("block_type") == kind] if isinstance(blocks, list) else []
 
 
 def event_timestamp(value):

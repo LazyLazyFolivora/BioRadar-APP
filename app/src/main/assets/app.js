@@ -286,6 +286,11 @@ let profileRevision = 0;
 const MAX_PROFILE_AFFILIATIONS = 20;
 const MAX_AFFILIATION_LENGTH = 80;
 
+function researchPreferences() {
+  const hint = mobileApi.readLocal(profileKey('researchHint'), '');
+  return {user_affiliations:profileAffiliations(), ...(hint ? {user_profile:hint} : {})};
+}
+
 function profileAffiliations() {
   return list(mobileApi.readLocal(profileKey('affiliations'), []))
     .map(value => String(value ?? '').trim().replace(/\s+/g, ' '))
@@ -355,9 +360,18 @@ function openProfileEditor() {
   affiliationsInput.value = profileAffiliations().join('\n');
   const affiliationsLabel = node('label', 'form-label', '所属机构（选填）');
   affiliationsLabel.htmlFor = affiliationsInput.id;
+  const hint = node('textarea','form-field');
+  hint.id = 'profileResearchHint';
+  hint.rows = 2;
+  hint.maxLength = 200;
+  hint.placeholder = '例如，优先关注临床证据和研究局限';
+  hint.value = mobileApi.readLocal(profileKey('researchHint'), '');
+  const hintLabel = node('label','form-label','研究偏好（选填）');
+  hintLabel.htmlFor = hint.id;
   $('contentBody').replaceChildren(node('section', 'card profile-editor',
     avatarControls(serial), node('strong','', $('profileName').textContent), node('small','','个人账号')), label, input, node('p', 'inline-status', mobileApi.readerActions ? '昵称随账号同步。' : '昵称仅保存在本机。'),
     affiliationsLabel, affiliationsInput, node('p','inline-status','可填写高校、任职单位或兼职公司多个机构，每行一个；仅用于理解你的阅读背景。'),
+    hintLabel, hint, node('p','inline-status','最多 200 字，保存在本机，提问和定制专题时随请求发送。'),
     button('保存', async event => {
       let affiliations;
       try { affiliations = parseProfileAffiliations(affiliationsInput.value); }
@@ -370,6 +384,7 @@ function openProfileEditor() {
         mobileApi.writeLocal(profileKey('affiliations'), affiliations);
         if (mobileApi.readerActions) await syncReaderProfile({nickname, affiliations});
         if (!current('content', serial)) return;
+        mobileApi.writeLocal(profileKey('researchHint'), hint.value.trim());
         renderProfile(); closeContentPanel(); toast('已保存');
       } catch (error) { toast(message(error)); }
       finally { save.disabled = false; }
@@ -1304,7 +1319,7 @@ async function askRadar(query) {
   try {
     const body = mobileApi.demo ? {
       query, mode: state.mode, conversation_id: state.conversation, space_code: state.scope.space_code
-    } : {query, user_affiliations:profileAffiliations()};
+    } : {query, ...researchPreferences()};
     if (requestId) body.request_id = requestId;
     if (!mobileApi.demo && state.conversation) body.conversation_id = state.conversation;
     let draft = '', scheduled = false;
@@ -1605,14 +1620,16 @@ function renderObjectLayer(layer, coverage = null) {
   $('objPageBody').replaceChildren(...[head, coverage, ...[section].flat(), objectGraph(data.one_hop_graph)].filter(Boolean));
 }
 
-async function loadMedia(target, key, title, { hideOnError = false } = {}) {
+async function loadMedia(target, key, title, { hideOnError = false, chartProof = null } = {}) {
   function unavailable() {
     if (hideOnError) (target.closest('figure') || target).remove();
     else target.replaceChildren(node('div', 'inline-status', '原图暂不可用。'));
   }
   try {
-    const link = mobileApi.linkedImageUrl(key);
-    const src = link || await mobileApi.request('/media/' + encodeURIComponent(key));
+    const link = !chartProof && mobileApi.linkedImageUrl(key);
+    const src = link || (chartProof
+      ? await mobileApi.request(key,{params:{proof:chartProof}})
+      : await mobileApi.request('/media/' + encodeURIComponent(key)));
     if (!link && (typeof src !== 'string' || !src.startsWith('data:image/'))) return unavailable();
     const image = node('img', 'source-image');
     image.loading = 'lazy';

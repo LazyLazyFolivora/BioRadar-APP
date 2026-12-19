@@ -1,4 +1,4 @@
-"""Select at most one authorized source figure while editing a generated article."""
+"""Review authorized source figures while editing a generated article."""
 
 import asyncio
 import base64
@@ -9,7 +9,7 @@ import httpx
 from fastapi import HTTPException
 
 from .errors import PipelineError
-from .media import card_media, fetch_image
+from .media import original_images, fetch_image
 from .model_admission import model_permit
 
 logger = logging.getLogger(__name__)
@@ -19,16 +19,18 @@ async def choose_media(model, draft, citations):
     settings = model.settings
     if settings.llm_mode == "fixture" or (settings.llm_mode == "deepseek" and settings.llm_model != "deepseek-flash"):
         return {}
-    for card in citations:
-        image = card_media(card)
-        if not image:
-            continue
+    selected = {}
+    deadline = asyncio.get_running_loop().time() + 25
+    candidates = ((card, image) for card in citations for image in original_images(card))
+    for card, image in candidates:
+        if asyncio.get_running_loop().time() >= deadline:
+            break
         sections = {str(i): {"heading": section.heading, "text": section.text}
                     for i, section in enumerate(draft.sections) if card["card_id"] in section.citation_ids}
         if not sections:
             continue
         try:
-            async with asyncio.timeout(25):
+            async with asyncio.timeout_at(deadline):
                 response = await asyncio.to_thread(fetch_image, settings, image["handle"], image["sha256"])
                 encoded = base64.b64encode(response.body).decode("ascii")
                 context = json.dumps({"card_title": card.get("title_zh") or card.get("title"),
@@ -59,8 +61,8 @@ async def choose_media(model, draft, citations):
                     result.raise_for_status()
                 answer = json.loads(result.json()["choices"][0]["message"]["content"])
                 section = answer.get("section") if isinstance(answer, dict) else None
-                return {image["handle"]: int(section)} if isinstance(section, str) and section in sections else {}
+                if isinstance(section, str) and section in sections:
+                    selected[image["handle"]] = int(section)
         except (TimeoutError, HTTPException, httpx.HTTPError, PipelineError, ValueError, KeyError, TypeError, IndexError):
             logger.info("article_figure_unavailable handle=%s", image["handle"])
-            return {}
-    return {}
+    return selected

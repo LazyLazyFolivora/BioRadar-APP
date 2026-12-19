@@ -8,7 +8,7 @@ from datetime import datetime
 
 from sqlalchemy import select
 
-from .card_contract import event_timestamp
+from .card_contract import app_blocks, event_timestamp
 from .reader_metadata import project_cards
 from .storage import (
     Content,
@@ -74,7 +74,7 @@ def _blocks(card: dict, core: str, implications: list, points: list) -> list[dic
         {
             "type": "paragraph",
             "text": core,
-            "nature": "clue" if is_lead else "fact",
+            "nature": "judgment" if card.get("card_type") == "judgment_card" else "clue" if is_lead else "fact",
             "citation_ids": [card_id],
         }
     )
@@ -168,6 +168,22 @@ def _sections(blocks: list[dict]) -> list[dict]:
     return sections
 
 
+def _judgment(card):
+    source = next(iter(app_blocks(card, "judgment")), None)
+    if not source or not _text(source.get("claim")):
+        return None
+    result = {key: _text(source.get(key)) for key in (
+        "claim", "why_flagged", "state", "methodology_note", "evidence_strength", "replay_status"
+    )}
+    for key in ("alternatives", "falsifiers"):
+        lines = source.get(key)
+        result[key] = [_text(line) for line in lines if _text(line)] if isinstance(lines, list) else []
+    result["review_by"] = _text(source.get("review_due_date"))
+    result["alert_level"] = _text(card.get("alert_level"))
+    result["judgment_id"] = card["card_id"]
+    return result
+
+
 def project(card: dict) -> dict | None:
     """Project one complete upstream card into reader-facing APP content."""
     card = _normal(card)
@@ -184,6 +200,13 @@ def project(card: dict) -> dict | None:
     if not isinstance(implications, list):
         implications = []
     core = _text(grilling.get("core_zh"))
+    judgment = None
+    if card.get("card_type") == "judgment_card":
+        # Only replay verified, delivered alerts. Do not promote unverified leads to news.
+        judgment = _judgment(card)
+        if not judgment or verify.get("biocheck_status") != "supported" or verify.get("mode") == "dry_run":
+            return None
+        core = _text(next(iter(app_blocks(card, "core_fact")), {}).get("fact_sentence")) or judgment["claim"]
     fact = card.get("fact") if isinstance(card.get("fact"), dict) else {}
     lead = card.get("lead") if isinstance(card.get("lead"), dict) else {}
     if not core and (points or implications):
@@ -203,6 +226,7 @@ def project(card: dict) -> dict | None:
 
     title = (
         _text(card.get("display_title"))
+        or _text(next(iter(app_blocks(card, "header")), {}).get("title"))
         or _text(card.get("title"))
         or _text(card.get("headline_template"))
         or _text(card.get("summary_zh"))
@@ -212,13 +236,20 @@ def project(card: dict) -> dict | None:
     if not _has_han(summary_source):
         summary_source = core
     summary = _first_sentence(summary_source)
-    is_lead = card.get("card_type") == "lead_card" or card.get("result_nature") == "clue"
+    is_lead = not judgment and (card.get("card_type") == "lead_card" or card.get("result_nature") == "clue")
     if is_lead:
         summary = "未核实｜" + summary
 
     blocks = _blocks(card, core, implications, points)
+    if judgment:
+        if core == judgment["claim"]:
+            blocks = blocks[2:]
+            blocks.insert(0, {"type": "judgment_box", "block_id": "judgment"})
+        else:
+            blocks.insert(2, {"type": "judgment_box", "block_id": "judgment"})
     document = {
         **project_cards([card]),
+        **({"judgment": judgment, "upstream_topics": ["fixed_risk_signals"]} if judgment else {}),
         "blocks": blocks,
         "paragraph_trace": [],
         "direct_card": {
@@ -299,7 +330,7 @@ def _citation_for(content_id: str, revision: int, card: dict) -> ContentCitation
         upstream_card_id=card["card_id"],
         upstream_card_revision=card.get("card_revision"),
         evidence_version_id=card.get("evidence_version_id"),
-        result_nature=card.get("result_nature") or "clue",
+        result_nature="judgment" if card.get("card_type") == "judgment_card" else card.get("result_nature") or "clue",
         snapshot_json=card,
     )
 

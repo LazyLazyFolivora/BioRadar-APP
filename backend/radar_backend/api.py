@@ -358,6 +358,11 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
             # Read again under the delivery lock in case a correction committed concurrently.
             article = contents.detail(str(content_id), owner, kind, include_withdrawn=True)
             doc = document_v11(session, article, owner)
+            if not doc["withdrawn"]:
+                from .hosted_upstream import sign_chart
+                for block in doc["blocks"]:
+                    if block.get("type") == "figure" and block.get("kind") == "data_chart":
+                        sign_chart(settings, owner, block)
             if kind == "brief":
                 public = owned_public_brief(session, owner, str(content_id))
                 if public and public.status in ("published", "withdrawn"):

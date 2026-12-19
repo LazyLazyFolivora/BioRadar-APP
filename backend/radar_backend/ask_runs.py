@@ -26,8 +26,15 @@ ERRORS = {
 }
 
 
+def _question_parts(raw):
+    # Existing encrypted jobs contain plain UTF-8. The binary prefix cannot occur in UTF-8.
+    if raw.startswith(b"\xffv1"):
+        return tuple(json.loads(raw[3:]))
+    return raw.decode(), ""
+
+
 class Runs(History):
-    def submit(self, owner, run_id, question, thread_id):
+    def submit(self, owner, run_id, question, thread_id, user_profile=""):
         with self.db.session.begin() as session:
             # Serialize duplicate submits, including races between two API processes.
             session.execute(
@@ -38,7 +45,8 @@ class Runs(History):
                 if existing.user_id != owner:
                     raise HTTPException(404, "问答不存在")
                 original = existing.thread_id if existing.turn_number != 1 else None
-                if self.box.decrypt(existing.question).decode() != question or original != thread_id:
+                if (_question_parts(self.box.decrypt(existing.question)) != (question, user_profile)
+                        or original != thread_id):
                     raise HTTPException(409, "请求编号已使用")
                 return
             if thread_id:
@@ -57,7 +65,8 @@ class Runs(History):
                 AskRun(
                     id=run_id,
                     user_id=owner,
-                    question=self.box.encrypt(question.encode()),
+                    question=self.box.encrypt(b"\xffv1" + json.dumps([question, user_profile], ensure_ascii=False).encode()
+                                              if user_profile else question.encode()),
                     thread_id=thread_id,
                 )
             )
@@ -76,7 +85,7 @@ class Runs(History):
                 request_id=row.id,
                 status=row.status,
                 conversation_id=row.thread_id,
-                question=self.box.decrypt(row.question).decode(),
+                question=_question_parts(self.box.decrypt(row.question))[0],
             )
             if row.status in ACTIVE and row.created_at <= now() - MAX_AGE:
                 return dict(result, status="failed", error=504, message=ERRORS[504])
@@ -163,14 +172,14 @@ async def execute(runs, settings, row):
             preview = (preview + frame["text"])[:64000]
 
     try:
-        question = runs.box.decrypt(row.question).decode()
+        question, user_profile = _question_parts(runs.box.decrypt(row.question))
         affiliations = await asyncio.to_thread(stored_affiliations, runs.db, owner)
         if thread:
             follow, version = await asyncio.to_thread(runs.reserve, owner, thread, ASK_TIMEOUT + 30)
         async with upstream_client(settings, owner) as client:
             if not await asyncio.to_thread(runs.checkpoint, row.id):
                 return
-            task = asyncio.create_task(ask(client, owner, question, follow, emit, affiliations))
+            task = asyncio.create_task(ask(client, owner, question, follow, emit, affiliations, user_profile))
             try:
                 async with asyncio.timeout(ASK_TIMEOUT):
                     while not task.done():

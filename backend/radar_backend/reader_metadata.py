@@ -122,6 +122,8 @@ def public_metadata(data, read_at=None):
         "entity_tags": data.get("entity_tags", []),
         **({"column_code": data["column_code"]} if isinstance(data.get("column_code"), str) else {}),
         "card_kind": data.get("card_kind", "fact"),
+        **({"kind": "judgment", "nature_label": "judgment", "judgment_state": data["judgment"].get("state")}
+           if isinstance(data.get("judgment"), dict) else {}),
         "preprint_notice": data.get("preprint_notice"),
         "commentary_count": len(comments),
         "new_commentary_count": unread,

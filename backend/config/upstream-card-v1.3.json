@@ -80,18 +80,6 @@
     "state"
   ],
   "properties": {
-    "internet_context": {"type": ["object", "null"]},
-    "mining_context": {"type": ["object", "null"]},
-    "rec_features": {"type": ["object", "null"]},
-    "rank_score": {"type": ["number", "null"]},
-    "rank_reasons": {"type": ["array", "null"]},
-    "display_title": {"type": ["string", "null"]},
-    "names": {"type": ["array", "null"]},
-    "numbers": {"type": ["array", "null"]},
-    "look_points": {"type": ["array", "null"]},
-    "web_suggested_title": {"type": ["string", "null"]},
-    "readers": {"type": ["array", "null"]},
-    "_backfill": {"type": "boolean"},
     "schema_version": {
       "type": "string",
       "const": "bioradar.upstream_card.v1.3",
@@ -148,7 +136,7 @@
         "string",
         "null"
       ],
-      "description": "开放枚举。历史卡片可以为 null。",
+      "description": "开放栏目值（非封闭枚举；消费端读取时不要做严格枚举校验，遇未知栏目值应记录告警并接受/兜底展示）。历史卡片或研判卡可以为 null。",
       "examples": [
         "frontline",
         "regulatory",
@@ -156,7 +144,16 @@
         "research",
         "pharmacy",
         "industry"
-      ]
+      ],
+      "x-known-values": [
+        "frontline",
+        "regulatory",
+        "clinical",
+        "research",
+        "pharmacy",
+        "industry"
+      ],
+      "x-unknown-value-policy": "warn_and_accept"
     },
     "tags": {
       "type": "array",
@@ -325,6 +322,14 @@
         }
       ]
     },
+    "cover_media_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^m-[1-9][0-9]*$",
+      "description": "Optional registered Fabric media occurrence ID already returned by the upstream. Use cover_media_url to fetch."
+    },
     "cover_media_sha256": {
       "type": [
         "string",
@@ -333,21 +338,13 @@
       "pattern": "^[0-9a-f]{64}$",
       "description": "Validated 64-hex SHA256 handle of the card cover image in MinIO."
     },
-    "cover_media_id": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "pattern": "^m-[1-9][0-9]*$",
-      "description": "Optional registered media ID already returned by the upstream. Use cover_media_url to fetch."
-    },
     "cover_media_url": {
       "type": [
         "string",
         "null"
       ],
       "pattern": "^/api/v1/upstream/media/(?:m-[1-9][0-9]*|[0-9a-f]{64})$",
-      "description": "Controlled relative upstream proxy URL. Fetch as supplied. Accepts registered media IDs and legacy URLs."
+      "description": "Controlled relative upstream proxy URL (never external or presigned). Fetch as supplied. Accepts registered media IDs and legacy 64-hex URLs."
     },
     "cover_media_caption": {
       "type": [
@@ -374,7 +371,7 @@
         "string",
         "null"
       ],
-      "description": "Copyright/license tier (e.g. 可嵌图, 可嵌图须署名, 内部可用不外给, 自有生成可嵌图)."
+      "description": "Source media usage/license label with attribution retained (e.g. 可嵌图, 可嵌图须署名, 自有生成可嵌图)."
     },
     "cover_media_attribution": {
       "type": [
@@ -562,6 +559,166 @@
           "description": "Full lossless detector metrics payload (internal structures, step histories, holdout RR)."
         }
       }
+    },
+    "mining_context": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "lines": {
+          "type": "array"
+        },
+        "series": {
+          "type": "array"
+        },
+        "facts": {
+          "type": "array"
+        },
+        "version_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "graph_build": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "graph_build_id": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "description": "v1.3.5 可选字段（L4 Atlas 活图挖掘背景与结构化图表序列）：无图谱背景时可省略或为空对象 {}；有内容时含 lines、series、version_id、graph_build 等字段，并同步投影至 app_blocks.blocks[mining].mining_context。属非事实扩展字段，更新不应触发 APP 撤回。"
+    },
+    "internet_context": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "points": {
+          "type": "array"
+        },
+        "sources": {
+          "type": "array"
+        },
+        "background": {
+          "type": "array"
+        },
+        "verification": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "description": "v1.3.5 可选字段（L5 联网补充背景与逐字引文溯源）：无联网补充时可省略或为空对象 {}；有内容时含 label、points（含逐字引文与 URL 定位）、sources、background 及可选 verification（含 B3 联网补充输出），供 APP 润色与「查看证据」分档标注，严禁覆写原件事实。属非事实扩展字段，更新不应触发 APP 撤回。"
+    },
+    "rec_features": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "column_code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subtag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "weight": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "column_rank": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "subtag_rank": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "look_types": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "focus_region": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "description": "v1.3.5 可选字段（APP 个性化推荐输入特征）：由出流投影层 recommendations.project_page() 仅基于已授权公有卡片字段动态装配（栏目、二级格、分量、栏/格名次、看点类型、重点地区标记等），供 APP 侧个性化排序消费，不回流事实层。属非事实扩展字段，更新不应触发 APP 撤回。"
+    },
+    "display_title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "v1.3.5 可选字段（L1 读者展示标题）：经拷问润色或实体译名处理的中文读者标题，与原始 headline_template 并存而不覆盖原句，并同步反映在 app_blocks.blocks[header].title。属非事实扩展字段，更新不应触发 APP 撤回。"
+    },
+    "names": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "zh": {
+            "type": "string"
+          },
+          "raw": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "span": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "field": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "icd_sense": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "description": "v1.3.5 可选字段（标题译名溯源列表）：与 display_title 配套，逐项记录实体/适应症译名位置（span）与来源（origin：atlas / registry_zh_cn 图谱规范名 vs qwen4 模型译名），供 APP「查看证据」透明标注。属非事实扩展字段，更新不应触发 APP 撤回。"
     },
     "topic_fields": {
       "type": "object",

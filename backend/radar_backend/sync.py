@@ -107,6 +107,9 @@ def _validate_card(card, preview):
     if card["schema_version"] == CARD_V13:
         error = next(card_validator().iter_errors(card), None)
         if error is None:
+            column = card.get("column_code")
+            if column and column not in card_validator().schema["properties"]["column_code"]["x-known-values"]:
+                logger.warning("unknown_column_accepted seq=%s column=%.80r", card["seq"], column)
             return
         logger.error("card_validation_failed seq=%s rule=%s path=%s extra_keys=%s",
                      card["seq"], error.validator, list(error.absolute_path),

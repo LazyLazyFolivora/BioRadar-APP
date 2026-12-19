@@ -259,7 +259,8 @@ def evidence_sections(citations, trace):
             origin = name.get("origin")
             add(
                 "名称",
-                {"graph": "图谱中文名", "model": "模型译名", "llm": "模型译名"}.get(origin, origin),
+                {"graph": "图谱中文名", "atlas": "图谱规范名", "registry_zh_cn": "登记规范名",
+                 "qwen4": "模型译名", "model": "模型译名", "llm": "模型译名"}.get(origin, origin),
                 name.get("zh"),
                 name.get("raw"),
             )
