@@ -1659,7 +1659,7 @@ export function mountWorkbench(ui) {
       }
       if (signal.aborted) return;
       if (!selected.size) {
-        output.replaceChildren(text('暂无同专题或同领域的近期资讯。', 'prov'));
+        output.closest('.article-related').hidden = true;
         return;
       }
       output.replaceChildren(node('ul', 'article-related__list', ...[...selected].map(([itemId, { item, reason }]) => {
@@ -1671,6 +1671,14 @@ export function mountWorkbench(ui) {
     } catch (error) {
       if (!signal.aborted) output.replaceChildren(message(error.message));
     }
+  }
+
+  const readingText = value => String(value ?? '').replace(/\s+/g, ' ').trim();
+
+  function articleTitle(value) {
+    const parts = String(value ?? '').split(/((?:预计)?\d{4}-\d{2}-\d{2})/);
+    return node('h1', 'evidence-title', ...parts.map((part, index) =>
+      index % 2 ? node('span', 'article-date', part) : part));
   }
 
   function documentContents(envelope, id, report = false) {
@@ -1730,7 +1738,7 @@ export function mountWorkbench(ui) {
     else if (block.type === 'lead_notice') fragment = node('aside', 'callout callout--warn',
       tag('社媒线索 · 未经官方证实'), text(block.unverified_note), text(block.claim_zh),
       ...asList(block.alternatives).map(value => text('其他解释 · ' + value)), linkToSource('查看出处 ↗', block.source_url));
-    else if (block.type === 'judgment_box') fragment = renderJudgment(documentData.judgment);
+    else if (block.type === 'judgment_box') fragment = renderJudgment(documentData.judgment, report ? null : documentData.title);
     else if (block.text) fragment = node('aside', 'callout', text(block.text));
     if (fragment && (block.block_id || block.id)) fragment.id = 'block-' + (block.block_id || block.id);
     return fragment;
@@ -1749,17 +1757,21 @@ export function mountWorkbench(ui) {
   const evidenceSources = sourceRows.length ? node('details', 'evidence-source-list',
     node('summary', '', '证据与原件（' + sourceRows.length + '）'), ...sourceRows) : null;
   if (evidenceSources) evidenceSources.open = true;
-  const fullText = contents.length ? node('details', 'evidence-source-list',
-    node('summary', '', '完整正文'),
+  const fullText = contents.some(Boolean) ? node(report ? 'details' : 'section', report ? 'evidence-source-list' : 'article-body',
+    report ? node('summary', '', '完整正文') : null,
     asList(documentData.toc).length ? row(...documentData.toc.map(item => action(item.text,
       () => document.getElementById('block-' + item.block_id)?.scrollIntoView({ block: 'nearest' })))) : null,
     ...contents) : null;
-  if (fullText && (!report || !sourceRows.length)) fullText.open = true;
+  if (report && fullText && !sourceRows.length) fullText.open = true;
+  const lead = documentData.lead || documentData.summary;
+  const redundantLead = !report && contents.some(Boolean) && readingText(documentData.title).startsWith(readingText(lead));
+  const source = sourceName(documentData);
+  const tags = entityTags(documentData.entity_tags);
   return [availability(envelope), documentData.withdrawn && message('本文已撤回。'),
-    node(report ? 'h4' : 'h1', 'evidence-title', documentData.title),
-    text([sourceName(documentData), documentData.published_at].filter(Boolean).join(' · '), 'prov article-publication'),
-    text(documentData.lead || documentData.summary, 'evidence-lead'),
-    row(...entityTags(documentData.entity_tags)), ...changes,
+    report ? node('h4', 'evidence-title', documentData.title) : articleTitle(documentData.title),
+    text([source === 'platform' ? '平台资讯' : source, documentData.published_at].filter(Boolean).join(' · '), 'prov article-publication'),
+    redundantLead ? null : text(lead, 'evidence-lead'),
+    tags.length ? row(...tags) : null, ...changes,
     fullText, evidenceSources,
     documentData.own_publication?.status === 'published' ? withdrawControl(documentData) : null,
     detailFeedback(documentData.doc_id || documentData.id || id, documentData.feedback,
@@ -1792,13 +1804,13 @@ export function mountWorkbench(ui) {
     return drawerLoad('在跟的研判', signal => gateway.request('judgments', { params: { page }, signal }), envelope => {
       const data = envelope.data ?? {};
       const items = asList(data.items);
-      return [availability(envelope), ...items.map(renderJudgment),
+      return [availability(envelope), ...items.map(item => renderJudgment(item)),
         !items.length && message('暂无已形成的研判。'),
         row(page > 1 ? action('上一页', () => openJudgments(page - 1)) : null,
           data.next_page ? action('下一页', () => openJudgments(data.next_page)) : null)];
     });
   }
-  function renderJudgment(judgment) {
+  function renderJudgment(judgment, articleTitle = null) {
     if (!judgment) return null;
     const labels = { open: '待跟踪', tracking: '跟踪中', confirmed: '已有确认', refuted: '已证伪',
       expired: '已到期', corrected: '已更正', corroborated: '已有旁证', retracted: '已撤回',
@@ -1806,12 +1818,16 @@ export function mountWorkbench(ui) {
     const notes = (title, entries) => asList(entries).length ?
       node('section', 'evidence-section', node('h4', '', title),
         node('ul', '', ...entries.map(entry => node('li', '', entry)))) : null;
-    return node('aside', 'callout',
-      tag((judgment.alert_level === 'worth_watching_hint' ? '值得跟' : '研究判断') +
-        ' · ' + (labels[judgment.state] || '状态待确认')),
-      text(judgment.claim), text(judgment.why_flagged),
-      notes('也可能是', judgment.alternatives), notes('出现以下情况则撤回', judgment.falsifiers),
-      text(judgment.review_by && '复看日期 ' + judgment.review_by, 'prov'),
+    const article = articleTitle != null;
+    const status = tag((judgment.alert_level === 'worth_watching_hint' ? '值得跟' : '研究判断') +
+      ' · ' + (labels[judgment.state] || '状态待确认'));
+    const review = judgment.review_by && '复看日期 ' + judgment.review_by;
+    return node(article ? 'section' : 'aside', article ? 'article-judgment' : 'callout',
+      article ? node('header', 'judgment-meta', status, review ? node('span', '', review) : null) : status,
+      article && readingText(judgment.claim) === readingText(articleTitle) ? null : text(judgment.claim),
+      text(judgment.why_flagged),
+      notes('其他可能解释', judgment.alternatives), notes('撤回条件', judgment.falsifiers),
+      article ? null : text(review, 'prov'),
       ...asList(judgment.state_history).map(entry =>
         text([entry.at, labels[entry.state] || '状态更新', entry.note].filter(Boolean).join(' · '), 'prov')));
   }
