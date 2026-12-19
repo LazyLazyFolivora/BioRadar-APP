@@ -67,10 +67,13 @@ button{cursor:pointer}
 .card{background:var(--surface-2);border:1px solid var(--line);padding:var(--sp4)}
 .card--accent{border-left:2px solid var(--accent)}
 .card__lbl{font-family:var(--font-mono);font-size:9px;letter-spacing:.14em;color:var(--faint);margin-bottom:var(--sp3)}
-.callout{border-left:2px solid rgba(255,255,255,.35);background:rgb(0 0 0 / .46);
-  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
-  padding:var(--sp3) var(--sp4);font-size:var(--t2);color:#f4f7fb;line-height:1.8}
-.callout--warn{border-left-color:var(--warn);background:var(--warn-soft)}
+.callout{border-left:3px solid #8db9da;background:#f3f7fb;
+  padding:14px 18px;font-size:var(--t2);color:#29394a;line-height:1.8}
+.callout--warn{border-left-color:#cd9035;background:#fff8eb;color:#674511}
+.callout[role="status"]{background:none;border:0;color:#526b80;padding:var(--sp3) 0;
+  text-align:center;overflow-wrap:anywhere}
+.callout[role="status"] > p{margin:0;color:inherit}
+.callout[role="status"] > .btn{margin-top:10px}
 .btn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line-2);
   background:transparent;color:var(--ink-soft);padding:10px 18px;font-size:var(--t2);cursor:pointer;
   transition:all var(--dur) var(--ease);text-decoration:none;border-bottom:1px solid var(--line-2)}

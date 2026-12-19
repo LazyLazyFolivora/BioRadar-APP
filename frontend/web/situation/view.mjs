@@ -195,7 +195,7 @@ export async function mountGlobePreview(canvas, signal, { gateway } = {}){
 export async function createSituation(signal, { gateway, refresh, initialView = 0, onViewChange } = {}) {
   const [snapshot, css, remote, gsap] = await Promise.all([
     readAsset('./data.json', signal, 'json'),
-    readAsset('./view.css?v=20261219-portal', signal, 'text'),
+    readAsset('./view.css?v=20261220-light', signal, 'text'),
     gateway ? loadDashboard(gateway, signal) : null,
     loadGsap()
   ]);
