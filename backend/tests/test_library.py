@@ -116,6 +116,44 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(third.input_json["window"], edited.date_range.window())
         self.assertEqual(self.topics.get(first.topic_id, "A").schedule_config["lookback_days"], 10)
 
+    def test_report_toc_resolves_stored_blocks_without_ids(self):
+        from test_hosted_v134 import token
+
+        blocks = [
+            {"type": "heading", "level": 1, "text": "核心内容"},
+            {"type": "paragraph", "text": "正文"},
+            {"type": "heading", "level": 2, "text": "进展", "block_id": None},
+            {"type": "heading", "level": 1, "text": "参考资料", "block_id": "stored-0"},
+            {"type": "paragraph", "text": "资料来源", "block_id": "stored-0"},
+            {"type": "heading", "level": 1, "block_id": ""},
+        ]
+        with self.db.session.begin() as session:
+            topic = Topic(source="platform", kind="topic_report", title="公开专题", prompt="研究进展")
+            session.add(topic)
+            session.flush()
+            report = Content(kind="topic_report", source="platform", topic_id=topic.id,
+                             requested_at=now(), published_at=now(), dedupe_key="report-blocks")
+            session.add(report)
+            session.flush()
+            report_id = report.id
+            session.add(ContentRevision(content_id=report_id, revision=1, title="专题报告", summary="摘要",
+                                        body="正文", sections_json=[], document_json={"blocks": blocks}))
+        with TestClient(create_app(self.settings, self.db), base_url="https://testserver") as client:
+            client.headers["Authorization"] = token(self.settings, "reader-a")
+            path = "/api/v1/mobile/reports/" + report_id
+            response = client.get(path)
+            response.raise_for_status()
+            doc = response.json()["data"]
+            ids = [block["block_id"] for block in doc["blocks"]]
+            self.assertTrue(all(ids))
+            self.assertEqual(len(set(ids)), len(blocks))
+            self.assertEqual(ids[3], "stored-0")
+            self.assertEqual(doc["toc"], [{"block_id": ids[0], "text": "核心内容"},
+                                          {"block_id": ids[3], "text": "参考资料"}])
+            self.assertEqual(client.get(path).json()["data"]["toc"], doc["toc"])
+        with self.db.session() as session:
+            self.assertEqual(session.get(ContentRevision, (report_id, 1)).document_json["blocks"], blocks)
+
     def test_new_report_plans_and_writes_without_separate_compile(self):
         from radar_backend.generation import Pipeline
         payload = ResearchStartRequest(request_id=uuid4(), kind="topic_report", prompt="研究 ADC 监管进展")

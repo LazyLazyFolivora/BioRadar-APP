@@ -279,6 +279,23 @@ def record_change(session, content, kind, reason, details=None):
         add_notice(session, owner, content, kind, reason, str(change.id), details)
 
 
+def _reader_blocks(stored):
+    """Give saved blocks stable anchors before inserting figures, without editing the revision."""
+    reserved = {b["block_id"] for b in stored if isinstance(b.get("block_id"), str)}
+    used = set()
+    blocks = []
+    for index, block in enumerate(stored):
+        anchor = block.get("block_id")
+        if not isinstance(anchor, str) or not anchor.strip() or anchor in used:
+            anchor = f"stored-{index}"
+            while anchor in reserved:
+                anchor += "-"
+            block = {**block, "block_id": anchor}
+        used.add(anchor)
+        blocks.append(block)
+    return blocks
+
+
 def document_v11(session, article, owner):
     doc = summary_v11(article)
     actions = set(session.scalars(select(ReaderAction.action).where(
@@ -334,7 +351,7 @@ def document_v11(session, article, owner):
         )
     if doc["doc_type"] == "article":
         doc["evidence_sections"] = evidence_sections(citations, doc["paragraph_trace"])
-    blocks = list(additions.get("blocks") or [])
+    blocks = _reader_blocks(additions.get("blocks") or [])
     if not blocks:
         for index, section in enumerate(article.sections):
             if doc["doc_type"] == "report" and section.get("heading"):
@@ -437,7 +454,7 @@ def document_v11(session, article, owner):
             toc=[
                 {"block_id": b["block_id"], "text": b["text"]}
                 for b in blocks
-                if b.get("type") == "heading" and b.get("level") == 1
+                if b.get("type") == "heading" and b.get("level") == 1 and b.get("text")
             ],
             authored_by="recipe",
             recipe_id=content.topic_id,
