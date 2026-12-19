@@ -1,6 +1,10 @@
 const types = [['', '全部'], ['js', '江苏动态'], ['reg', '监管'], ['patent', '专利'],
   ['trial', '临床'], ['tcm', '中药'], ['watched', '已关注']];
 const formatDay = date => Number(date.slice(5, 7)) + ' 月 ' + Number(date.slice(8, 10)) + ' 日';
+const sourceLabels = new Map([
+  ['cde_gs', '药审中心公示'], ['fda_orangebook_files', 'FDA 橙皮书'],
+  ['cde_ftjpz', '药审中心'], ['cde_ctr', '临床试验登记']
+]);
 
 export async function calendarView({ state, fixture, gateway, watched, storeWatch, signal,
   node, action, button, tag, text, tabs, message, availability, offlineNote, notConnected, openProvenance, reload }) {
@@ -75,7 +79,8 @@ export async function calendarView({ state, fixture, gateway, watched, storeWatc
   const grid = node('div', 'calendar-grid',
     ...[...'一二三四五六日'].map(label => node('span', 'calendar-weekday', label)),
     ...Array.from({ length: startWeekday }, () => node('span')),
-    ...cells.map(({ cell }) => cell));
+    ...cells.map(({ cell }) => cell),
+    ...Array.from({ length: (7 - (startWeekday + daysInMonth) % 7) % 7 }, () => node('span')));
   grid.id = 'calendar-month-grid';
   const toggle = action('', () => {
     state.gridOpen = !state.gridOpen;
@@ -127,12 +132,17 @@ export async function calendarView({ state, fixture, gateway, watched, storeWatc
     }
     reflectFollow();
     const type = types.find(([key]) => key && key === item.type)?.[1];
+    const date = node('time', 'calendar-entry-date',
+      node('strong', '', estimated ? '预计' : Number(item.date.slice(8, 10))),
+      node('span', '', Number(month.slice(5)) + '月'));
+    date.dateTime = estimated ? month : item.date;
+    date.setAttribute('aria-label', estimated ? monthLabel + '预计' : formatDay(item.date));
     return node('article', 'calendar-entry',
+      date,
       node(estimated ? 'h4' : 'h3', '', item.title),
       node('div', 'calendar-entry-meta',
-        tag(estimated ? monthLabel + '预计' : formatDay(item.date), estimated ? 'tag--warn' : 'tag--info'),
         tag(type, 'tag--info'), tag(item.badge_label !== type && item.badge_label)),
-      text([item.org_name, item.source].filter(Boolean).join(' · '), 'calendar-source'),
+      text([item.org_name, sourceLabels.get(item.source) || item.source].filter(Boolean).join(' · '), 'calendar-source'),
       node('div', 'calendar-entry-actions',
         item.version_id ? action('查看原件', () => openProvenance(item.version_id, Boolean(fixture))) : null,
         id ? follow : null),
@@ -173,10 +183,9 @@ export async function calendarView({ state, fixture, gateway, watched, storeWatc
   render();
   return [fixture ? offlineNote() : availability(response),
     node('section', 'calendar-workspace',
-      node('header', 'calendar-toolbar',
-        node('div', 'calendar-nav', previous, monthTitle, next, todayButton), freshness, filters),
       node('div', 'calendar-layout',
-        node('section', 'calendar-panel', node('div', 'calendar-panel-top', monthButton, toggle), grid),
+        node('section', 'calendar-panel', node('div', 'calendar-panel-top',
+          node('div', 'calendar-nav', previous, monthTitle, next, todayButton), monthButton, toggle), grid, freshness),
         node('section', 'calendar-agenda',
-          node('header', 'calendar-agenda-header', agendaTitle, summary), agenda)))];
+          node('header', 'calendar-agenda-header', agendaTitle, summary), filters, agenda)))];
 }

@@ -1,12 +1,11 @@
 import content from './public-content.mjs?v=20261215-home-copy';
-import { observeHomeAnimations, setLoginSpaceActive } from './public-motion.mjs?v=20261215-motion-restored';
+import { observeHomeAnimations } from './public-motion.mjs?v=20261215-motion-restored';
 
 export function mountPublicPages({ demo, gateway, node, onLogin }) {
   const find = selector => document.querySelector(selector);
   const home = find('#page-home');
   const login = find('#page-login');
   const app = find('#page-app');
-  const background = find('.radar-background');
   const account = find('#inAccount');
   const password = find('#inPassword');
   const form = find('#loginForm');
@@ -185,18 +184,7 @@ export function mountPublicPages({ demo, gateway, node, onLogin }) {
     home.hidden = screen !== 'home';
     login.hidden = screen !== 'login';
     app.hidden = screen !== 'app';
-    setLoginSpaceActive(screen === 'login');
-    if (screen === 'home') {
-      if (!background.hasAttribute('src')) background.src = background.dataset.radarSrc;
-      document.title = 'BioRadar · 生物医药情报系统';
-      void refreshHoldings();
-      holdingsTimer = window.setInterval(refreshHoldings, 300000);
-    } else {
-      background.removeAttribute('src');
-      window.clearInterval(holdingsTimer);
-      holdingsRequest?.abort();
-      holdingsRequest = undefined;
-    }
+    if (screen === 'home') document.title = 'BioRadar · 生物医药情报系统';
     if (screen === 'login') document.title = '登录 · BioRadar';
     if (screen !== page) {
       if (screen === 'home') {

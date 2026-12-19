@@ -1,11 +1,11 @@
-import { calendarView } from './calendar-view.mjs?v=20261214-calendar';
+import { calendarView } from './calendar-view.mjs?v=20261220-portal';
 import { createAboutFlow, mechanismExample } from './about-flow.mjs?v=20261214-about';
 import { createMobileGateway } from './mobile-api.mjs?v=20261218-campus';
-import { mountPublicPages } from './public-pages.mjs?v=20261218-campus';
+import { mountPublicPages } from './public-pages.mjs?v=20261219-portal';
 
 const labels = {
   ask: '问雷达', pulse: '资讯', daily: '洞察报告', calendar: '关键日历',
-  favorites: '收藏', topics: '专题工作台', radar: '态势总览', about: '关于 BioRadar'
+  favorites: '收藏', topics: '专题', radar: '态势总览', about: '关于 BioRadar'
 };
 const askPath = '#/app/pulse/ask';
 const radarBoards = [
@@ -16,6 +16,33 @@ const columns = {
   research: '科研', pharmacy: '药学', industry: '产业'
 };
 const articleColumnLabels = { ...columns };
+const sourceNames = new Map([
+  ['cde_ctr', '药审中心'], ['clinicaltrials', 'ClinicalTrials.gov'],
+  ['company_news', '企业公告'], ['fda_drug_safety', 'FDA'], ['hkex_reports', '港交所']
+]);
+const sourceName = item => sourceNames.get(item.source) || item.source || item.company_group;
+const illustrations = ['report-lab-blue.webp', 'news-medicine.webp', 'news-research.webp', 'home-lab.webp'];
+const iconPaths = {
+  frontline: 'M4 5h12v15H5a2 2 0 0 1-2-2V5h1m12 4h5v9a2 2 0 0 1-2 2h-3M7 9h5M7 13h5M7 17h3',
+  regulatory: 'M12 3l8 3v6c0 4-4 7-8 9-4-2-8-5-8-9V6ZM9 12l2 2 4-5',
+  clinical: 'M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z',
+  research: 'M8 3h8M10 3v7l-6 9q-1 2 2 2h12q3 0 2-2l-6-9V3M8 14h8',
+  pharmacy: 'M4 13 13 4a5 5 0 0 1 7 7l-9 9a5 5 0 0 1-7-7ZM8 9l7 7',
+  industry: 'M3 21h18M5 21V5h9v16M14 10h5v11M8 9h3M8 13h3M8 17h3',
+  filter: 'M3 5h18l-7 8v6l-4 2v-8Z', add: 'M12 5v14M5 12h14'
+};
+
+function portalIcon(name) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('class', 'portal-icon');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', iconPaths[name]);
+  svg.append(path);
+  return svg;
+}
 const columnEnglish = {
   frontline: 'Frontline', regulatory: 'Regulatory', clinical: 'Clinical',
   research: 'Science', pharmacy: 'Pharmacy', industry: 'Industry'
@@ -190,7 +217,8 @@ export function mountWorkbench(ui) {
   let pulseScope = {};
   const demoTopics = new Set(read('bioradar.demo.followed-topics', []));
   let pulseQuery = '', pulseNature = '', pulseTrack = '';
-  let pulseFiltersOpen = false, renderedHash = '';
+  const newsSearch = find('.portal-search input');
+  let renderedHash = '';
   const pulseNatures = [['', '全部性质'], ['fact', '事实'], ['clue', '线索']];
   let activityObserver;
   let activityPending = [];
@@ -489,7 +517,7 @@ export function mountWorkbench(ui) {
         tag(clue ? '线索 · 待核' : item.biocheck_status === 'passed' ? '已核验' : '', clue ? 'tag--clue' : '')
       ].filter(Boolean);
       const sources = [
-        text(item.source || item.company_group), dateLabel,
+        text(sourceName(item)), dateLabel,
         item.version_id ? button('查看原件', 'pulse-card__evidence',
           () => openProvenance(item.version_id, !gateway.connected)) : null
       ].filter(Boolean);
@@ -511,7 +539,7 @@ export function mountWorkbench(ui) {
       node('h3', '', title), text(item.lead || item.summary), info,
       text(item.published_at, 'prov'), bookmark(item, kind), action('阅读简报 →', open));
     const summary = text(item.lead || item.summary, 'feed__pts');
-    const attribution = node('div', 'feed__attribution', text(item.source || item.company_group),
+    const attribution = node('div', 'feed__attribution', text(sourceName(item)),
       text((item.disclosed_date_cst || item.published_at || '').slice(0, 10)), info);
     if (saved) return node('article', 'saved-card favorite-story favorite-story--bookmarked',
       node('div', 'favorite-story__body', node('h2', '', title), summary,
@@ -527,7 +555,7 @@ export function mountWorkbench(ui) {
     return card;
   }
 
-  function appendPulseFeed(list, groups, items) {
+  function appendPulseFeed(list, groups, items, signal) {
     for (const item of items) {
       const raw = item.disclosed_date_cst || item.published_at || '';
       const date = raw.match(/^\d{4}-\d{2}-\d{2}/)?.[0] ?? '日期未提供';
@@ -539,13 +567,52 @@ export function mountWorkbench(ui) {
           node('header', 'pulse-day__heading', node('h2', '', date), count), entries));
       }
       const { count, entries } = groups.get(date);
-      entries.append(feedCard(item, 'article', false, {}));
+      const card = feedCard(item, 'article', false, {});
+      // Limit the timeline to one illustrated story per day.
+      if (!entries.childElementCount && (item.cover_media?.handle || item.cover_media_sha256 || item.rank === 1)) {
+        card.prepend(newsCover(item, signal, 'home-lab.webp'));
+      }
+      entries.append(card);
       count.textContent = entries.childElementCount + ' 条';
     }
   }
 
   function pulseColumn(item) {
     return item.column_code || { reg: 'regulatory', rd: 'research', industry: 'industry', clinical: 'clinical' }[item.category];
+  }
+
+  function illustration(src, classes) {
+    const image = node('img', classes);
+    image.alt = '生物医药研发示意图';
+    image.src = './' + src;
+    return image;
+  }
+
+  // Only validated gateway handles can replace the local editorial illustration.
+  function newsCover(item, signal, fallback) {
+    const figure = node('figure', 'news-cover');
+    figure.append(illustration(fallback, 'news-illustration'));
+    if (fallback === 'report-lab-blue.webp') figure.title = '示意图 · NIH NCATS / Daniel Soñé';
+    figure.addEventListener('click', () => figure.closest('article')?.querySelector('.workbench-story-link')?.click());
+    const handle = item.cover_media?.handle || item.cover_media_sha256;
+    if (gateway.connected && handle && /^[\w-]{1,128}$/.test(handle)) {
+      gateway.request('media/' + segment(handle), { signal, binary: true }).then(blob => {
+        if (signal.aborted || !figure.isConnected || !blob.type.startsWith('image/')) return;
+        const img = node('img', 'pulse-lead-image');
+        img.alt = item.cover_media?.caption || '资讯配图';
+        const url = URL.createObjectURL(blob);
+        img.onload = () => {
+          URL.revokeObjectURL(url);
+          if (signal.aborted) return;
+          figure.removeAttribute('title');
+          figure.replaceChildren(img);
+          if (item.cover_media?.caption) figure.append(node('figcaption', '', item.cover_media.caption));
+        };
+        img.onerror = () => URL.revokeObjectURL(url);
+        img.src = url;
+      }).catch(() => { /* Keep the local fallback on a missing or inaccessible cover. */ });
+    }
+    return figure;
   }
 
   function pulseAvailability(envelope) {
@@ -580,20 +647,19 @@ export function mountWorkbench(ui) {
         message(mine.length ? '这些专题还没有可阅读的简报。' : '在专题工作台定制或关注专题后，简报会汇集到这里。')];
   }
 
-  async function pulse(signal, restore = false) {
+  async function pulse(signal, restore = false, pageTitle) {
     const morePage = location.hash === '#/app/pulse/column/all';
     if (!gateway.connected && !fixtures) return [notConnected()];
     const mode = tabs([['all', '全部资讯'], ['topics', '我的专题']], pulseMode,
       value => { pulseMode = value; renderRoute(); }, 'pilltab pilltab--slide');
-    const askLink = node('a', 'pulse-ask-search');
-    askLink.href = askPath;
-    askLink.title = '问雷达';
-    askLink.setAttribute('aria-label', askLink.title);
-    askLink.innerHTML = '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>';
-    if (pulseMode === 'topics') return [node('div', 'pulse-toolbar', mode, askLink), ...await personalTopics(signal)];
+    if (pulseMode === 'topics') return [
+      node('div', 'pulse-toolbar', mode), ...await personalTopics(signal),
+      location.hash === '#/app/pulse' ? node('aside', 'news-rail', pulseAskHero()) : null
+    ];
     const { mine, column, label } = feed;
     const scope = { ...pulseScope };
-    const sample = !gateway.connected && fixtures ? (await fixtures).pulse : null;
+    const fixture = !gateway.connected && fixtures ? await fixtures : null;
+    const sample = fixture?.pulse;
     const sampleOutsideScope = sample && Object.keys(scope).length > 0;
     const feedKey = JSON.stringify([gateway.accountId, mine, column, label, scope]);
     function requestPage({ cursor, page }) {
@@ -609,7 +675,10 @@ export function mountWorkbench(ui) {
     if (!state) {
       const envelope = sample ? { status: 'normal', data: {
         items: (sampleOutsideScope ? [] : sample.important_signals).filter(item =>
-          !column || pulseColumn(item) === column).sort((a, b) =>
+          !column || pulseColumn(item) === column).map(item => ({
+            ...item,
+            summary: item.summary || fixture.provenance?.[item.version_id]?.quoted_excerpt
+          })).sort((a, b) =>
           String(b.disclosed_date_cst ?? '').localeCompare(String(a.disclosed_date_cst ?? '')))
       } } : await requestPage({ page: 1 });
       signal.throwIfAborted();
@@ -656,14 +725,21 @@ export function mountWorkbench(ui) {
     const frontline = node('section', 'pulse-frontline');
     const sections = node('div', 'pulse-sections');
     const highlights = node('section', 'pulse-highlights');
-    const search = node('input', 'workbench-input pulse-search');
-    search.type = 'search'; search.placeholder = '搜索标题或主体'; search.value = pulseQuery;
-    search.setAttribute('aria-label', '搜索已加载资讯');
     const homeColumns = asList(gateway.capabilities.home_columns);
     const advertised = homeColumns.length ? homeColumns
       .filter(item => Object.hasOwn(columns, item.column_code) && item.column_code)
       .map(item => [item.column_code, columns[item.column_code]]) : Object.entries(columns).slice(1);
     const columnPath = key => '#/app/pulse/column/' + key;
+    const categories = node('nav', 'news-categories', ...advertised.map(([key, name]) => {
+      const link = node('a', '', portalIcon(key), key === 'frontline' ? '一线情报' : name + '资讯');
+      link.href = columnPath(key);
+      if (key === column) link.setAttribute('aria-current', 'page');
+      return link;
+    }));
+    categories.setAttribute('aria-label', '资讯分类');
+    const shortcuts = node('div', 'news-tracks');
+    const categoryBlock = advertised.length ? node('section', 'news-index',
+      node('h2', '', '资讯分类'), categories, shortcuts) : null;
     const moreNews = sectionTitle('更多资讯', 'More News', columnPath('all'));
     moreNews.classList.add('pulse-more-news');
     moreNews.firstChild.append(' →');
@@ -687,9 +763,11 @@ export function mountWorkbench(ui) {
       const byTime = (a, b) => (Date.parse(b.published_at || b.disclosed_date_cst) || 0)
         - (Date.parse(a.published_at || a.disclosed_date_cst) || 0);
       const latest = feature ? candidates.filter(item => pulseColumn(item) !== 'frontline').sort(byTime).slice(0, 5) : [];
-      recent.replaceChildren(sectionTitle('近期资讯', 'Latest News'), ...latest.map(item => {
+      recent.replaceChildren(sectionTitle('近期资讯', 'Latest News'), ...latest.map((item, index) => {
         used.add(String(documentId(item)));
-        return feedCard(item, 'article', false, { date: (item.disclosed_date_cst || item.published_at)?.slice(0, 10) });
+        const card = feedCard(item, 'article', false, { date: (item.disclosed_date_cst || item.published_at)?.slice(0, 10) });
+        card.prepend(newsCover(item, signal, illustrations[index % illustrations.length]));
+        return card;
       }));
       recent.hidden = !latest.length;
       function fillColumn(key, container, render) {
@@ -720,7 +798,7 @@ export function mountWorkbench(ui) {
       if (!frontline.hidden) fillColumn('frontline', frontline, item => node('div', 'pulse-frontline-row', headline(item),
           item.card_kind === 'lead' || item.result_nature === 'clue' || item.result_nature === 'lead'
             ? tag('线索 · 待核', 'tag--clue') : null,
-          text(item.source || item.company_group, 'prov'),
+          text(sourceName(item), 'prov'),
           text((item.published_at || item.disclosed_date_cst)?.slice(0, 10), 'prov')));
       const picks = advertised.filter(([key]) => key !== 'frontline').map(([key, name]) => {
         const section = node('section', 'pulse-section', sectionTitle(name, columnEnglish[key], columnPath(key)));
@@ -737,14 +815,19 @@ export function mountWorkbench(ui) {
       for (const { track } of added) if (track && track !== '—') tracks.add(track);
       if (tracks.size === previous) return;
       const options = [['', '全部赛道'], ...Array.from(tracks, value => [value, value])];
+      const popular = options.slice(1, 7);
+      function chooseTrack(value) {
+        pulseTrack = value;
+        for (const [group, entries] of [[trackBar, options], [shortcuts, popular]]) {
+          group.querySelectorAll('button').forEach((control, index) =>
+            control.setAttribute('aria-pressed', String(entries[index][0] === value)));
+        }
+        updateList();
+      }
       trackBar.replaceChildren(node('div', 'chiprow', node('span', 'cl', '赛道'),
-        tabs(options, pulseTrack,
-          value => {
-            pulseTrack = value;
-            trackBar.querySelectorAll('button').forEach((control, index) =>
-              control.setAttribute('aria-pressed', String(options[index][0] === value)));
-            updateList();
-          }, 'pulse-chips')));
+        tabs(options, pulseTrack, chooseTrack, 'pulse-chips')));
+      shortcuts.replaceChildren(tabs(popular, pulseTrack,
+        value => chooseTrack(value === pulseTrack ? '' : value), 'pulse-chips'));
     }
     const selected = node('div', 'pulse-active');
     const natureButtons = tabs(pulseNatures, pulseNature, value => {
@@ -761,14 +844,27 @@ export function mountWorkbench(ui) {
       else location.hash = columnPath('regulatory');
     });
     const moreFilters = node('details', 'pulse-more pulse-filter__more',
-      node('summary', '', '更多筛选'),
+      node('summary', '', portalIcon('filter'), '更多筛选'),
       node('div', 'pulse-more__filters',
         !mine ? row(action('视域 · ' + (scopeLabel(scope) || (sample ? '江苏动态' : '全部')), openPulseScope)) : null,
         !mine && labelsForDomain.length ? tabs([['', '全部标签'], ...labelsForDomain.map(label => [label, label])],
           label, value => { feed.label = value; pulseTrack = ''; renderRoute(); }, 'pulse-chips') : null,
         natureButtons, trackBar, node('div', 'pulse-filter__links', briefing, alerts)));
-    moreFilters.open = pulseFiltersOpen;
-    moreFilters.addEventListener('toggle', () => { pulseFiltersOpen = moreFilters.open; });
+    for (const menu of [moreFilters, tools].filter(Boolean)) {
+      menu.name = 'news-tools';
+      menu.addEventListener('keydown', event => {
+        if (event.key === 'Escape') {
+          menu.open = false;
+          menu.querySelector('summary').focus();
+        }
+      });
+      menu.addEventListener('click', event => {
+        if (event.target.closest('button,a')) menu.open = false;
+      });
+      document.addEventListener('click', event => {
+        if (menu.open && !menu.contains(event.target)) menu.open = false;
+      }, { signal });
+    }
     function clearFilters() {
       pulseQuery = ''; pulseNature = ''; pulseTrack = ''; pulseScope = {};
       feed.label = '';
@@ -820,7 +916,7 @@ export function mountWorkbench(ui) {
       const shown = front ? [] : filterItems(added ?? items, query);
       if (shown.length) {
         noResults?.remove();
-        appendPulseFeed(list, groups, shown);
+        appendPulseFeed(list, groups, shown, signal);
         shownCount += shown.length;
       } else if (!front && !shownCount && !noResults?.isConnected) {
         noResults = message(items.length || state.next ? '已加载的资讯中暂无匹配结果。' :
@@ -839,6 +935,7 @@ export function mountWorkbench(ui) {
       if (hasFilters) selected.append(clear || button('清除筛选', 'pulse-clear', clearFilters));
       if (added) return;
       highlights.hidden = !featured;
+      pageTitle.textContent = featured ? '重点资讯' : mine ? '我的资讯' : '资讯';
       highlights.replaceChildren();
       if (featured) {
         const item = featured;
@@ -846,35 +943,12 @@ export function mountWorkbench(ui) {
         const lead = feedCard(item, 'article', false, {
           date: (item.disclosed_date_cst || item.published_at)?.slice(0, 10), variant: 'lead'
         });
-        const img = node('img', 'pulse-lead-image');
-        img.src = './report-lab-blue.webp'; img.alt = '生物医药研发示意图';
-        const caption = node('figcaption', 'prov', '研发示意图 · NIH NCATS / Daniel Soñé');
-        lead.prepend(node('figure', 'pulse-lead-figure', img, caption));
+        lead.prepend(newsCover(item, signal, 'home-lab.webp'));
         const excerpt = node('div', 'pulse-lead-excerpt');
-        lead.append(excerpt);
-        const handle = item.cover_media?.handle || item.cover_media_sha256;
-        if (!sample && handle && /^[\w-]{1,128}$/.test(handle)) {
-          gateway.request('media/' + segment(handle), { signal, binary: true }).then(blob => {
-            if (signal.aborted || !lead.isConnected || !blob.type.startsWith('image/')) return;
-            const url = URL.createObjectURL(blob);
-            img.addEventListener('load', () => {
-              img.alt = item.cover_media?.caption || '资讯配图';
-              caption.textContent = img.alt;
-              URL.revokeObjectURL(url);
-            }, { once: true });
-            img.addEventListener('error', () => {
-              URL.revokeObjectURL(url);
-              img.src = './report-lab-blue.webp';
-            }, { once: true });
-            img.src = url;
-          }).catch(() => {});
-        }
-        if (sample && item.version_id) {
-          fixtures.then(data => {
-            if (signal.aborted) return;
-            const quote = data.provenance?.[item.version_id]?.quoted_excerpt;
-            if (quote) excerpt.replaceChildren(node('p', '', quote));
-          }).catch(() => {});
+        lead.append(node('details', 'news-excerpt', node('summary', '', '正文摘录'), excerpt));
+        if (sample) {
+          const quote = fixture.provenance?.[item.version_id]?.quoted_excerpt;
+          if (quote && quote !== item.summary) excerpt.append(node('p', '', quote));
         } else if (id) {
           gateway.request('articles/' + segment(id), { signal }).then(({ data }) => {
             if (signal.aborted) return;
@@ -884,7 +958,7 @@ export function mountWorkbench(ui) {
               .map(block => node('p', '', block.text)));
           }).catch(() => {});
         }
-        highlights.append(sectionTitle('重点资讯', 'Top Story'), lead);
+        highlights.append(lead);
       }
     }
 
@@ -936,16 +1010,20 @@ export function mountWorkbench(ui) {
         loading = false;
       }
     }
-    search.addEventListener('input', () => { pulseQuery = search.value; updateList(); });
+    pulseQuery = newsSearch.value;
+    newsSearch.addEventListener('input', () => { pulseQuery = newsSearch.value; updateList(); }, { signal });
     updateTracks(items);
     updateList();
+    const customize = gateway.connected && gateway.capabilities.generated_content ? primary('定制资讯', composeBrief) : null;
+    customize?.prepend(portalIcon('add'));
     return [node('div', 'pulse-toolbar', mode, node('div', 'pulse-toolbar__actions',
-      gateway.connected && gateway.capabilities.generated_content ? primary('定制资讯', composeBrief) : null, tools, askLink,
-      sample ? text('移动端离线样例', 'prov') : null)),
-      node('section', 'pulse-filter', search, moreFilters, selected),
+      sample ? text('移动端离线样例', 'prov') : null, moreFilters, tools, customize)),
+      selected,
       column || morePage ? back : null,
       sampleOutsideScope ? message('离线样例仅覆盖江苏重点监测范围。可清除筛选回到样例范围。') : null,
-      pulseAvailability(envelope), node('div', 'pulse-editorial', highlights, recent), frontline, sections, moreNews, timeline];
+      pulseAvailability(envelope), node('div', 'pulse-editorial', highlights, recent), moreNews, timeline,
+      node('aside', 'news-rail', categoryBlock, frontline,
+        location.hash === '#/app/pulse' ? pulseAskHero() : null, sections)];
   }
 
   const scopeNames = new Map();
@@ -1048,6 +1126,7 @@ export function mountWorkbench(ui) {
     return [
       lead && topicView === 'all' ? node('div', 'topic-editorial',
         node('section', 'topic-editorial-lead', node('h2', '', '本期推荐专题'),
+          illustration('news-research.webp', 'topic-photo'),
           button(name(lead), 'topic-card-title workbench-story-link', () => selectTopic(lead.topic_id)),
           text(lead.latest_report.title), text(lead.latest_report.lead || lead.latest_report.summary),
           text(date(lead), 'prov'),
@@ -1454,9 +1533,10 @@ export function mountWorkbench(ui) {
   }
 
   function sampleSignalContents(item, headingTag = 'h4') {
+    const publication = text([sourceName(item), item.disclosed_date_cst, item.late_arrival_note].filter(Boolean).join(' · '), 'prov article-publication');
     return [node(headingTag, 'evidence-title', item.title),
+      publication,
       text(item.summary || item.template_title), text(item.guardrail_note, 'prov'),
-      text([item.source, item.disclosed_date_cst, item.late_arrival_note].filter(Boolean).join(' · '), 'prov'),
       item.object_id || item.version_id ? node('div', 'evidence-links',
         item.object_id ? action('查看对象档案', () => openObject(item.object_id)) : null,
         item.version_id ? action('查看原件', () => openProvenance(item.version_id, true)) : null) : null];
@@ -1674,8 +1754,10 @@ export function mountWorkbench(ui) {
     ...contents) : null;
   if (fullText && (!report || !sourceRows.length)) fullText.open = true;
   return [availability(envelope), documentData.withdrawn && message('本文已撤回。'),
-    node(report ? 'h4' : 'h1', 'evidence-title', documentData.title), text(documentData.lead || documentData.summary, 'evidence-lead'),
-    text(documentData.published_at, 'prov'), row(...entityTags(documentData.entity_tags)), ...changes,
+    node(report ? 'h4' : 'h1', 'evidence-title', documentData.title),
+    text([sourceName(documentData), documentData.published_at].filter(Boolean).join(' · '), 'prov article-publication'),
+    text(documentData.lead || documentData.summary, 'evidence-lead'),
+    row(...entityTags(documentData.entity_tags)), ...changes,
     fullText, evidenceSources,
     documentData.own_publication?.status === 'published' ? withdrawControl(documentData) : null,
     detailFeedback(documentData.doc_id || documentData.id || id, documentData.feedback,
@@ -1951,7 +2033,7 @@ export function mountWorkbench(ui) {
   async function radar(signal) {
     const slug = location.hash.split('/')[3];
     const initialView = Math.max(0, radarBoards.findIndex(([id]) => id === slug));
-    const { createSituation } = await import('./situation/view.mjs?v=20261214-editorial-ui');
+    const { createSituation } = await import('./situation/view.mjs?v=20261219-portal');
     return [await createSituation(signal, {
       gateway: demo ? null : gateway, refresh: renderRoute, initialView,
       onViewChange(view) {
@@ -1983,7 +2065,7 @@ export function mountWorkbench(ui) {
     viewRadar.href = '#/app/radar';
     const canvas = node('canvas', 'ask-heading-globe');
     canvas.setAttribute('aria-hidden', 'true');
-    import('./situation/view.mjs?v=20261214-type')
+    import('./situation/view.mjs?v=20261219-portal')
       .then(({ mountGlobePreview }) => {
         if (!signal.aborted) return mountGlobePreview(canvas, signal, { gateway: demo ? null : gateway });
       })
@@ -2301,7 +2383,13 @@ export function mountWorkbench(ui) {
       entry.href = '#/app/pulse';
       return [count, node('div', 'favorite-empty', message('暂无收藏。'), entry)];
     }
-    const savedCard = item => feedCard({ title: item.title, ...item.preview, id: item.id }, item.kind, true);
+    const savedCard = item => {
+      const card = feedCard({ title: item.title, ...item.preview, id: item.id }, item.kind, true);
+      const photo = item.kind === 'report' ? 'news-research.webp' :
+        pulseColumn(item.preview || {}) === 'industry' ? 'home-lab.webp' : 'news-medicine.webp';
+      card.prepend(illustration(photo, 'favorite-photo'));
+      return card;
+    };
     const entries = stored.map(([key, item]) => ({
       key, item, slot: node('div', '', savedCard(item))
     }));
@@ -2321,6 +2409,7 @@ export function mountWorkbench(ui) {
     const reports = daily.map(item => {
       const remove = action('取消收藏', () => { item.remove(); refreshFavoritesAfterRemoval(remove); });
       return node('article', 'saved-card favorite-story',
+        illustration('news-research.webp', 'favorite-photo'),
         node('div', 'favorite-story__body',
           node('h2', '', button(item.title, 'feed__ttl workbench-story-link', item.open)),
           text('洞察报告 · ' + item.date, 'prov')),
@@ -2357,6 +2446,7 @@ export function mountWorkbench(ui) {
       pulseScope = {};
       window.scrollTo({ top: 0, behavior: 'instant' });
     }
+    newsSearch.value = isFeed && pulseMode === 'all' ? pulseQuery : '';
     const pulseReturn = isFeed && renderedHash !== hash && !returnedFromAsk
       ? history.state?.pulseReturn : null;
     renderedHash = hash;
@@ -2500,7 +2590,6 @@ export function mountWorkbench(ui) {
     const title = current === 'about' || current === 'radar' ? [] : [heading(labels[current], intros[current])];
     if (hash === '#/app/pulse') {
       title[0].classList.add('pulse-title');
-      title[0] = node('div', 'pulse-masthead', node('div', 'pulse-masthead-copy', title[0]), pulseAskHero());
     }
     if (isAsk) {
       const back = node('a', 'btn article-back', '返回资讯');
@@ -2510,13 +2599,18 @@ export function mountWorkbench(ui) {
     target.replaceChildren(...title, message('正在加载…'));
     if (current === 'radar' || isAsk || returnedFromAsk) window.scrollTo({ top: 0, behavior: 'instant' });
     try {
-      const contents = await views[current](task.signal, Boolean(pulseReturn));
+      const contents = current === 'pulse'
+        ? await pulse(task.signal, Boolean(pulseReturn), title[0].querySelector('h1'))
+        : await views[current](task.signal);
       if (!task.signal.aborted) {
-        if (hash === '#/app/pulse') {
-          const copy = title[0].querySelector('.pulse-masthead-copy');
-          while (contents[0]?.matches?.('.pulse-toolbar, .pulse-filter')) copy.append(contents.shift());
+        const side = contents.filter(el => el?.matches?.('.news-rail, .mcpcta'));
+        const main = [...title, ...contents.filter(el => el && !side.includes(el))];
+        if (side.length) {
+          const rail = current === 'topics' ? node('aside', 'topic-rail', ...side) : side[0];
+          target.replaceChildren(node('div', 'portal-columns', node('div', 'portal-content', ...main), rail));
+        } else {
+          target.replaceChildren(...main);
         }
-        target.replaceChildren(...title, ...contents.filter(Boolean));
         observeActivity(target);
         if (pulseReturn) {
           const selector = `[data-pulse-document="${CSS.escape(pulseReturn.id)}"]`;
@@ -2580,6 +2674,21 @@ export function mountWorkbench(ui) {
     if (event.key === 'Escape') closeMenus();
   });
   find('#object-search').addEventListener('click', openSearch);
+  find('.portal-search').addEventListener('submit', event => {
+    event.preventDefault();
+    const value = newsSearch.value.trim();
+    if (!target.hidden && target.querySelector('.pulse-filter__more')) {
+      if (newsSearch.value !== pulseQuery) newsSearch.dispatchEvent(new Event('input'));
+    } else if (value) {
+      feed = { mine: false, column: '', label: '' };
+      pulseMode = 'all';
+      pulseTrack = pulseNature = '';
+      pulseQuery = value;
+      if (location.hash === '#/app/pulse') renderRoute();
+      else location.hash = '#/app/pulse';
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  });
   drawer.addEventListener('close', () => drawerTask?.abort());
   window.addEventListener('hashchange', () => {
     closeMenus();

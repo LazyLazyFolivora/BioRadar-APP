@@ -6,19 +6,19 @@
   <meta name="bioradar-mobile-api" content="/api/v1/mobile/">
   <meta name="bioradar-campus-bridge" content="">
   <title>洞察报告 · BioRadar</title>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&amp;display=swap">
   <link rel="stylesheet" href="design.css?v=20261218-globe">
   <link rel="stylesheet" href="daily.css?v=20261218-news-sections">
+  <link rel="stylesheet" href="portal.css?v=20261220">
   <script src="vendor/markdown-it.min.js"></script>
-  <script type="module" src="app.mjs?v=20261218-news-sections"></script>
+  <script type="module" src="app.mjs?v=20261220-portal"></script>
 </head>
 <body>
 <svg width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden"><symbol id="bioradar-wordmark" viewBox="-5 -6 356 74" overflow="visible"><g fill="none" stroke="currentColor" style="stroke-width:var(--wordmark-stroke,6.4)" stroke-linecap="round" stroke-linejoin="round">
 <!-- The wordmark is drawn as paths, so it needs no installed font. -->
     <path d="M0 55V3h18c10 0 16 5 16 13 0 7-5 12-13 13H0m21 0c10 0 17 5 17 13 0 8-7 13-17 13H0"/>
     <path d="M55 22v33"/>
-    <circle cx="55" cy="9" r="7" fill="#FFFF00" stroke="none" filter="url(#radar-o-glow)" style="opacity:var(--wordmark-dot-glow,0)"/>
-    <circle cx="55" cy="9" r="5.2" fill="#FFFF00" stroke="none"/>
+    <circle cx="55" cy="9" r="7" fill="#0D9488" stroke="none" filter="url(#radar-o-glow)" style="opacity:var(--wordmark-dot-glow,0)"/>
+    <circle cx="55" cy="9" r="5.2" fill="#0D9488" stroke="none"/>
     <g id="radar-o" stroke="none" style="transform-box:fill-box;transform-origin:center;transform:translate(var(--wordmark-radar-x,0px),var(--wordmark-radar-y,0px)) scale(var(--wordmark-radar-scale,1))">
       <defs>
         <filter id="radar-o-glow" x="-40%" y="-40%" width="180%" height="180%">
@@ -26,7 +26,7 @@
         </filter>
       </defs>
       <path d="M67.45 38.5a20.55 20.55 0 1 0 41.1 0a20.55 20.55 0 1 0 -41.1 0Z M69.55 38.5a18.45 18.45 0 1 0 36.9 0a18.45 18.45 0 1 0 -36.9 0Z" fill="#FFF" fill-rule="evenodd" stroke="none" style="opacity:var(--wordmark-ring-glow,.72)" filter="url(#radar-o-glow)"/>
-      <path d="M67.45 38.5a20.55 20.55 0 1 0 41.1 0a20.55 20.55 0 1 0 -41.1 0Z M69.55 38.5a18.45 18.45 0 1 0 36.9 0a18.45 18.45 0 1 0 -36.9 0Z" fill="#FFF" fill-rule="evenodd" stroke="none"/>
+      <path d="M67.45 38.5a20.55 20.55 0 1 0 41.1 0a20.55 20.55 0 1 0 -41.1 0Z M69.55 38.5a18.45 18.45 0 1 0 36.9 0a18.45 18.45 0 1 0 -36.9 0Z" fill="var(--wordmark-outer-ring,#FFF)" fill-rule="evenodd" stroke="none"/>
       <circle cx="88" cy="38.5" r="12.5" fill="none" style="stroke:var(--wordmark-radar-lines,#6789BE)" stroke-opacity=".85" stroke-width="1.4"/>
       <circle cx="88" cy="38.5" r="6" fill="none" style="stroke:var(--wordmark-radar-lines,#6789BE)" stroke-opacity=".75" stroke-width="1.15"/>
       <path d="M88 38.5 101 25" fill="none" style="stroke:var(--radar-static-needle,#EB4425)" stroke-width="2.7" stroke-linecap="round"/>
@@ -48,7 +48,6 @@
   </defs>
 </svg>
 <main id="page-home" hidden>
-  <iframe class="radar-background" data-radar-src="./radar-background.html?embed=home&amp;v=20261215-motion-restored" title="官网雷达背景" aria-hidden="true" tabindex="-1"></iframe>
   <nav class="sitenav">
     <div><svg class="product-wordmark" role="img" aria-label="BioRadar"><use href="#bioradar-wordmark"/></svg>
       <span class="sitenav__sub">CHINA PHARMACEUTICAL UNIVERSITY THINK TANK</span></div>
@@ -81,7 +80,7 @@
   </header>
 
   <section class="sect" id="sec-inv">
-    <div class="sect__t"><h2>数据底座</h2><span class="en" id="home-holdings-as-of" title="最近可用快照">2026-12-15 Fabric 实库核查</span></div>
+    <div class="sect__t"><h2>数据底座</h2><span class="en" id="home-holdings-as-of" title="最近可用快照">最近可用快照 · 2026-12-15 Fabric 实库核查</span></div>
     <div class="statband">
       <div class="card"><div class="card__lbl">数据来源核对进度</div><div class="big"><span class="cu" data-n="32" data-holding="reconciled_sources">32</span> / <span data-holding="required_sources">37</span></div><p>数字依次为与来源网站核对一致的采集入口数、必须采集的入口总数。</p></div>
       <div class="card"><div class="card__lbl">去重后的原始资料</div><div class="big"><span class="cu" data-n="1170624" data-holding="net_originals">1,170,624</span></div><p>只统计现行主文档。同一资料经不同方式采集时只算一份，附件和旧版单独统计。</p></div>
@@ -122,7 +121,6 @@
 <main id="page-login" hidden>
   <div class="login">
     <div class="login__brand login__brand--logo">
-      <canvas class="login__space" aria-hidden="true"></canvas>
       <svg class="login__logo" viewBox="-5 -6 356 74" role="img" aria-label="BioRadar">
         <defs>
           <filter id="login-wave-soft-edge" x="-30%" y="-30%" width="160%" height="160%">
@@ -206,7 +204,15 @@
       <header class="ctx workbench-nav" id="workbench-nav">
         <a class="workbench-brand" href="#/home" aria-label="BioRadar 官网首页">
           <svg class="product-wordmark" viewBox="-5 -6 366 82" aria-hidden="true"><use href="#bioradar-wordmark" x="-5" y="-6" width="356" height="74"/></svg>
+          <span class="portal-subtitle">生物医药情报系统</span>
         </a>
+        <form class="portal-search" role="search" aria-label="资讯检索">
+          <input type="search" class="pulse-search" aria-label="搜索已加载资讯" placeholder="搜索资讯标题、摘要或主体">
+          <button type="submit"><svg class="portal-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>搜索</button>
+        </form>
+        <nav class="portal-links" aria-label="常用入口">
+          <a href="#/app/pulse/ask"><svg class="portal-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H10l-5 4v-4H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1 M7 9h10M7 12.5h6"/></svg>问雷达</a>
+        </nav>
         <nav class="workbench-primary" aria-label="主导航">
           <a class="workbench-nav-link" data-view="pulse" href="#/app/pulse" aria-label="资讯"><svg class="ic" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8h2.6l1.8-4.4 3.2 8.8 1.8-4.4h3.6"/></svg><span class="lbl">资讯</span></a>
           <a class="workbench-nav-link" href="#/app/daily" aria-label="洞察报告" data-view="daily"><svg class="ic" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 2.2h9v11.6h-9z"/><path d="M5.6 5.2h4.8M5.6 7.6h4.8M5.6 10h3.2"/></svg><span class="lbl">洞察报告</span></a>
@@ -220,9 +226,10 @@
         <span class="workbench-module" id="current-module"></span>
         <div class="workbench-actions">
           <a class="workbench-nav-link" data-view="favorites" href="#/app/favorites" aria-label="收藏"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h8v11l-4-2.8-4 2.8z"/></svg><span class="lbl">收藏</span></a>
-          <button class="workbench-nav-button" id="object-search" type="button" aria-label="全局检索" title="全局检索"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5"/><path d="m12.2 12.2 4 4"/></svg></button>
+          <button class="workbench-nav-button" id="object-search" type="button" aria-label="对象检索" title="全局检索"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5"/><path d="m12.2 12.2 4 4"/></svg><span>对象检索</span></button>
           <button class="workbench-nav-button" id="gateway" type="button" aria-label="账户菜单" popovertarget="account-menu">
             <span class="workbench-avatar" aria-hidden="true"></span>
+            <span class="portal-account">我的账户<svg class="portal-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span>
           </button>
           <button class="workbench-nav-button" id="workbench-menu-button" type="button" aria-label="打开主导航" popovertarget="workbench-menu"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
         </div>
@@ -268,14 +275,14 @@
         </header>
         <div id="report-modes" class="pilltab pilltab--slide report-modes" role="group" aria-label="报告周期"></div>
         <div class="report-layout">
-          <details class="report-rail report-history" open>
-            <summary>往期报告</summary>
-            <nav id="report-history" aria-label="往期报告"></nav>
-          </details>
-          <div class="report-reading">
+          <aside class="report-tools">
             <div class="report-glass" id="report-wizard" hidden></div>
-            <div id="daily"></div>
-          </div>
+            <details class="report-rail report-history" open>
+              <summary>往期报告</summary>
+              <nav id="report-history" aria-label="往期报告"></nav>
+            </details>
+          </aside>
+          <div class="report-reading" id="daily"></div>
         </div>
         </div>
         <div id="mobile-view" hidden></div>
