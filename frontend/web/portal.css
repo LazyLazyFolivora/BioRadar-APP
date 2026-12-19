@@ -251,6 +251,7 @@ body:has(> #page-app:not([hidden])) { letter-spacing: 0; color: var(--ink); }
 #page-app #mobile-view .view__head p,#page-app #daily-view .view__head p { font-size: 14px; margin: 5px 0 8px; color: #657487; }
 #page-app .view__head:has(+.pulse-toolbar) { display: none !important; }
 #page-app #mobile-view .pulse-toolbar { border-bottom: 1px solid #cedae3; min-height: 52px; margin: 0; position: relative; flex-wrap: nowrap; align-items: center; }
+#page-app #mobile-view .pulse-toolbar + .workbench-controls { margin-block: var(--sp3); }
 #page-app #mobile-view .pulse-toolbar .pilltab { margin: 0 0 -1px; gap: 34px; align-self: stretch; }
 #page-app #mobile-view .pulse-toolbar .pilltab button { font: 400 18px/1.4 var(--font-body); padding: 0 1px 9px; color: #495869; }
 #page-app #mobile-view .pulse-toolbar .pilltab button[aria-pressed=true] { font-weight: 600; color: #0c609f; border-bottom-width: 3px; }
