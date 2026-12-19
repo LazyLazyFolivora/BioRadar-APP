@@ -1,11 +1,12 @@
 import content from './public-content.mjs?v=20261215-home-copy';
-import { observeHomeAnimations } from './public-motion.mjs?v=20261215-motion-restored';
+import { observeHomeAnimations, setLoginSpaceActive } from './public-motion.mjs?v=20261215-motion-restored';
 
 export function mountPublicPages({ demo, gateway, node, onLogin }) {
   const find = selector => document.querySelector(selector);
   const home = find('#page-home');
   const login = find('#page-login');
   const app = find('#page-app');
+  const background = find('.radar-background');
   const account = find('#inAccount');
   const password = find('#inPassword');
   const form = find('#loginForm');
@@ -187,10 +188,13 @@ export function mountPublicPages({ demo, gateway, node, onLogin }) {
     if (screen === 'home') document.title = 'BioRadar · 生物医药情报系统';
     if (screen === 'login') document.title = '登录 · BioRadar';
     if (screen !== page) {
+      setLoginSpaceActive(screen === 'login');
       if (screen === 'home') {
+        background.src = background.dataset.radarSrc;
         void refreshHoldings();
         holdingsTimer = window.setInterval(refreshHoldings, 300000);
       } else if (page === 'home') {
+        background.removeAttribute('src');
         window.clearInterval(holdingsTimer);
         holdingsRequest?.abort();
         holdingsRequest = undefined;

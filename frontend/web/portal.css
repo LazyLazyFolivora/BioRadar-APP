@@ -1,5 +1,6 @@
-/* BioRadar desktop publication and shared UI */
-:root[data-theme="azure"] {
+/* Keep the workbench palette off the public home and sign-in screens. */
+:root[data-theme="azure"]:has(#page-app:not([hidden])) {
+  --wordmark-dot: #0D9488;
   --portal: #1168ac;
   --portal-dark: #07548f;
   --signal: var(--portal);
@@ -34,7 +35,7 @@
   --line-2: #ddd;
   --shadow: none;
 }
-body { letter-spacing: 0; color: var(--ink); }
+body:has(> #page-app:not([hidden])) { letter-spacing: 0; color: var(--ink); }
 #page-app .main { background: white; }
 .loading-status {
   display: flex; align-items: center; justify-content: center; gap: 9px;
@@ -98,7 +99,7 @@ body { letter-spacing: 0; color: var(--ink); }
 #gateway { width: auto; padding: 0 8px; }
 .portal-account { font-size: 14px; }
 .workbench-brand { grid-area: 2/1; width: min(100%,190px); color: var(--portal); }
-.workbench-brand .product-wordmark, #page-home .product-wordmark {
+.workbench-brand .product-wordmark {
   --wordmark-radar-lines: var(--portal); --wordmark-ring-glow: 0; --wordmark-dot-glow: 0;
   --radar-static-needle: #098577; --wordmark-outer-ring: #3b789c;
 }
@@ -215,55 +216,6 @@ body { letter-spacing: 0; color: var(--ink); }
 #page-app .report-wizard-button { color: #234667; font-weight: 400; }
 #page-app .ask-composer :is(.askbar,.askbar__combo,.workbench-input) { background: white; border: none; box-shadow: none; }
 .drawer::backdrop { background: #112e4838; backdrop-filter: none; }
-
-/* Public landing and sign-in share the publication palette. */
-[data-theme="azure"] #page-home, [data-theme="azure"] #page-login {
-  background: white; color: #222; --home-divider: #ddd;
-}
-#page-home::before, #page-home::after { display: none; }
-[data-theme="azure"] #page-home .sitenav {
-  background: white; padding-inline: max(5%,(100% - var(--portal-width))/2);
-  border-top: 5px solid var(--portal); border-bottom: 1px solid #e6e6e6;
-}
-#page-home :is(.sitenav,.sitenav *,.hero__glass *,.sect,.sect *,.sitefoot,.sitefoot *) {
-  color: #213e54 !important; text-shadow: none !important; letter-spacing: 0;
-}
-#page-home .hero.hero--radar {
-  display: block; width: 100%; max-width: none; margin: 0; min-height: 0; padding-block: 56px; background: white;
-}
-#page-home .hero .hero__inner {
-  width: min(90%,var(--portal-width)); max-width: none; display: grid; gap: 32px;
-  grid-template-columns: 1fr 47%; align-items: center; margin: auto;
-}
-#page-home .hero__inner::after { content: ""; display: block; aspect-ratio: 1.52; background: url("./home-lab.webp") center/cover; }
-#page-home .hero .hero__glass h1 { font-size: clamp(29px,3vw,40px); line-height: 1.42; font-weight: 500; }
-#page-home .hero .hero__glass .hero__sub { font-size: 16px; }
-[data-theme="azure"] #page-home .hero .enter-system {
-  color: white !important; background: var(--portal); border-radius: 2px; padding-inline: 24px; box-shadow: none;
-}
-#page-home .sect .sect__t h2 { font-size: 22px; font-weight: 500; }
-#page-home .sect .card .big { font-size: 34px; font-weight: 400; }
-[data-theme="azure"] #page-home .statband .card {
-  background: white; border: 1px solid #e6e6e6; border-radius: 0; box-shadow: none; backdrop-filter: none;
-}
-#page-home #sec-inv .statband .card p::before { background: var(--portal); }
-[data-theme="azure"] #page-home .sitefoot { background: #f5f7f9; }
-#page-home .sitenav__app-btn { border: 1px solid #dce4ee; }
-[data-theme="azure"] #page-login .login {
-  display: grid; grid-template-columns: minmax(0,490px) minmax(0,432px); place-content: center;
-  min-height: 100dvh; gap: 0; padding: 24px;
-}
-[data-theme="azure"] #page-login .login__brand {
-  background: linear-gradient(#0b365e91,#0b365e9e), url("./report-lab-blue.webp") center/cover;
-  border-radius: 0; min-height: 516px;
-}
-#page-login .login__brand .login__logo { width: 62%; }
-[data-theme="azure"] #page-login .login__panel {
-  width: 100%; min-height: 0; background: white; border: 1px solid #e5e5e5; border-radius: 0; box-shadow: none;
-}
-#page-login :is(#loginBtn,#campusLogin:not([hidden])) { background: var(--portal); color: white; border-radius: 2px; box-shadow: none; }
-#page-login .login__back a { color: var(--portal); }
-#page-login .field input { border-radius: 2px; }
 
 /* Masthead, news feed and section index */
 .portal-icon { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; fill: none; flex: none; vertical-align: middle; }
@@ -644,12 +596,6 @@ body .drawer .drawer__body { padding: 24px; }
 body .drawer .card { background: #fff; border-radius: 2px; box-shadow: none; border: 1px solid #dee7ef; }
 body .drawer::backdrop { background: #10294035; }
 #page-app .favorite-list .workbench-story-link { font-size: 17px; line-height: 1.65; color: #182d42; }
-#page-home .hero.hero--radar .hero__glass h1 { font-size: 38px; font-weight: 600; line-height: 1.48; }
-#page-home .hero.hero--radar .hero__inner::after { border-radius: 3px; }
-#page-home .hero .hero__glass .hero__sub { color: #526779 !important; font-size: 16px; line-height: 1.95; }
-#page-login .login__panel .field input { background: #fff; border-color: #c9d6e1; border-radius: 3px; }
-#page-login .login__panel h2 { color: #183045; font-size: 24px; }
-#page-login .login__panel .login__intro { font-size: 15px; color: #738290; }
 #page-app .workbench-story-link:is(:hover,:focus-visible),
 #page-app #mobile-view .pulse-card .workbench-story-link:hover,
 #page-app .news-rail .pulse-headline:hover { color: var(--portal); text-decoration: underline; }
@@ -726,11 +672,6 @@ body .drawer::backdrop { background: #10294035; }
   #page-app #daily-view .report-wizard-button { gap: 6px; padding: 8px 4px; font-size: 14px; }
 }
 @media (max-width: 720px) {
-  [data-theme="azure"] #page-login .login { grid-template-columns: minmax(0,430px); padding: 16px; }
-  [data-theme="azure"] #page-login .login__brand { min-height: 0; height: 120px; }
-  #page-login .login__brand .login__logo { width: 170px; }
-  #page-home .hero .hero__inner { grid-template-columns: 1fr; }
-  #page-home .hero.hero--radar { padding-block: 34px; }
   #page-app #mobile-view .pulse-toolbar { flex-wrap: wrap; gap: 10px; }
   #page-app .pulse-toolbar__actions { flex-wrap: wrap; gap: 7px 14px; }
   #page-app .pulse-toolbar__actions .prov { font-size: 12px; }
@@ -765,7 +706,6 @@ body .drawer::backdrop { background: #10294035; }
   #page-app #mobile-view .portal-content>.pilltab, #page-app #report-modes { gap: 14px; }
   #page-app #mobile-view .portal-content>.pilltab>button { font-size: 14px; }
   #page-app .news-categories a { gap: 3px; font-size: 13px; }
-  #page-home .hero.hero--radar .hero__glass h1 { font-size: 29px; }
 }
 @media (max-width: 370px) {
   #page-app .news-categories { grid-template-columns: repeat(2,auto); }
