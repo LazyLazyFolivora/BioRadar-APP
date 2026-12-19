@@ -1,5 +1,5 @@
 import { createDailyApi } from './daily-api.mjs';
-import { mountWorkbench } from './workbench.mjs?v=20261220-insights';
+import { mountWorkbench } from './workbench.mjs?v=20261220-loading';
 import { cardEvidenceIds, collectIssues, organizeReport, periodBounds, reportPeriods, summarizeReport } from './report-periods.mjs?v=20261220-insights';
 import { createReportWizard } from './report-wizard.mjs?v=20261220-insights';
 
@@ -53,6 +53,12 @@ function button(text, classes, action) {
   element.type = 'button';
   element.addEventListener('click', action);
   return element;
+}
+
+function loadingStatus(text) {
+  const status = node('div', 'loading-status', text);
+  status.setAttribute('role', 'status');
+  return status;
 }
 
 function message(text, retry) {
@@ -246,7 +252,7 @@ async function selectIssue(date, force = false) {
   history.replaceState(history.state, '', url);
   loadingIssue?.abort();
   const task = loadingIssue = new AbortController();
-  daily.replaceChildren(message('正在汇集本期资讯…'));
+  daily.replaceChildren(loadingStatus('正在汇集本期资讯…'));
   try {
     await loadPeriod(date, task);
   } catch (error) {
@@ -369,7 +375,7 @@ async function renderJournal() {
   reportHistory.closest('aside').hidden = true;
   journalRequest?.abort();
   const indexRequest = journalRequest = new AbortController();
-  daily.replaceChildren(message('正在读取智库月报目录…'));
+  daily.replaceChildren(loadingStatus('正在读取智库月报目录…'));
   const title = node('h2', '', '智库月报');
   const period = node('p', 'report-journal-period');
   const actions = node('div', 'report-journal-actions');
@@ -391,7 +397,7 @@ async function renderJournal() {
     title.textContent = issue.title;
     period.textContent = year + ' 年 ' + Number(month) + ' 月';
     actions.replaceChildren();
-    viewer.replaceChildren(message('正在加载月刊 PDF…'));
+    viewer.replaceChildren(loadingStatus('正在加载月刊 PDF…'));
     viewer.setAttribute('aria-busy', 'true');
     if (!readerPanel.isConnected) daily.replaceChildren(readerPanel);
     try {
@@ -465,7 +471,7 @@ async function refreshReport() {
   if (mode === 'journal') { renderJournal(); return; }
   if (!dates.length) {
     daily.replaceChildren(issueIndexError ? message(issueIndexError, initialize) :
-      issueIndexLoading ? message('正在加载报告索引…') : emptyReport());
+      issueIndexLoading ? loadingStatus('正在加载报告索引…') : emptyReport());
     return;
   }
   await selectIssue(requestedIssueDate(), true);
@@ -536,7 +542,7 @@ function openCard(card) {
 async function openEvidence(id, card) {
   loadingEvidence?.abort();
   const task = loadingEvidence = new AbortController();
-  showDrawer('原件溯源', message('正在加载证据版本…'));
+  showDrawer('原件溯源', loadingStatus('正在加载证据版本…'));
   const back = button('返回证据卷宗', 'btn', () => openCard(card));
   drawerFoot.append(back);
   try {
@@ -608,7 +614,7 @@ function getDailyFavorites() {
       ...ref,
       remove: () => removeDailyFavorite(id),
       async open() {
-        showDrawer('证据卷宗', message('正在加载收藏条目…'));
+        showDrawer('证据卷宗', loadingStatus('正在加载收藏条目…'));
         const controller = new AbortController();
         drawer.addEventListener('close', () => controller.abort(), { once: true, signal: controller.signal });
         try {
@@ -624,6 +630,6 @@ function getDailyFavorites() {
   });
 }
 
-mountWorkbench({ demo, node, button, message, showDrawer, drawer, drawerBody, drawerFoot, linkToSource,
+mountWorkbench({ demo, node, button, message, loadingStatus, showDrawer, drawer, drawerBody, drawerFoot, linkToSource,
   configureDaily: gateway => { api ??= createDailyApi(gateway); },
   startDaily: initialize, getDailyFavorites });

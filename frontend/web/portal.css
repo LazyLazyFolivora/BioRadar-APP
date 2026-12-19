@@ -36,6 +36,20 @@
 }
 body { letter-spacing: 0; color: var(--ink); }
 #page-app .main { background: white; }
+.loading-status {
+  display: flex; align-items: center; justify-content: center; gap: 9px;
+  padding: 24px 0; color: #526f88; font: 400 14px/1.6 var(--font-body);
+}
+.loading-status::before {
+  content: ""; flex: none; width: 16px; height: 16px; box-sizing: border-box;
+  border: 2px solid #d8ebf8; border-top-color: #3186c1; border-radius: 50%;
+  animation: portal-loading .8s linear infinite;
+}
+@keyframes portal-loading { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+  .loading-status::before { animation: none; }
+}
+#page-app .report-journal-viewer[aria-busy="true"] { background: white; }
 #page-app #view.page {
   width: min(calc(100% - 48px), var(--portal-width));
   max-width: none; padding: 25px 0 50px; margin-inline: auto;

@@ -76,7 +76,8 @@ function bookmarkRecord(item, id, kind, sample, accountId) {
 }
 
 export function mountWorkbench(ui) {
-  const { demo, node, button, message, showDrawer, drawer, drawerBody, drawerFoot, linkToSource, configureDaily, startDaily } = ui;
+  const { demo, node, button, message, loadingStatus, showDrawer, drawer, drawerBody, drawerFoot,
+    linkToSource, configureDaily, startDaily } = ui;
   const find = selector => document.querySelector(selector);
   const target = find('#mobile-view');
   const connection = find('#gateway');
@@ -317,7 +318,7 @@ export function mountWorkbench(ui) {
     return drawerTask;
   }
   async function drawerLoad(title, loader, render) {
-    const task = setDrawer(title, message('正在加载…'));
+    const task = setDrawer(title, loadingStatus('正在加载…'));
     try {
       const data = await loader(task.signal);
       if (!task.signal.aborted) drawerBody.replaceChildren(...render(data).filter(Boolean));
@@ -1568,7 +1569,7 @@ export function mountWorkbench(ui) {
       const control = action('查看图片', async () => {
         const task = drawerTask;
         control.disabled = true;
-        content.replaceChildren(message('正在读取图片…'));
+        content.replaceChildren(loadingStatus('正在读取图片…'));
         try {
           const key = item.media_sha256;
           if (sample || !gateway.connected || typeof key !== 'string' || !/^[\w-]{1,128}$/.test(key)) {
@@ -1981,7 +1982,7 @@ export function mountWorkbench(ui) {
       const value = query.value.trim();
       if (!value) return;
       const currentSearch = ++sequence;
-      results.replaceChildren(message('正在检索…'));
+      results.replaceChildren(loadingStatus('正在检索…'));
       try {
         const envelope = { data: { items: (await fixtures).catalog.filter(item =>
           [item.name, ...asList(item.aliases)].some(part => String(part ?? '').toLowerCase().includes(value.toLowerCase()))) } };
@@ -2218,12 +2219,12 @@ export function mountWorkbench(ui) {
       if (!query || send.disabled) return;
       const task = routeTask; const requestedMode = mode;
       let streamTask;
-      send.disabled = true; answer.replaceChildren(message('正在读取证据…'));
+      send.disabled = true; answer.replaceChildren(loadingStatus('正在读取证据…'));
       try {
         if (gateway.connected) {
           const requestId = crypto.randomUUID();
           streamTask = new AbortController();
-          const progress = message('问雷达正在思考…');
+          const progress = loadingStatus('问雷达正在思考…');
           const stop = action('停止', async () => {
             if (stop.disabled) return;
             stop.disabled = true;
@@ -2239,7 +2240,11 @@ export function mountWorkbench(ui) {
             onFrame: frame => {
               if (task.signal.aborted || mode !== requestedMode) return;
               if (frame.kind === 'progress') progress.replaceChildren(frame.text);
-              else if (frame.kind === 'delta') { deltaText += frame.text; progress.replaceChildren(deltaText); }
+              else if (frame.kind === 'delta') {
+                progress.classList.remove('loading-status');
+                deltaText += frame.text;
+                progress.replaceChildren(deltaText);
+              }
               else if (frame.kind === 'result') renderAnswer(query, frame.body);
               else if (frame.kind === 'error') answer.replaceChildren(message(frame.message));
             }
@@ -2477,7 +2482,7 @@ export function mountWorkbench(ui) {
         event.preventDefault();
         history.back();
       });
-      const body = node('article', 'article-reading', message('正在加载资讯…'));
+      const body = node('article', 'article-reading', loadingStatus('正在加载资讯…'));
       const relatedBody = node('div', 'article-related__body');
       const related = node('aside', 'article-related', node('h2', '', '相关资讯'), relatedBody);
       related.hidden = true;
@@ -2544,7 +2549,7 @@ export function mountWorkbench(ui) {
       document.title = '研究专报 · BioRadar';
       const back = node('a', 'btn article-back', '返回研究任务');
       back.href = '#/app/topics';
-      const body = node('article', 'card article-reading', message('正在加载专报…'));
+      const body = node('article', 'card article-reading', loadingStatus('正在加载专报…'));
       target.replaceChildren(back, body);
       window.scrollTo({ top: 0, behavior: 'instant' });
       try {
@@ -2595,7 +2600,7 @@ export function mountWorkbench(ui) {
       back.href = '#/app/pulse';
       title.unshift(back);
     }
-    target.replaceChildren(...title, message('正在加载…'));
+    target.replaceChildren(...title, loadingStatus('正在加载…'));
     if (current === 'radar' || isAsk || returnedFromAsk) window.scrollTo({ top: 0, behavior: 'instant' });
     try {
       const contents = current === 'pulse'
