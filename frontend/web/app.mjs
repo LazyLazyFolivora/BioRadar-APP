@@ -1,7 +1,7 @@
 import { createDailyApi } from './daily-api.mjs';
-import { mountWorkbench } from './workbench.mjs?v=20261218-news-sections';
+import { mountWorkbench } from './workbench.mjs?v=20261220-portal';
 import { cardEvidenceIds, collectIssues, organizeReport, periodBounds, reportPeriods, summarizeReport } from './report-periods.mjs';
-import { createReportWizard } from './report-wizard.mjs?v=20261215-dev-sync';
+import { createReportWizard } from './report-wizard.mjs?v=20261220-portal';
 
 const params = new URLSearchParams(location.search);
 const demo = params.get('demo') === '1' ||
@@ -20,7 +20,7 @@ compactHistory.addEventListener('change', syncHistoryRail);
 syncHistoryRail();
 
 const historyExpansion = new Map();
-const modeLabels = new Map([['week', '周'], ['month', '月'], ['journal', '智库月报']]);
+const modeLabels = new Map([['week', '周报'], ['month', '月报'], ['journal', '智库月报']]);
 const drawer = document.querySelector('#drawer');
 const drawerTitle = document.querySelector('#drawerTitle');
 const drawerBody = document.querySelector('#drawerBody');
@@ -146,12 +146,8 @@ function reportIntro(fields, issue, period) {
   stats.setAttribute('aria-label', '本期统计');
   const guide = node('section', 'report-guide', node('h3', '', '本期导读'));
   if (summary.highlights.length) {
-    const overview = node('p', '');
-    summary.highlights.forEach((card, index) => {
-      overview.append(index ? '、' : '', button(card.title, 'report-card-title', () => openCard(card)));
-    });
-    overview.append('。');
-    guide.append(overview);
+    guide.append(node('ul', '', ...summary.highlights.map(card =>
+      node('li', '', button(card.title, 'report-card-title', () => openCard(card))))));
   } else guide.append(node('p', '', '本期暂无可概括的资讯。'));
   return [stats, guide];
 }
@@ -176,12 +172,16 @@ function renderIssue(envelope, period) {
   const coverCredit = linkToSource('NIH NCATS / Daniel Soñé',
     'https://commons.wikimedia.org/wiki/File:Biology_Lab_Equipment_(46805967884).jpg');
   coverCredit.className = 'report-photo-credit';
+  const image = node('img');
+  image.src = './report-lab-blue.webp';
+  image.alt = '';
   page.append(node('header', 'card report-cover report-glass',
     node('div', 'report-cover-content',
-      node('p', 'report-cover-date', reportCoverDate(period)),
       node('h2', '', node('span', 'report-cover-cycle', mode === 'week' ? '周度' : '月度'), '洞察报告'),
-      ...reportIntro(fields, issue, period),
-      node('p', 'report-cover-credit', '生物医药研发示意图 · ', coverCredit))));
+      node('p', 'report-cover-date', reportCoverDate(period)),
+      ...reportIntro(fields, issue, period)),
+    node('figure', 'report-photo', image,
+      node('figcaption', 'report-cover-credit', '生物医药研发示意图 · ', coverCredit))));
   if (notice) page.append(notice);
   const panels = new Map();
   const references = new Map();

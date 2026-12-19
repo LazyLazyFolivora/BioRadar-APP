@@ -159,7 +159,7 @@ export function createReportWizard(host, header) {
 
     function updateInsets() {
       const top = (header.hasAttribute('data-collapsed') ? navigationReveal?.offsetHeight ?? 0 : header.offsetHeight) + 8;
-      const inset = top + host.offsetHeight + 14;
+      const inset = top + 14;
       layout.style.setProperty('--report-sticky-top', top + 'px');
       layout.style.setProperty('--report-heading-offset', inset + 'px');
       return inset;
