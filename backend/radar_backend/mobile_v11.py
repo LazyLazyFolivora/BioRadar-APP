@@ -55,6 +55,11 @@ class ActionRequest(BaseModel):
     enabled: bool
 
 
+class CalendarOriginals(BaseModel):
+    month: str = Field(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
+    version_ids: list[Annotated[str, Field(min_length=1, max_length=256)]] = Field(min_length=1, max_length=5)
+
+
 class CalendarSelection(ActionRequest):
     month: str = Field(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
     milestone_id: str = Field(pattern=r"^schedule:[a-f0-9]{64}$")
@@ -139,6 +144,12 @@ def mobile_router(db, config, contents, topics):
                 for item in result.data["milestones"]
             ]
         return result
+
+    @router.post("/calendar/originals", response_model=Envelope[dict])
+    async def originals(payload: CalendarOriginals, owner: User):
+        from .calendar import calendar_originals
+
+        return await calendar_originals(db, config, payload.month, payload.version_ids)
 
     @router.post("/calendar/follow", response_model=Envelope[dict])
     def follow_calendar(payload: CalendarSelection, owner: User):

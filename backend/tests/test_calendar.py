@@ -36,7 +36,7 @@ FIRST, LAST = month_dates("2026-12")
 
 
 def test_admin_calendar_requires_admin_and_reports_snapshot_metadata():
-    settings = SimpleNamespace(calendar_earliest_month="2026-01")
+    settings = SimpleNamespace(calendar_earliest_month="2026-01", insight_reports_dir=None)
     db = MagicMock()
     session = db.session.return_value.__enter__.return_value
     stamp = datetime.now(timezone.utc)

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from fastapi import HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
@@ -290,6 +291,74 @@ def read_month(db, settings, month):
     if cache is not None and historical_complete and month < scheduled_months(datetime.now(BEIJING).date())[-1]:
         cache.put(cache.key(["calendar-month-v1", month]), snapshot, REDIS_TTL_SECONDS)
     return snapshot
+
+
+def _calendar_versions(db, settings, month, versions):
+    if month < settings.calendar_earliest_month:
+        raise HTTPException(404, "日历记录已过期")
+    snapshot = read_month(db, settings, month)
+    allowed = {
+        row.get("version_id") for kind in SOURCES
+        for row in snapshot.get(kind, {}).get("entries", [])
+        if row.get("date", "").startswith(month + "-")
+    }
+    if not allowed.issuperset(versions):
+        raise HTTPException(404, "日历记录已更新，请刷新日历")
+
+
+def _calendar_originals(raw, versions, production):
+    from .evidence_adapter import envelope
+    from .reader_sources import SOURCE_NAMES, safe_url
+
+    env = envelope(raw)
+    if "ontology_envelope" not in raw or env.get("status") not in {"ok", "incomplete_coverage", "unresolved"}:
+        raise ValueError("Invalid evidence response")
+    if production and (raw.get("is_preview") or env.get("is_preview") or raw.get("is_demo")):
+        raise ValueError("Unexpected preview")
+    items, missing = [], []
+    for row in raw.get("inspected") or []:
+        if not isinstance(row, dict) or row.get("version_id") not in versions:
+            continue
+        version = row["version_id"]
+        if row.get("found") is False or row.get("parse_gate_blocked") is True:
+            missing.append(version)
+            continue
+        if (row.get("found") is not True or row.get("parse_gate_blocked") is not False
+                or not row.get("source_id") or not row.get("record_id")):
+            continue
+        if production and (row.get("is_preview") or row.get("is_demo")):
+            continue
+        excerpt = row.get("excerpt")
+        excerpt = excerpt.strip() if isinstance(excerpt, str) else ""
+        url = safe_url(row.get("source_url")) or safe_url(row.get("url"))
+        if not excerpt and not url:
+            missing.append(version)
+            continue
+        published = row.get("published_at")
+        if isinstance(published, dict):
+            published = published.get("value")
+        items.append({
+            "version_id": version, "source_name": SOURCE_NAMES.get(row.get("source_id"), "原始资料"),
+            "original_url": url, "quoted_excerpt": excerpt,
+            "disclosed_date": published if isinstance(published, str) else None,
+        })
+    # An omitted version may be a partial response, not a confirmed absence.
+    if not items and not missing:
+        raise ValueError("No matching evidence result")
+    return Envelope(data={"items": items, "missing": missing}, total=len(items))
+
+
+async def calendar_originals(db, config, month, version_ids):
+    versions = list(dict.fromkeys(version_ids))
+    await asyncio.to_thread(_calendar_versions, db, config.settings, month, versions)
+    try:
+        effective = await asyncio.to_thread(config.effective, db)
+        async with asyncio.timeout(12), connect_mcp(effective.settings) as transport:
+            raw = await transport.call("evidence_inspect", {"version_ids": versions})
+        return _calendar_originals(raw, versions, config.settings.environment == "production")
+    except Exception:
+        logger.warning("Calendar evidence lookup failed for month=%s", month)
+        raise HTTPException(502, "原件服务暂时无法连接，请重试") from None
 
 
 def admin_calendar_status(db, settings, month):
