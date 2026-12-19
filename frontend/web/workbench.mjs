@@ -1,4 +1,4 @@
-import { calendarView } from './calendar-view.mjs?v=20261220-portal';
+import { calendarView } from './calendar-view.mjs?v=20261220-calendar';
 import { createMobileGateway } from './mobile-api.mjs?v=20261218-campus';
 import { mountPublicPages } from './public-pages.mjs?v=20261219-portal';
 

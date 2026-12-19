@@ -181,7 +181,11 @@ export async function calendarView({ state, fixture, gateway, watched, storeWatc
   }
   reflectGrid();
   render();
-  return [fixture ? offlineNote() : availability(response),
+  // Keep the monthly source coverage summary out of the calendar banner.
+  const notice = response.status === 'partial_coverage'
+    ? { guardrail_notice: response.guardrail_notice, mock: response.mock }
+    : response;
+  return [fixture ? offlineNote() : availability(notice),
     node('section', 'calendar-workspace',
       node('div', 'calendar-layout',
         node('section', 'calendar-panel', node('div', 'calendar-panel-top',
