@@ -151,7 +151,7 @@ def readable_platform_content(production):
 
 def upstream_membership(key):
     aliases = topic_aliases(key)
-    return or_(
+    membership = or_(
         ContentRevision.document_json.contains({"upstream_topics": [key]}),
         select(ContentCitation.content_id).where(
             ContentCitation.content_id == Content.id,
@@ -160,6 +160,9 @@ def upstream_membership(key):
                 ContentCitation.snapshot_json["watchlist_ids"].contains([key])),
         ).correlate(Content).exists(),
     )
+    if key in {"multi_target", "glp1_metabolic", "jiangsu_pharma", "adc_global"}:
+        return and_(membership, ContentRevision.document_json["card_kind"].as_string().is_distinct_from("judgment"))
+    return membership
 
 
 class ContentService:
@@ -221,9 +224,9 @@ class ContentService:
                     card_id=r.upstream_card_id,
                     card_revision=r.upstream_card_revision,
                     evidence_version_id=r.evidence_version_id,
-                    source_name=r.snapshot_json.get("source_name", ""),
+                    source_name=r.snapshot_json.get("source_name") or "",
                     result_nature=r.result_nature,
-                    support_note=r.snapshot_json.get("support_note", ""),
+                    support_note=r.snapshot_json.get("support_note") or "",
                     snapshot=r.snapshot_json,
                     reader_sources=sources,
                 )
@@ -326,8 +329,11 @@ class ContentService:
             base = base.where(Content.published_at > since)
         if brief_only:
             base = base.where(Content.kind == "brief")
-        if document_kind not in {"all", "news"}:
-            # There are no generated alerts/judgments yet. Unknown enums safely yield an empty page.
+        if document_kind == "judgment":
+            base = base.where(ContentRevision.document_json["card_kind"].as_string() == "judgment")
+        elif document_kind == "news":
+            base = base.where(ContentRevision.document_json["card_kind"].as_string().is_distinct_from("judgment"))
+        elif document_kind != "all":
             base = base.where(False)
         if self.config.settings.environment == "production":
             base = base.where(Content.is_demo.is_(False))

@@ -238,7 +238,7 @@ const mobileApi = (() => {
     if (path === '/research/start') fields = ['prompt', 'title', 'additional_requirements'];
     else if (path === '/articles/generate' || path === '/topics/mcp-compile') fields = ['prompt'];
     else if (path === '/topics/mcp-create') fields = ['topic_name'];
-    else if (path === '/custom-topics') fields = ['query'];
+    else if (path === '/custom-topics') fields = ['query', 'user_profile'];
     else if (/^\/brief-channels(?:\/[^/]+)?$/.test(path)) fields = ['title', 'prompt'];
     else return;
 

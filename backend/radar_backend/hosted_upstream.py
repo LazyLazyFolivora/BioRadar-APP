@@ -22,7 +22,7 @@ from sqlalchemy.dialects.postgresql import insert
 from .ask_history import EXPIRED, History
 from .ask_runs import ACTIVE, Runs
 from .auth import Auth
-from .media import MAX_IMAGE_BYTES
+from .media import CHARTS_PATH, MAX_IMAGE_BYTES
 from .profile_fields import normalize_affiliations
 from .schemas import Envelope
 from .storage import HostedResearch, ReaderProfile
@@ -33,15 +33,13 @@ RESOURCE_ID = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.:-]{0,199}")
 VERSION_ID = re.compile(r"[0-9a-f]{64}")
 ASK_TIMEOUT = 150
 MAX_SSE_BYTES = 4 * 1024 * 1024
-CHARTS_PATH = "/api/v1/upstream/custom-topics/charts/"
 CHART_FILE = re.compile(r"[0-9a-f]{64}\.png")
 
 
-def upstream_query(query: str, affiliations=()) -> dict:
-    # Free-text profile hints remain empty; only validated affiliations are forwarded.
+def upstream_query(query: str, affiliations=(), user_profile="") -> dict:
     return {
         "query": query,
-        "user_profile": "",
+        "user_profile": user_profile,
         "user_affiliations": normalize_affiliations(affiliations),
     }
 
@@ -49,6 +47,7 @@ def upstream_query(query: str, affiliations=()) -> dict:
 class HostedQuery(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="ignore")
     query: str = Field(min_length=1, max_length=6000)
+    user_profile: str = Field(default="", max_length=200)
     user_affiliations: list[str] = Field(default_factory=list)
 
     @field_validator("user_affiliations")
@@ -74,6 +73,7 @@ class ResearchRequest(HostedQuery):
         body = upstream_query(
             self.query,
             self.user_affiliations if affiliations is None else affiliations,
+            self.user_profile,
         )
         if self.mode == "once" or self.period == "once":
             body["mode"] = "once"
@@ -157,6 +157,15 @@ def resolve_affiliations(db, owner, provided=()):
     return []
 
 
+def sign_chart(settings, owner, figure):
+    filename = chart_filename(figure.pop("image_url", None))
+    figure.pop("image_proof", None)
+    if filename:
+        expires = int(time.time()) + 3600
+        figure["image_url"] = "/custom-topics/charts/" + filename
+        figure["image_proof"] = f"{expires}." + chart_signature(settings, owner, filename, expires)
+
+
 def prepare_report(settings, owner, result):
     # Upstream results stay as forward-compatible dicts: unknown fields, top-level charts,
     # paragraph citation_ids and figure/table blocks without text must pass unchanged.
@@ -168,19 +177,13 @@ def prepare_report(settings, owner, result):
             result["title"] = unescape(heading[1]).strip()
     blocks = result.get("answer_blocks")
     if isinstance(blocks, list):
-        expires = int(time.time()) + 3600
         result["answer_blocks"] = list(blocks)
         for index, block in enumerate(blocks):
             if not isinstance(block, dict) or block.get("type") != "figure":
                 continue
             figure = dict(block)
             result["answer_blocks"][index] = figure
-            url = figure.pop("image_url", None)
-            figure.pop("image_proof", None)
-            filename = chart_filename(url)
-            if filename:
-                figure["image_url"] = "/custom-topics/charts/" + filename
-                figure["image_proof"] = f"{expires}." + chart_signature(settings, owner, filename, expires)
+            sign_chart(settings, owner, figure)
     return sign_citations(settings, owner, result)
 
 
@@ -303,10 +306,10 @@ async def stop_session(client, owner, session_id):
     logger.warning("hosted_ask_stop_unconfirmed session_id=%s", session_id)
 
 
-async def ask(client, owner, query, follow_token=None, emit=None, affiliations=()):
+async def ask(client, owner, query, follow_token=None, emit=None, affiliations=(), user_profile=""):
     session_id, result, completed = None, None, False
     try:
-        body = {"user_id": owner, **upstream_query(query, affiliations)}
+        body = {"user_id": owner, **upstream_query(query, affiliations, user_profile)}
         if follow_token:
             body["follow_token"] = follow_token
         async with client.stream("POST", "/api/v1/upstream/ask", json=body,
@@ -449,7 +452,7 @@ def hosted_router(settings, db, config):
 
             run_id = str(payload.request_id)
             identity = str(payload.conversation_id) if payload.conversation_id else None
-            await asyncio.to_thread(runs.submit, owner, run_id, payload.query, identity)
+            await asyncio.to_thread(runs.submit, owner, run_id, payload.query, identity, payload.user_profile)
             # Closing the response unsubscribes only. The stop endpoint cancels the worker.
             if "text/event-stream" in request.headers.get("accept", ""):
                 async def watch():
@@ -499,7 +502,8 @@ def hosted_router(settings, db, config):
             follow, version = await asyncio.to_thread(history.reserve, owner, identity, ASK_TIMEOUT + 30)
         try:
             async with upstream_client(settings, owner) as client:
-                answer = asyncio.create_task(ask(client, owner, payload.query, follow, emit, affiliations))
+                answer = asyncio.create_task(ask(client, owner, payload.query, follow, emit, affiliations,
+                                                 payload.user_profile))
                 disconnect = asyncio.create_task(asyncio.sleep(ASK_TIMEOUT + 1) if emit else wait_for_disconnect(request))
                 try:
                     done, _ = await asyncio.wait({answer, disconnect}, timeout=ASK_TIMEOUT,

@@ -207,7 +207,7 @@ function openHostedTopicComposer(initial = '', once = false) {
     const key = hostedJobKey();
     try {
       const body = {query:query.value.trim(), mode:period.value === 'once' ? 'once' : 'track',
-        user_affiliations:profileAffiliations()};
+        ...researchPreferences()};
       if (body.mode === 'track') body.period = period.value;
       const fingerprint = JSON.stringify(body);
       if (lastRequest !== fingerprint) { requestId = requestUuid(); lastRequest = fingerprint; }

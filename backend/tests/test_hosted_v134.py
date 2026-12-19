@@ -163,7 +163,7 @@ class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
             if request.method == "POST":
                 body = json.loads(request.content)
                 assert body["user_id"] == "owner-a"
-                assert body["user_profile"] == ""
+                assert body["user_profile"] == ("优先关注临床证据" if body.get("user_affiliations") else "")
                 assert isinstance(body["user_affiliations"], list)
             else:
                 assert request.url.params["user_id"] == "owner-a"
@@ -206,7 +206,7 @@ class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
             prefix = "/api/v1/mobile"
             assert client.post(prefix + "/ask", json={"query": "未登录"}).status_code == 401
             answer = client.post(prefix + "/ask", headers=owner, json={
-                "query": "ADC", "user_id": "owner-b", "user_profile": "ignored",
+                "query": "ADC", "user_id": "owner-b", "user_profile": "优先关注临床证据",
                 "user_affiliations": ["中国药科大学", "XX医药有限公司", "中国药科大学"],
             })
             assert answer.status_code == 200
@@ -223,7 +223,7 @@ class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
                                  json={"version_id": citation["version_id"], "proof": citation["provenance_proof"]})
             assert denied.status_code == 404
             created = client.post(prefix + "/custom-topics", headers=owner, json={
-                "query": "持续汇总 ADC", "user_profile": "ignored", "user_affiliations": ["中国药科大学"],
+                "query": "持续汇总 ADC", "user_profile": "优先关注临床证据", "user_affiliations": ["中国药科大学"],
             })
             assert created.status_code == 202
             assert json.loads(seen[-1].content)["user_affiliations"] == ["中国药科大学"]

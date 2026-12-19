@@ -7,11 +7,13 @@ import httpx
 from fastapi import HTTPException, Response
 from sqlalchemy import or_, select
 
+from .card_contract import app_blocks
 from .storage import Content, ContentCitation
 
 HANDLE = re.compile(r"[0-9a-f]{64}|m-[0-9]{1,18}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 UPSTREAM_MEDIA = "/api/v1/upstream/media/"
+CHARTS_PATH = "/api/v1/upstream/custom-topics/charts/"
 MAX_IMAGE_BYTES = 6 * 1024 * 1024
 MEDIA_FIELDS = ("sha256", "url", "caption", "kind", "license", "attribution")
 
@@ -35,20 +37,108 @@ def card_media(card):
             "url": "/api/v1/mobile/media/" + handle}
 
 
+def visual_images(card):
+    """Project only validated, relative image references from the delivered card."""
+    for block in app_blocks(card, "visual"):
+        kind, url, sha = (block.get(k) for k in ("kind", "image_url", "media_sha256"))
+        caption = block.get("caption")
+        if not (isinstance(url, str) and isinstance(sha, str) and SHA256.fullmatch(sha)
+                and isinstance(caption, str) and caption.strip()):
+            continue
+        image = dict(kind=kind, media_sha256=sha, caption=caption.strip(), card_id=card.get("card_id"),
+                     insert_after=block.get("insert_after") if isinstance(block.get("insert_after"), str) else "")
+        if kind == "original_media":
+            handle = block.get("media_id")
+            if not (isinstance(handle, str) and HANDLE.fullmatch(handle) and handle.startswith("m-")
+                    and url == UPSTREAM_MEDIA + handle):
+                continue
+            credit = block.get("attribution")
+            if not isinstance(credit, str) or not credit.strip():
+                continue
+            yield dict(image, handle=handle, sha256=sha, attribution=credit, url="/api/v1/mobile/media/" + handle)
+        elif kind == "data_chart" and url == CHARTS_PATH + sha + ".png":
+            yield dict(image, image_url="/custom-topics/charts/" + sha + ".png",
+                       **{k: block[k] for k in ("chart_type", "unit") if isinstance(block.get(k), str)})
+
+
+def card_images(card):
+    cover = card_media(card)
+    visuals = list(visual_images(card))
+    if cover and not any(x["handle"] == cover["handle"] or x["sha256"] == cover["sha256"]
+                         for x in visuals if "handle" in x):
+        yield cover
+    yield from visuals
+
+
+def original_images(card):
+    return (image for image in card_images(card) if "handle" in image)
+
+
 def cards_media(cards, media_sections=None):
     found = {}
     for card in cards:
-        item = card_media(card)
-        if item and display_media(item, media_sections):
-            found.setdefault(item["handle"], item)
+        for item in original_images(card):
+            if display_media(item, media_sections):
+                found.setdefault(item["handle"], item)
     return list(found.values())
 
 
 def display_media(image, media_sections):
-    # Existing hash-based articles keep their covers. Registered IDs require editorial selection.
-    return image["handle"] in media_sections if isinstance(media_sections, dict) else bool(
-        SHA256.fullmatch(image["handle"])
-    )
+    # Editorial decisions take precedence over upstream placement on generated articles.
+    if isinstance(media_sections, dict):
+        return image["handle"] in media_sections
+    return "insert_after" in image or bool(SHA256.fullmatch(image["handle"]))
+
+
+def insert_figures(blocks, cards, reference_ids, sections, direct):
+    """Insert in source order without changing offsets or mutating the saved revision."""
+    media = []
+    seen = {value for b in blocks if b.get("type") == "figure"
+            for value in (b.get("media_sha256"), b.get("media_handle")) if value}
+    positions = {}
+    for card in cards:
+        key = card.get("card_id")
+        cid = reference_ids.get(key)
+        for image in card_images(card):
+            handle, sha = image.get("handle"), image.get("media_sha256")
+            chart = "image_url" in image
+            if not chart and not display_media(image, sections):
+                continue
+            identity = ("chart-" + sha) if chart else handle
+            if identity in seen or (not chart and sha and sha in seen):
+                continue
+            cited = [i for i,b in enumerate(blocks)
+                     if cid and (cid in (b.get("citation_ids") or []) or key in (b.get("citation_ids") or []))]
+            if not chart and isinstance(sections, dict):
+                cited = [i for i in cited if blocks[i].get("block_id", "").startswith(f"p{sections[handle]}-")]
+                if not cited:
+                    continue
+            elif direct:
+                anchor = image.get("insert_after")
+                if anchor == "core_fact":
+                    cited = [next((i for i,b in enumerate(blocks)
+                                   if b.get("type") in ("paragraph", "judgment_box")), len(blocks)-1)]
+                elif anchor == "judgment":
+                    cited = [i for i,b in enumerate(blocks) if b.get("type") == "judgment_box"]
+                elif anchor in ("grilling", "mining"):
+                    cited = []
+            elif chart and not cited:
+                continue
+            figure = dict(block_id="image-"+identity, type="figure", media_sha256=sha,
+                          caption=image.get("caption") or "来源资料配图", citation_id=cid)
+            if chart:
+                figure.update(kind="data_chart", image_url=image["image_url"],
+                              chart_type=image.get("chart_type"), unit=image.get("unit"))
+            else:
+                media.append(image)
+                figure.update(media_handle=handle, attribution=image.get("attribution"), license=image.get("license"))
+                if sha:
+                    seen.add(sha)
+            seen.add(identity)
+            positions.setdefault(cited[-1]+1 if cited else len(blocks), []).append(figure)
+    for index in sorted(positions, reverse=True):
+        blocks[index:index] = positions[index]
+    return media
 
 
 def revision_media(session, content):
@@ -68,6 +158,7 @@ def summary_covers(session, content_ids):
     fields = ("card_id", "cover_media", "cover_media_id", *["cover_media_" + key for key in MEDIA_FIELDS])
     statement = (
         select(ContentCitation.content_id, *(snapshot[key].label(key) for key in fields),
+               snapshot["app_blocks"].label("app_blocks"),
                ContentRevision.document_json["media_sections"].label("media_sections"))
         .join(Content, Content.id == ContentCitation.content_id)
         .join(ContentRevision, (ContentRevision.content_id == Content.id)
@@ -82,9 +173,11 @@ def summary_covers(session, content_ids):
     )
     covers = {}
     for row in session.execute(statement).mappings():
-        if (row["content_id"] not in covers and (cover := card_media(row))
-                and display_media(cover, row["media_sections"])):
-            covers[row["content_id"]] = cover
+        if row["content_id"] not in covers and (cover := card_media(row)):
+            match = next((x for x in original_images(row) if x["handle"] == cover["handle"]
+                          or x["sha256"] and x["sha256"] == cover["sha256"]), None)
+            if match and display_media(match, row["media_sections"]):
+                covers[row["content_id"]] = match
     return covers
 
 
@@ -127,13 +220,16 @@ def authorized_image(db, settings, handle, *, owner=None, admin=False):
               & (ContentRevision.revision == Content.current_revision))
         .where(ContentCitation.revision==Content.current_revision,
             or_(ContentCitation.snapshot_json["cover_media_url"].as_string()==url,
-                ContentCitation.snapshot_json["cover_media"]["url"].as_string()==url)))
+                ContentCitation.snapshot_json["cover_media"]["url"].as_string()==url,
+                ContentCitation.snapshot_json.contains({"app_blocks": {"blocks": [
+                    {"block_type": "visual", "kind": "original_media", "image_url": url}]}}))))
     if not admin:
         query=query.where(Content.status=="published",or_(Content.source=="platform",Content.owner_user_id==owner))
         if settings.environment=="production": query=query.where(Content.is_demo.is_(False))
     with db.session() as session:
         image = next((item for card, sections in session.execute(query)
-                      if (item := card_media(card)) and item["handle"] == handle and display_media(item, sections)), None)
+                      for item in original_images(card)
+                      if item["handle"] == handle and display_media(item, sections)), None)
     if not image:
         raise HTTPException(404, "图片不存在或无权访问")
     return fetch_image(settings, handle, image["sha256"]) if handle.startswith("m-") else fetch_image(settings, handle)

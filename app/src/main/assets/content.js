@@ -108,10 +108,10 @@ function judgmentBox(item) {
   if (!item) return null;
   const states = { open: '待跟踪', tracking: '跟踪中', confirmed: '已有确认', refuted: '已证伪', expired: '已到期',
     corrected: '已更正', corroborated: '已有旁证', retracted: '已撤回', closed: '已结案', decayed: '已到期' };
-  return node('aside', 'document-judgment', node('strong', '', (item.alert_level === 'worth_watching_hint' ? '值得跟' : '研判') + ' · ' + (states[item.state] || '状态待确认')),
+  return node('aside', 'document-judgment', pill('研判预警','judgment'), node('strong', '', states[item.state] || '状态待确认'),
     node('p', '', item.claim), item.why_flagged && node('p', '', item.why_flagged),
-    node('h4', '', '也可能是'), ...list(item.alternatives).map(text => node('p', '', text)),
-    node('h4', '', '出现以下情况则撤回'), ...list(item.falsifiers).map(text => node('p', '', text)),
+    list(item.alternatives).length > 0 && node('h4', '', '其他可能的解释'), ...list(item.alternatives).map(text => node('p', '', text)),
+    list(item.falsifiers).length > 0 && node('h4', '', '证伪条件'), ...list(item.falsifiers).map(text => node('p', '', text)),
     item.review_by && node('p', 'inline-status', '复看日期：' + item.review_by),
     ...list(item.state_history).map(h => node('p', 'inline-status', [h.at, states[h.state] || '状态更新', h.note].filter(Boolean).join(' · '))));
 }
@@ -227,8 +227,10 @@ function renderDocumentBlocks(article, byCard = new Map(), byNumber = new Map(),
         element = node('figure', 'article-figure', media, node('figcaption', '', block.caption),
           (block.license || block.attribution) && node('p', 'article-image-credit',
             [block.license, block.attribution].filter(Boolean).join(' · ')), footnotes([block.citation_id]));
-        const handle = block.media_handle || block.media_sha256;
-        if (handle) loadMedia(media, handle, block.caption || '资料配图', { hideOnError: true });
+        const chart = block.kind === 'data_chart';
+        const handle = chart ? block.image_url : block.media_handle || block.media_sha256;
+        if (!handle || (chart && (!block.image_proof || !/^\/custom-topics\/charts\/[0-9a-f]{64}\.png$/.test(handle)))) return [];
+        loadMedia(media, handle, block.caption || '资料配图', {hideOnError:true, chartProof:chart && block.image_proof});
         break;
       }
       case 'callout': element = node('aside', 'document-change', block.text); break;
@@ -542,6 +544,7 @@ function generatedArticleCard(item, {column, searchPosition = 0} = {}) {
     node('span', 'content-preview', item.lead || item.summary),
     node('span', 'content-tags', item.withdrawn ? pill('已撤回', 'clue') : item.has_correction && pill('已更正', 'clue'), item.is_demo && pill('合成测试', 'clue'),
       item.backfill && pill('近 14 天回补 '+(item.original_event_date||'')), item.verify_status === 'supported' ? pill('核验支持', 'fact') : checkBadge(item.verify_status),
+      (item.card_kind === 'judgment' || item.kind === 'judgment') && pill('研判预警','judgment'),
       category && category !== selected && pill(category), item.card_kind === 'lead' && pill('前沿线索·未核', 'clue'),
       item.preprint_notice && pill('预印本，未经同行评议', 'clue'),
       ...list(item.tags).filter(t => t !== category && t !== selected).slice(0,3).map(t => pill(t))),
@@ -848,7 +851,8 @@ async function openGeneratedArticle(id, report = false) {
       const originalNumber = Number(citation.citation_no || /^c(\d+)$/.exec(citation.id || '')?.[1]);
       if (originalNumber) byNumber.set(originalNumber, [...new Set(numbers)]);
     }
-    const sections = Array.isArray(article.blocks) ? renderDocumentBlocks(article, byCard, byNumber) : list(article.sections).map(section => {
+    const clean = !report && article.evidence_sections?.length > 0;
+    const sections = clean ? [] : Array.isArray(article.blocks) ? renderDocumentBlocks(article, byCard, byNumber) : list(article.sections).map(section => {
       const citationState = { signature: '' };
       return node('section', 'article-section',
         section.heading && node('h3', '', section.heading),
@@ -881,7 +885,6 @@ async function openGeneratedArticle(id, report = false) {
     const related = article.column_code && generatedFeed.recent
       .filter(item => (item.doc_id || item.id) !== id && item.column_code === article.column_code).slice(0, 2);
     const feedback = documentFeedback(article);
-    const clean = !report && article.evidence_sections?.length > 0;
     const evidenceButton = clean && button('查看证据', () => {
       sendActivity(id,'evidence');
       const dialog = node('dialog', 'brief-evidence');
@@ -936,7 +939,7 @@ async function openGeneratedArticle(id, report = false) {
       ...(list(article.toc).length ? [node('details', 'reader-options article-toc', node('summary', '', '目录'), ...article.toc.map(t => button(t.text, () => document.getElementById('block-' + t.block_id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 'text-button')))] : []),
       ...(clean ? list(article.blocks).flatMap(block =>
         block.type === 'paragraph' ? [node('p','content-paragraph',block.text)] :
-          block.type === 'figure' ? renderDocumentBlocks({ ...article, blocks: [block] }, byCard, byNumber) : []) : sections),
+          ['figure','judgment_box'].includes(block.type) ? renderDocumentBlocks({ ...article, blocks: [block] }, byCard, byNumber) : []) : sections),
       !clean && sources,
       !clean && hasNotes > 0 && node('details','article-reading-notes',node('summary','','补充资料'),
         mentions.length > 0 && node('p','article-limitation','文中另提及 ' + mentions.join('、')),

@@ -1240,20 +1240,39 @@ def verify_reader_topics(page, width, output):
     assert page.evaluate('readerTrail.length') == 0
 
 
-def verify_article_images(page):
+def verify_article_images(page, output):
     page.evaluate(FIXTURES)
     page.evaluate("""() => {
       const original=mobileApi.request;
+      const chart='/custom-topics/charts/'+'c'.repeat(64)+'.png';
+      window.articleImages=[];
       mobileApi.request=async(path,options)=>{
-        if(path.startsWith('/media/'))return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j4MsAAAAASUVORK5CYII=';
+        if(path.startsWith('/media/') || path===chart){
+          articleImages.push([path,options?.params?.proof || '']);
+          return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j4MsAAAAASUVORK5CYII=';
+        }
         const result=await original(path,options);
-        if(path==='/articles/layout-test')result.data.blocks=[{type:'paragraph',block_id:'text',text:'相关研究正文'},
-          {type:'figure',block_id:'figure',media_sha256:'a'.repeat(64),caption:'研究原图',attribution:'原始来源署名'}];
+        if(path==='/articles/layout-test')Object.assign(result.data,{
+          title:'临床试验完成日期调整，后续进度值得关注',
+          evidence_sections:[{title:'原始资料',lines:['登记记录']}],
+          judgment:{state:'open',claim:'试验登记的预计完成日期延后了一年。',why_flagged:'本次更新涉及主要终点的观察时间。',
+            alternatives:['可能是登记信息的例行修订。'],falsifiers:['登记方确认原定时间未变。']},
+          blocks:[{type:'judgment_box',block_id:'judgment'},
+            {type:'figure',block_id:'figure',media_handle:'m-12',caption:'研究原图',attribution:'原始来源署名'},
+            {type:'figure',block_id:'chart',kind:'data_chart',image_url:chart,image_proof:'signed',caption:'各组对比'},
+            {type:'figure',kind:'data_chart',image_url:'https://invalid.test',image_proof:'bad',caption:'禁止外链'}]});
         return result;
       };openGeneratedArticle('layout-test');
     }""")
     page.get_by_text('原始来源署名',exact=True).wait_for()
-    page.wait_for_function("() => document.querySelector('.article-figure img')?.naturalWidth > 0")
+    page.locator('.article-figure').last.scroll_into_view_if_needed()
+    page.wait_for_function("() => [...document.querySelectorAll('.article-figure img')].filter(e=>e.naturalWidth>0).length===2")
+    assert page.evaluate("articleImages") == [['/media/m-12',''], ['/custom-topics/charts/'+'c'*64+'.png','signed']]
+    assert page.locator('.document-judgment .pill-judgment').inner_text() == '研判预警'
+    assert '例行修订' in page.locator('.document-judgment').inner_text()
+    assert '原定时间未变' in page.locator('.document-judgment').inner_text()
+    assert page.evaluate("generatedArticleCard({title:'测试',card_kind:'judgment'}).querySelector('.pill-judgment').textContent") == '研判预警'
+    page.locator('.document-judgment').screenshot(path=str(output / 'judgment-v136.png'))
     page.evaluate('closeContentPanel()')
 
 
@@ -1596,7 +1615,7 @@ def main():
             verify_notifications(page)
             verify_schedule(page)
             verify_anonymous_navigation(page)
-            verify_article_images(page)
+            verify_article_images(page, output)
             verify_late_root_response(page)
             verify_processing(page, output)
             verify_account_reading(page, output)
