@@ -429,6 +429,74 @@ body { letter-spacing: 0; color: var(--ink); }
 #page-app .topic-rail .mcpcta p { font-size: 14px; color: #5b6b7b; margin: 0; line-height: 1.85; }
 #page-app .topic-rail .mcpcta .btn { margin-top: 13px; }
 #page-app .topic-rail .mcpcta:nth-child(2) .btn { background: white; color: var(--portal); border: 1px solid #96b9d5; }
+
+/* Research tasks */
+#page-app .research-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+#page-app #mobile-view .research-head .btn { min-height: 40px; padding: 8px 16px; border-radius: 5px; flex: none; }
+.research-list { margin-top: 24px; }
+.research-group + .research-group { margin-top: 30px; }
+#page-app #mobile-view :is(.research-group, .research-empty) h2 {
+  display: flex; align-items: center; gap: 9px; color: #172e44; margin: 0 0 12px;
+  font: 600 18px/1.5 var(--font-body);
+}
+.research-count {
+  color: #47657d; background: #edf3f8; min-width: 24px; padding-inline: 7px;
+  font: 500 13px/22px var(--font-body); text-align: center; border-radius: 12px;
+}
+.research-group ul {
+  list-style: none; margin: 0; padding: 0; border: 1px solid #dde6ee; border-radius: 8px; background: #fff;
+}
+.research-row {
+  display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 14px; align-items: center;
+  padding: 18px 22px; min-height: 82px;
+}
+.research-row + .research-row { border-top: 1px solid #e5ecf2; }
+.research-symbol {
+  display: grid; place-items: center; width: 40px; height: 40px;
+  background: #eef6fd; color: var(--portal); border-radius: 9px;
+}
+.research-symbol svg { width: 22px; height: 22px; }
+#page-app .research-copy h3 { font: 600 17px/1.55 var(--font-body); color: #172e44; margin: 0; }
+.research-copy { overflow-wrap: anywhere; }
+#page-app .research-copy p, #page-app .research-empty p {
+  margin: 5px 0 0; color: #586f83; font: 400 14px/1.65 var(--font-body);
+}
+.research-actions, .research-status, .research-read { display: inline-flex; align-items: center; }
+.research-actions { gap: 26px; }
+.research-status {
+  gap: 7px; font: 500 13px/1.6 var(--font-body); padding: 3px 11px; border-radius: 16px;
+  color: #085e9b; background: #eaf5ff;
+}
+.research-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.research-row[data-state=queued] .research-status { color: #8a5103; background: #fff5df; }
+.research-row[data-state=failed] :is(.research-symbol,.research-status) { color: #ac382b; background: #fff0ed; }
+#page-app .research-copy .research-error { color: #ac382b; }
+.research-row button {
+  font: 500 14px/1.5 var(--font-body); background: none; cursor: pointer; border: 0; color: var(--portal);
+  padding: 7px 0; gap: 4px; white-space: nowrap;
+}
+.research-row .research-cancel { color: #52697e; }
+.research-row .research-cancel:enabled:hover { color: #ac382b; }
+.research-row .research-read:hover { color: var(--portal-dark); text-decoration: underline; }
+.research-row button:focus-visible { outline: 2px solid var(--portal); outline-offset: 3px; }
+.research-row button:disabled { opacity: .65; cursor: wait; }
+.research-read svg { width: 15px; height: 15px; }
+.research-empty { display: grid; justify-items: center; padding: 54px 16px; text-align: center; }
+.research-empty svg { width: 36px; height: 36px; color: #648ab0; margin-bottom: 14px; }
+#page-app #mobile-view .research-empty h2 { margin: 0; }
+#page-app .research-list .callout { padding: 14px 18px; background: #f2f7fc; color: #334f68; border: 0; }
+@media (max-width: 640px) {
+  #page-app .research-head .lede { display: none; }
+  #page-app #mobile-view .research-head .btn { padding-inline: 12px; }
+  .research-list { margin-top: 18px; }
+  .research-row { grid-template-columns: auto minmax(0,1fr); gap: 8px 12px; padding: 14px 16px; }
+  .research-symbol { width: 32px; height: 32px; align-self: start; }
+  .research-symbol svg { width: 19px; height: 19px; }
+  #page-app .research-copy h3 { font-size: 16px; }
+  .research-actions, .research-read { grid-column: 2; }
+  .research-actions { justify-content: space-between; gap: 8px; }
+  .research-read { justify-self: start; }
+}
 #page-app .topic-editorial { margin-top: 25px; }
 #page-app #mobile-view .topic-editorial .topic-editorial-lead { display: flow-root; padding-bottom: 3px; }
 #page-app .topic-editorial-lead .topic-photo { width: 247px; height: 165px; object-fit: cover; border-radius: 3px; float: left; margin: 7px 24px 5px 0; }

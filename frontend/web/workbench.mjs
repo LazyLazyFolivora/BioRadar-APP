@@ -28,7 +28,11 @@ const iconPaths = {
   research: 'M8 3h8M10 3v7l-6 9q-1 2 2 2h12q3 0 2-2l-6-9V3M8 14h8',
   pharmacy: 'M4 13 13 4a5 5 0 0 1 7 7l-9 9a5 5 0 0 1-7-7ZM8 9l7 7',
   industry: 'M3 21h18M5 21V5h9v16M14 10h5v11M8 9h3M8 13h3M8 17h3',
-  filter: 'M3 5h18l-7 8v6l-4 2v-8Z', add: 'M12 5v14M5 12h14'
+  filter: 'M3 5h18l-7 8v6l-4 2v-8Z', add: 'M12 5v14M5 12h14',
+  clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
+  report: 'M5 3h9l5 5v13H5ZM14 3v5h5M9 12h6M9 16h4',
+  warning: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v6M12 16v.2',
+  chevron: 'm9 6 6 6-6 6'
 };
 
 function portalIcon(name) {
@@ -1202,20 +1206,28 @@ export function mountWorkbench(ui) {
 
   async function topics(signal) {
     const hosted = canResearch();
+    const switcher = !topic ? tabs([['all', '全部专题'], ['mine', '我的专题'],
+      ...(hosted ? [['research', '研究任务']] : [])], topicView, value => {
+      topicView = value; topicOffset = 0; selectTopic('');
+    }, 'pilltab') : null;
+    if (topicView === 'research' && hosted) {
+      const list = node('div', 'research-list', loadingStatus('正在读取研究任务…'));
+      researchTasks(signal).then(contents => {
+        if (!signal.aborted) list.replaceChildren(...contents.filter(Boolean));
+      }).catch(error => {
+        if (!signal.aborted) list.replaceChildren(message(error.message, renderRoute));
+      });
+      return [node('div', 'portal-content research-workspace', switcher, list)];
+    }
     const compose = canGenerate() ? node('section', 'mcpcta',
       node('div', '', node('h4', '', '自然语言定制专题'), text('填写药物、靶点、企业或研究问题，保存为专题。')),
       primary('定制专题 →', composeTopic)) : null;
     const researchCta = hosted ? node('section', 'mcpcta',
       node('div', '', node('h4', '', '深度调研'), text('提出持续跟踪的研究命题，生成带引文与证据核查索引的决策参考·专报。')),
       primary('发起深度调研 →', () => gateway.connected ? researchComposer() : demo
-        ? (topicView = 'research', selectTopic(''), renderRoute())
+        ? (topicView = 'research', selectTopic(''))
         : setDrawer('深度调研', message('请先连接移动网关。', showConnection)))) : null;
-    const switcher = !topic ? tabs([['all', '全部专题'], ['mine', '我的专题'],
-      ...(hosted ? [['research', '研究任务']] : [])], topicView, value => {
-      topicView = value; topicOffset = 0; selectTopic('');
-    }, 'pilltab') : null;
     if (gateway.connected) {
-      if (topicView === 'research' && hosted) return [researchCta, switcher, ...await researchTasks(signal)];
       return [compose, researchCta, switcher,
         gateway.capabilities.async_jobs ? row(action('任务记录', openJobs)) : null,
         ...await liveTopicContents(signal)];
@@ -1456,7 +1468,6 @@ export function mountWorkbench(ui) {
         drawer.close();
         topicView = 'research';
         selectTopic('');
-        await renderRoute();
       } catch (error) { submit.disabled = false; status.textContent = error.message; }
     });
   }
@@ -1466,32 +1477,12 @@ export function mountWorkbench(ui) {
   }
 
   async function researchTasks(signal) {
-    if (!gateway.connected) {
-      const fixture = await fixtures;
-      const research = fixture?.research ?? {};
-      const topics = asList(research.topics);
-      const jobs = asList(research.jobs);
-      const statusLabel = { queued: '排队中', running: '生成中', succeeded: '可阅读', failed: '生成失败', cancelled: '已取消' };
-      const runningCard = job => node('div', 'card evidence-section',
-        node('strong', '', job.question || job.title || '研究任务'),
-        tag(statusLabel[job.status] || job.status, 'tag--info'), tag('演示样例', 'tag--info'));
-      const reportCard = (item, id) => node('div', 'card evidence-section',
-        node('strong', '', item.title || '研究专报'),
-        text(item.prompt || '', 'prov'),
-        row(action('阅读专报', () => openResearchReport(id))));
-      return [offlineNote(),
-        jobs.length ? node('section', 'sec topics-section',
-          node('div', 'sec__t', node('h2', '', '进行中任务')), ...jobs.map(runningCard)) : null,
-        topics.length ? node('section', 'sec topics-section',
-          node('div', 'sec__t', node('h2', '', '已生成专报')),
-          ...topics.map(item => reportCard(item, item.topic_id))) : null];
-    }
-    const envelope = await gateway.request('custom-topics', { signal });
-    const data = envelope.data ?? {};
-    const topics = asList(data.items).filter(item => item.visibility === 'private');
-    const jobIds = [...new Set(asList(data.job_ids).map(String))];
-    const jobs = [];
-    for (const id of jobIds) {
+    const sample = !gateway.connected;
+    const envelope = sample ? null : await gateway.request('custom-topics', { signal });
+    const data = sample ? (await fixtures).research ?? {} : envelope.data ?? {};
+    const topics = sample ? asList(data.topics) : asList(data.items).filter(item => item.visibility === 'private');
+    const jobs = sample ? asList(data.jobs) : [];
+    for (const id of new Set(asList(data.job_ids).map(String))) {
       try {
         const res = await gateway.request('custom-topics/jobs/' + segment(id), { signal });
         if (res.data) jobs.push(res.data);
@@ -1501,37 +1492,73 @@ export function mountWorkbench(ui) {
     }
     const doneIds = new Set(topics.map(item => item.topic_id)
       .concat(jobs.map(job => job.topic_id).filter(Boolean)));
-    const statusLabel = { queued: '排队中', running: '生成中', succeeded: '可阅读', failed: '生成失败', cancelled: '已取消' };
-    const running = jobs.filter(job => ['queued', 'running', 'failed'].includes(job.status) &&
-      !doneIds.has(job.job_id) && !doneIds.has('app-' + job.job_id));
-    const onceReports = jobs.filter(job => job.status === 'succeeded' && job.result && !job.topic_id &&
-      !doneIds.has(job.job_id) && !doneIds.has('app-' + job.job_id));
-    const runningCard = job => node('div', 'card evidence-section',
-      node('strong', '', job.result?.title || job.title || job.question || '研究任务'),
-      tag(statusLabel[job.status] || job.status, job.status === 'failed' ? 'tag--warn' : 'tag--info'),
-      ['queued', 'running'].includes(job.status) ? action('取消', async () => {
-        await gateway.request('custom-topics/jobs/' + segment(job.job_id) + '/cancel', { body: {} });
-        await renderRoute();
-      }) : null,
-      job.message ? text(job.message, 'prov') : null);
-    const reportCard = (item, id) => node('div', 'card evidence-section',
-      node('strong', '', item.title || item.label || '研究专报'),
-      text(item.prompt || item.description || '', 'prov'),
-      row(action('阅读专报', () => openResearchReport(id))));
-    return [
-      availability(envelope),
-      row(action('发起深度调研', researchComposer)),
-      running.length ? node('section', 'sec topics-section',
-        node('div', 'sec__t', node('h2', '', '进行中任务')), ...running.map(runningCard)) : null,
-      onceReports.length ? node('section', 'sec topics-section',
-        node('div', 'sec__t', node('h2', '', '一次性专报')),
-        ...onceReports.map(job => reportCard(job.result, job.job_id))) : null,
-      topics.length ? node('section', 'sec topics-section',
-        node('div', 'sec__t', node('h2', '', '周期跟踪专报')),
-        ...topics.map(item => reportCard(item, item.topic_id))) : null,
-      !running.length && !onceReports.length && !topics.length &&
-        message('暂无研究任务，点上方「发起深度调研」开始。')
-    ];
+    const pending = jobs.filter(job => !doneIds.has(job.job_id) && !doneIds.has('app-' + job.job_id));
+    const running = pending.filter(job => ['queued', 'running'].includes(job.status));
+    const failed = pending.filter(job => job.status === 'failed');
+    const once = pending.filter(job => job.status === 'succeeded' && job.result && !job.topic_id);
+    const statusLabels = { queued: '排队中', running: '生成中', failed: '生成失败' };
+
+    function taskRow(title, description, icon, controls, state) {
+      const item = node('li', 'research-row',
+        node('span', 'research-symbol', portalIcon(icon)),
+        node('div', 'research-copy', node('h3', '', title),
+          description && description !== title ? text(description) : null),
+        controls);
+      item.dataset.state = state;
+      return item;
+    }
+    function jobRow(job) {
+      const title = String(job.result?.title || job.title || job.question || '').replace(/^[·\s]+/, '') || '研究任务';
+      const status = node('span', 'research-status', statusLabels[job.status]);
+      const controls = node('div', 'research-actions', status);
+      const failed = job.status === 'failed';
+      const item = taskRow(title, job.message, failed ? 'warning' : 'clock', controls, job.status);
+      if (!sample && !failed) {
+        const cancel = button('取消任务', 'research-cancel', async () => {
+          cancel.disabled = true;
+          cancel.textContent = '取消中…';
+          error.hidden = true;
+          try {
+            await gateway.request('custom-topics/jobs/' + segment(job.job_id) + '/cancel', { body: {} });
+            if (!signal.aborted) await renderRoute();
+          } catch (problem) {
+            if (signal.aborted) return;
+            error.textContent = problem.message || '取消失败，请重试。';
+            error.hidden = false;
+            cancel.disabled = false;
+            cancel.textContent = '取消任务';
+          }
+        });
+        cancel.setAttribute('aria-label', '取消任务 · ' + title);
+        const error = node('p', 'research-error');
+        error.setAttribute('role', 'alert');
+        error.hidden = true;
+        controls.append(cancel);
+        item.querySelector('.research-copy').append(error);
+      }
+      return item;
+    }
+    function reportRow(item, id) {
+      const title = item.title || item.label || '研究专报';
+      const read = button('阅读专报', 'research-read', () => openResearchReport(id));
+      read.append(portalIcon('chevron'));
+      read.setAttribute('aria-label', '阅读专报 · ' + title);
+      return taskRow(title, item.prompt || item.description, 'report', read, 'ready');
+    }
+    function group(label, entries) {
+      return entries.length ? node('section', 'research-group',
+        node('h2', '', label, node('span', 'research-count', String(entries.length))),
+        node('ul', '', ...entries)) : null;
+    }
+    const groups = [
+      group('进行中', running.map(jobRow)),
+      group('生成失败', failed.map(jobRow)),
+      group('一次性专报', once.map(job => reportRow(job.result, job.job_id))),
+      group('周期跟踪专报', topics.map(item => reportRow(item, item.topic_id)))
+    ].filter(Boolean);
+    return [sample ? text('演示样例') : availability(envelope),
+      ...groups, !groups.length && node('div', 'research-empty', portalIcon('report'),
+        node('h2', '', '暂无研究任务'), text('发起深度调研后，任务进度和专报会显示在这里。'))];
   }
 
   function sampleSignalContents(item, headingTag = 'h4') {
@@ -2631,6 +2658,16 @@ export function mountWorkbench(ui) {
       return;
     }
     const title = current === 'about' || current === 'radar' ? [] : [heading(labels[current], intros[current])];
+    if (current === 'topics' && topicView === 'research' && canResearch()) {
+      const header = heading(labels.topics, '查看调研进度，阅读已生成的专报。');
+      header.classList.add('research-head');
+      if (gateway.connected) {
+        const launch = primary('发起深度调研', researchComposer);
+        launch.prepend(portalIcon('add'));
+        header.append(launch);
+      }
+      title[0] = header;
+    }
     if (hash === '#/app/pulse') {
       title[0].classList.add('pulse-title');
     }
