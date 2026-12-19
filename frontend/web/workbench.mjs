@@ -205,7 +205,7 @@ export function mountWorkbench(ui) {
   }) : null;
   // A failed fixture request is reported by the page that uses it.
   fixtures?.catch(() => {});
-  let routeTask, drawerTask, current = '', dailyStarted = false, topic = '';
+  let routeTask, drawerTask, current = '', topic = '';
   let pulseHero, pulseHeroTask, pulseHeroAccount;
   const topicPageSize = 12;
   let topicView = 'all';
@@ -329,6 +329,7 @@ export function mountWorkbench(ui) {
   }
   function updateAccount() {
     const account = gateway.connected ? gateway.account : demo ? '演示管理员' : '登录账户';
+    ui.setDailyAccount(gateway.accountId);
     const status = gateway.campusActive ? '已登录 · 校园统一身份认证' : gateway.connected ? '已登录 · 移动网关' : demo ? '演示模式' : '未登录';
     find('#account-name').textContent = account;
     find('#account-status').textContent = status;
@@ -454,7 +455,8 @@ export function mountWorkbench(ui) {
     const accountId = gateway.accountId;
     const legacy = (sample ? 'demo:' : 'live:') + kind + ':' + id;
     const key = sample ? legacy : 'live:' + segment(accountId) + ':' + kind + ':' + id;
-    return { key, legacy, sample, accountId };
+    const ownedLegacy = sample || (accountId && bookmarks[legacy]?.accountId === accountId);
+    return { key, legacy: ownedLegacy ? legacy : key, sample, accountId };
   }
   function restoreBookmarkPreview(item, kind, refresh = false) {
     const id = documentId(item);
@@ -1970,31 +1972,45 @@ export function mountWorkbench(ui) {
   }
 
   function openSearch() {
-    if (!fixtures) { setDrawer('全局检索 · 对象档案', unavailable()); return; }
-    const query = node('input', 'workbench-input'); query.type = 'search'; query.placeholder = '输入对象名称或别名';
+    const live = gateway.connected;
+    if (!live && !fixtures) { setDrawer('对象检索', notConnected()); return; }
+    const query = node('input', 'workbench-input');
+    query.type = 'search';
+    query.placeholder = live ? '输入对象名称' : '输入对象名称或别名';
+    query.setAttribute('aria-label', '对象名称');
+    query.maxLength = 64;
     const results = node('div', 'qfindlist');
     const submit = node('button', 'btn btn--accent', '检索'); submit.type = 'submit';
     const form = node('form', 'qfind', query, submit);
-    const task = setDrawer('全局检索 · 对象档案', form, results);
-    let sequence = 0;
+    const task = setDrawer('对象检索', form, results);
+    let search;
+    task.signal.addEventListener('abort', () => search?.abort(), { once: true });
+    query.addEventListener('input', () => {
+      search?.abort();
+      results.replaceChildren();
+    });
     form.addEventListener('submit', async event => {
       event.preventDefault();
       const value = query.value.trim();
       if (!value) return;
-      const currentSearch = ++sequence;
+      search?.abort();
+      search = new AbortController();
+      const { signal } = search;
       results.replaceChildren(loadingStatus('正在检索…'));
       try {
-        const envelope = { data: { items: (await fixtures).catalog.filter(item =>
-          [item.name, ...asList(item.aliases)].some(part => String(part ?? '').toLowerCase().includes(value.toLowerCase()))) } };
-        if (task.signal.aborted || currentSearch !== sequence) return;
-        if (!envelope) { results.replaceChildren(unavailable()); return; }
-        const hits = asList(envelope.data?.items ?? envelope.data?.candidates);
-        results.replaceChildren(...[fixtures && offlineNote(), availability(envelope), ...hits.map(item =>
-          button(item.name || item.object_id, 'qfindhit', () => openObject(item.object_id))),
+        const envelope = live
+          ? await gateway.request('objects/search', { params: { q: value, limit: 20 }, signal })
+          : { data: { items: (await fixtures).catalog.filter(item =>
+            [item.name, ...asList(item.aliases)].some(part => String(part ?? '').toLowerCase().includes(value.toLowerCase()))) } };
+        if (signal.aborted) return;
+        const hits = asList(envelope.data?.items).filter(item => live ? item?.tag_id : item?.object_id);
+        results.replaceChildren(...[!live && offlineNote(), availability(envelope), ...hits.map(item =>
+          button(item.name || item.tag_id || item.object_id, 'qfindhit',
+            () => live ? openTagPage(item.tag_id) : openObject(item.object_id))),
         !hits.length && message('当前范围内未命中对象。')].filter(Boolean));
       } catch (error) {
-        if (!task.signal.aborted && currentSearch === sequence) results.replaceChildren(message(error.status === 404
-          ? '当前移动网关未提供对象检索接口。' : error.message));
+        if (!signal.aborted) results.replaceChildren(message(error.status === 404
+          ? '当前移动网关未提供对象检索接口。' : error.message, () => form.requestSubmit()));
       }
     });
     query.focus();
@@ -2380,7 +2396,7 @@ export function mountWorkbench(ui) {
     const sample = demo && !gateway.connected;
     const accountId = gateway.accountId;
     const stored = Object.entries(bookmarks).filter(([, item]) =>
-      item.sample === sample && (sample || item.accountId == null || item.accountId === accountId));
+      item.sample === sample && (sample || (accountId && item.accountId === accountId)));
     const daily = ui.getDailyFavorites();
     const count = text('共 ' + (stored.length + daily.length) + ' 条 · 收藏保存在当前浏览器', 'prov');
     if (!stored.length && !daily.length) {
@@ -2588,7 +2604,7 @@ export function mountWorkbench(ui) {
       return;
     }
     if (current === 'daily') {
-      if (!dailyStarted) { dailyStarted = true; startDaily(); }
+      startDaily(task.signal);
       return;
     }
     const title = current === 'about' || current === 'radar' ? [] : [heading(labels[current], intros[current])];

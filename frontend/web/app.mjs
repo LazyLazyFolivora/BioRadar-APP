@@ -1,6 +1,6 @@
 import { createDailyApi } from './daily-api.mjs';
-import { mountWorkbench } from './workbench.mjs?v=20261220-loading';
-import { cardEvidenceIds, collectIssues, organizeReport, periodBounds, reportPeriods, summarizeReport } from './report-periods.mjs?v=20261220-insights';
+import { mountWorkbench } from './workbench.mjs?v=20261220-session';
+import { cardEvidenceIds, collectIssues, organizeReport, periodBounds, reportPeriods, summarizeReport } from './report-periods.mjs?v=20261220-session';
 import { createReportWizard } from './report-wizard.mjs?v=20261220-insights';
 
 const params = new URLSearchParams(location.search);
@@ -26,20 +26,18 @@ const drawerFoot = document.querySelector('#drawerFoot');
 const briefingStatus = {
   partial_coverage: '覆盖不全', unresolved: '对象没认准', ambiguous: '多个候选'
 };
-const storageKey = 'bioradar.daily.favorites' + (demo ? '.demo' : '');
-const referenceKey = storageKey + '.issues';
+let storageKey;
+let favorites = new Map();
 let dates = [];
 let selected = '';
-let mode = modeLabels.has(params.get('period')) ? params.get('period') : 'week';
+let mode = 'week';
+let indexTask;
 let issueIndexLoading = false;
 let issueIndexError;
 let pdfUrl;
 let journalRequest;
 let loadingIssue;
 let loadingEvidence;
-let favorites = readFavorites();
-let favoriteReferences = {};
-try { favoriteReferences = JSON.parse(localStorage.getItem(referenceKey)) ?? {}; } catch { /* session only */ }
 
 function node(tag, classes = '', ...children) {
   const element = document.createElement(tag);
@@ -68,23 +66,29 @@ function message(text, retry) {
   return box;
 }
 
-function coverage(envelope) {
+function coverage(envelope, retry) {
   const label = briefingStatus[envelope.status];
   return label || envelope.coverageStatement
-    ? message([label, envelope.coverageStatement].filter(Boolean).join(' · ')) : null;
+    ? message([label, envelope.coverageStatement].filter(Boolean).join(' · '), retry) : null;
 }
 
-function readFavorites() {
+function setDailyAccount(accountId) {
+  // Earlier live keys have no owner. Never assign them to the next account on this browser.
+  const scope = demo ? 'demo' : accountId ? 'user:' + encodeURIComponent(accountId) : null;
+  const key = scope && 'bioradar.daily.favorites.' + scope + '.issues';
+  if (key === storageKey) return;
+  storageKey = key;
+  favorites = new Map();
+  if (!key) return;
   try {
-    const saved = JSON.parse(localStorage.getItem(storageKey));
-    return new Set(Array.isArray(saved) ? saved : []);
-  } catch { return new Set(); }
+    const records = JSON.parse(localStorage.getItem(key)) ?? {};
+    favorites = new Map(Object.entries(records).filter(([, ref]) => ref?.date && ref.title));
+  } catch { /* session only */ }
 }
 
 function refreshBookmarks(id) {
   try {
-    localStorage.setItem(storageKey, JSON.stringify([...favorites]));
-    localStorage.setItem(referenceKey, JSON.stringify(favoriteReferences));
+    if (storageKey) localStorage.setItem(storageKey, JSON.stringify(Object.fromEntries(favorites)));
   } catch { /* session only */ }
   for (const mark of daily.querySelectorAll('[data-bookmark]')) {
     if (mark.dataset.bookmark === id) reflectBookmark(mark, id);
@@ -93,7 +97,6 @@ function refreshBookmarks(id) {
 
 function removeDailyFavorite(id) {
   favorites.delete(id);
-  delete favoriteReferences[id];
   refreshBookmarks(id);
 }
 
@@ -102,8 +105,7 @@ function bookmark(card, issueDate) {
   const element = button('', 'bookmark', () => {
     if (favorites.has(id)) removeDailyFavorite(id);
     else {
-      favorites.add(id);
-      favoriteReferences[id] = { title: card.title, date: issueDate };
+      favorites.set(id, { title: card.title, date: issueDate, issueDates: card.issueDates });
       refreshBookmarks(id);
     }
   });
@@ -194,7 +196,7 @@ function reportPassage(card, issueDate, references, bibliography) {
 
 function renderIssue(envelope, period) {
   const issue = envelope.issue;
-  const notice = coverage(envelope);
+  const notice = coverage(envelope, () => selectIssue(issue.date, true));
   const { fields, uncategorized } = organizeReport(issue?.sections ?? []);
   if (!fields.length) {
     daily.replaceChildren(notice ?? emptyReport());
@@ -219,10 +221,6 @@ function renderIssue(envelope, period) {
       const batch = field.cards.slice(visible, visible + size);
       for (const card of batch) {
         const date = card.issueDate ?? issue.date;
-        if (favorites.has(card.id) && !favoriteReferences[card.id]) {
-          favoriteReferences[card.id] = { title: card.title, date };
-          refreshBookmarks(card.id);
-        }
         more.before(reportPassage(card, date, references, bibliography));
       }
       visible += batch.length;
@@ -241,15 +239,17 @@ function renderIssue(envelope, period) {
   daily.replaceChildren(page);
 }
 
-async function selectIssue(date, force = false) {
-  if (!date || !dates.includes(date) || (!force && selected === date)) return;
+async function selectIssue(date, preserveUrl = false) {
+  if (!date || !dates.includes(date) || location.hash !== '#/app/daily') return;
   selected = date;
   updateReportHistory();
   reportWizard.clear();
-  const url = new URL(location.href);
-  url.searchParams.set('date', date);
-  if (url.searchParams.has('period')) url.searchParams.set('period', mode);
-  history.replaceState(history.state, '', url);
+  if (!preserveUrl) {
+    const url = new URL(location.href);
+    if (date === dates.at(-1)) url.searchParams.delete('date');
+    else url.searchParams.set('date', date);
+    history.replaceState(history.state, '', url);
+  }
   loadingIssue?.abort();
   const task = loadingIssue = new AbortController();
   daily.replaceChildren(loadingStatus('正在汇集本期资讯…'));
@@ -310,7 +310,7 @@ function updateReportHistory() {
         node('span', 'report-history-count', periods.length + ' 期')),
       node('div', 'report-history-issues', ...periods.map(period => {
         const control = button(historyPeriodLabel(period), 'report-nav-item',
-          () => selectIssue(period.dates.at(-1), true));
+          () => selectIssue(period.dates.at(-1)));
         control.dataset.period = period.start;
         if (mode === 'week') control.setAttribute('aria-label', periodLabel(period));
         if (period.dates.includes(selected)) control.setAttribute('aria-current', 'date');
@@ -340,13 +340,11 @@ function periodBar(period, count) {
     node('div', 'cnt', period.loaded + '/' + period.dates.length + ' 个收录日 · ' + count + ' 条'));
 }
 
-async function loadPeriod(date, task) {
-  const [start] = periodBounds(date, mode);
-  const period = reportPeriods(dates, mode).find(item => item.start === start);
+async function fetchIssues(days, signal) {
   const loaded = [];
   let incomplete = false;
-  for (let index = 0; index < period.dates.length && !task.signal.aborted; index += 5) {
-    const requests = period.dates.slice(index, index + 5).map(key => api.issue(key, task.signal));
+  for (let index = 0; index < days.length && !signal.aborted; index += 5) {
+    const requests = days.slice(index, index + 5).map(key => api.issue(key, signal));
     for (const result of await Promise.allSettled(requests)) {
       if (result.status === 'fulfilled' && result.value.issue) {
         loaded.push(result.value.issue);
@@ -354,6 +352,13 @@ async function loadPeriod(date, task) {
       } else incomplete = true;
     }
   }
+  return { loaded, incomplete };
+}
+
+async function loadPeriod(date, task) {
+  const [start] = periodBounds(date, mode);
+  const period = reportPeriods(dates, mode).find(item => item.start === start);
+  const { loaded, incomplete } = await fetchIssues(period.dates, task.signal);
   if (task.signal.aborted) return;
   if (!loaded.length) {
     daily.replaceChildren(periodBar({ ...period, loaded: 0 }, 0),
@@ -470,7 +475,7 @@ async function refreshReport() {
   reportWizard.clear();
   if (mode === 'journal') { renderJournal(); return; }
   if (!dates.length) {
-    daily.replaceChildren(issueIndexError ? message(issueIndexError, initialize) :
+    daily.replaceChildren(issueIndexError ? message(issueIndexError, refreshIndex) :
       issueIndexLoading ? loadingStatus('正在加载报告索引…') : emptyReport());
     return;
   }
@@ -589,47 +594,84 @@ drawer.addEventListener('click', event => {
 });
 daily.tabIndex = -1;
 
-async function initialize() {
+async function refreshIndex() {
+  indexTask?.abort();
+  loadingIssue?.abort();
+  const task = indexTask = new AbortController();
+  dates = [];
+  selected = '';
   issueIndexLoading = true;
   issueIndexError = undefined;
   refreshReport();
   try {
-    const envelope = await api.issues();
+    const envelope = await api.issues(task.signal);
+    if (task.signal.aborted) return;
     dates = [...new Set(envelope.issues.map(item => item.date).filter(date =>
       /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(asDate(date).getTime())))].sort();
     if (!dates.length) issueIndexError = envelope.coverageStatement;
   } catch (error) {
+    if (task.signal.aborted) return;
     issueIndexError = error.message;
-  } finally {
-    issueIndexLoading = false;
   }
+  issueIndexLoading = false;
   if (mode !== 'journal') await refreshReport();
 }
 
+function startDaily(signal) {
+  const requested = new URLSearchParams(location.search).get('period');
+  mode = modeLabels.has(requested) ? requested : 'week';
+  historyExpansion.clear();
+  const calendar = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai' });
+  let indexedDay = calendar.format(Date.now());
+  function checkDay() {
+    if (document.hidden || mode === 'journal' || signal.aborted) return;
+    const today = calendar.format(Date.now());
+    if (today === indexedDay) return;
+    indexedDay = today;
+    refreshIndex();
+  }
+  const timer = setInterval(checkDay, 60000);
+  document.addEventListener('visibilitychange', checkDay, { signal });
+  signal.addEventListener('abort', () => {
+    clearInterval(timer);
+    indexTask?.abort();
+    loadingIssue?.abort();
+    journalRequest?.abort();
+    clearPdfPreview();
+    reportWizard.clear();
+    daily.replaceChildren();
+    reportHistory.replaceChildren();
+  }, { once: true });
+  refreshIndex();
+}
+
+async function openDailyFavorite(id, ref) {
+  showDrawer('证据卷宗', loadingStatus('正在加载收藏条目…'));
+  const controller = new AbortController();
+  drawer.addEventListener('close', () => controller.abort(), { once: true, signal: controller.signal });
+  const retry = () => openDailyFavorite(id, ref);
+  try {
+    const days = ref.issueDates?.length ? ref.issueDates : [ref.date];
+    const { loaded, incomplete } = await fetchIssues(days, controller.signal);
+    if (controller.signal.aborted || favorites.get(id) !== ref) return;
+    const card = collectIssues(loaded).flatMap(section => section.cards).find(item => item.id === id);
+    if (card) openCard(card);
+    else drawerBody.replaceChildren();
+    if (incomplete) drawerBody.prepend(message('部分收录日暂时无法读取，来源可能不全。', retry));
+    else if (!card) drawerBody.append(message('该期报告已找不到这条收藏。'));
+  } catch (error) {
+    if (!controller.signal.aborted) drawerBody.replaceChildren(message(error.message, retry));
+  } finally { controller.abort(); }
+}
+
 function getDailyFavorites() {
-  return [...favorites].flatMap(id => {
-    const ref = favoriteReferences[id];
-    if (!ref) return [];
-    return [{
-      ...ref,
-      remove: () => removeDailyFavorite(id),
-      async open() {
-        showDrawer('证据卷宗', loadingStatus('正在加载收藏条目…'));
-        const controller = new AbortController();
-        drawer.addEventListener('close', () => controller.abort(), { once: true, signal: controller.signal });
-        try {
-          const { issue } = await api.issue(ref.date, controller.signal);
-          const card = issue?.sections.flatMap(section => section.cards ?? []).find(item => item.id === id);
-          if (!controller.signal.aborted && card) openCard(card);
-          else if (!controller.signal.aborted) drawerBody.replaceChildren(message('该期日报已找不到这条收藏。'));
-        } catch (error) {
-          if (!controller.signal.aborted) drawerBody.replaceChildren(message(error.message));
-        } finally { controller.abort(); }
-      }
-    }];
-  });
+  return [...favorites].map(([id, ref]) => ({
+    ...ref,
+    remove: () => removeDailyFavorite(id),
+    open: () => openDailyFavorite(id, ref)
+  }));
 }
 
 mountWorkbench({ demo, node, button, message, loadingStatus, showDrawer, drawer, drawerBody, drawerFoot, linkToSource,
   configureDaily: gateway => { api ??= createDailyApi(gateway); },
-  startDaily: initialize, getDailyFavorites });
+  startDaily, setDailyAccount, getDailyFavorites });

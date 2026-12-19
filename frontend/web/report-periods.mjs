@@ -87,6 +87,7 @@ export function collectIssues(issues) {
       for (const card of section.cards ?? []) {
         const latest = unique.get(card.id);
         if (latest) {
+          if (latest.issueDates.at(-1) !== issue.date) latest.issueDates.push(issue.date);
           if (card.references?.length) {
             const existing = new Set((latest.references ?? []).map(ref => ref.key ?? ref.id));
             latest.references = [...(latest.references ?? []),
@@ -94,7 +95,7 @@ export function collectIssues(issues) {
           }
           continue;
         }
-        const entry = { ...card, issueDate: issue.date };
+        const entry = { ...card, issueDate: issue.date, issueDates: [issue.date] };
         unique.set(card.id, entry);
         if (!sections.has(section.title)) sections.set(section.title, []);
         sections.get(section.title).push(entry);
