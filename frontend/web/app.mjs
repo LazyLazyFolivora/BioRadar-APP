@@ -1,11 +1,12 @@
 import { createDailyApi } from './daily-api.mjs';
-import { mountWorkbench } from './workbench.mjs?v=20261220-session';
+import { mountWorkbench } from './workbench.mjs?v=20261220-public';
 import { cardEvidenceIds, collectIssues, organizeReport, periodBounds, reportPeriods, summarizeReport } from './report-periods.mjs?v=20261220-session';
 import { createReportWizard } from './report-wizard.mjs?v=20261220-insights';
 
 const params = new URLSearchParams(location.search);
-const demo = params.get('demo') === '1' ||
-  document.querySelector('meta[name="bioradar-hosted-preview"]')?.content === '1';
+const localPreview = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+const demo = localPreview && (params.get('demo') === '1' ||
+  document.querySelector('meta[name="bioradar-hosted-preview"]')?.content === '1');
 let api = demo ? (await import('./daily-fixture.mjs')).fixtureApi : null;
 const daily = document.querySelector('#daily');
 const reportModes = document.querySelector('#report-modes');
@@ -36,6 +37,7 @@ let issueIndexLoading = false;
 let issueIndexError;
 let pdfUrl;
 let journalRequest;
+let journalIssues = [];
 let loadingIssue;
 let loadingEvidence;
 
@@ -139,13 +141,11 @@ function sourceLine(card) {
 }
 
 function emptyReport() {
-  const journal = mode === 'journal';
   const browse = node('a', 'btn', '浏览资讯');
   browse.href = '#/app/pulse';
   return node('section', 'report-empty', node('span', 'report-empty-icon'),
     node('h2', '', '暂无' + modeLabels.get(mode)),
-    node('p', '', journal ? '智库月报发布后，可在这里阅读或下载 PDF。' : '本期有公开快讯发布后，将自动汇总到这里。'),
-    journal ? button('查看周报', 'btn', () => reportModes.querySelector('button').click()) : browse);
+    node('p', '', '本期有公开快讯发布后，将自动汇总到这里。'), browse);
 }
 
 function reportIntro(fields, issue, period) {
@@ -376,11 +376,11 @@ function clearPdfPreview() {
   pdfUrl = undefined;
 }
 
-async function renderJournal() {
-  reportHistory.closest('aside').hidden = true;
-  journalRequest?.abort();
-  const indexRequest = journalRequest = new AbortController();
-  daily.replaceChildren(loadingStatus('正在读取智库月报目录…'));
+function renderJournal() {
+  if (!journalIssues.length) {
+    daily.replaceChildren(loadingStatus('正在读取智库月报目录…'));
+    return;
+  }
   const title = node('h2', '', '智库月报');
   const period = node('p', 'report-journal-period');
   const actions = node('div', 'report-journal-actions');
@@ -424,31 +424,39 @@ async function renderJournal() {
       if (!task.signal.aborted) viewer.setAttribute('aria-busy', 'false');
     }
   }
-  try {
-    const envelope = await api.journals(indexRequest.signal);
-    if (indexRequest.signal.aborted) return;
-    const issues = [...envelope.issues].sort((a, b) => b.month.localeCompare(a.month));
-    if (!issues.length) {
-      daily.replaceChildren(coverage(envelope) ?? emptyReport());
-      return;
-    }
-    reportHistory.closest('aside').hidden = false;
-    reportHistory.replaceChildren(...issues.map(issue => {
-      const entry = button(issue.month + ' · ' + issue.title, 'report-nav-item', () => open(issue));
-      entry.dataset.journal = issue.id;
-      return entry;
-    }));
-    const requested = new URLSearchParams(location.search).get('journal');
-    await open(issues.find(issue => issue.id === requested) ?? issues[0]);
-  } catch (error) {
-    if (!indexRequest.signal.aborted) daily.replaceChildren(message(error.status === 404
-      ? '当前网关未找到智库月报目录接口。' : error.message, renderJournal));
+  reportHistory.closest('aside').hidden = false;
+  reportHistory.replaceChildren(...journalIssues.map(issue => {
+    const entry = button(issue.month + ' · ' + issue.title, 'report-nav-item', () => open(issue));
+    entry.dataset.journal = issue.id;
+    return entry;
+  }));
+  const requested = new URLSearchParams(location.search).get('journal');
+  open(journalIssues.find(issue => issue.id === requested) ?? journalIssues[0]);
+}
+
+async function loadJournalIndex(signal) {
+  // The optional PDF catalog must not delay the weekly or monthly reader.
+  const catalog = await api.journals(signal).catch(() => null);
+  if (signal.aborted) return;
+  journalIssues = (catalog?.issues ?? []).slice().sort((a, b) => b.month.localeCompare(a.month));
+  if (mode !== 'journal') {
+    if (journalIssues.length) renderReportModes();
+    return;
   }
+  if (!journalIssues.length) {
+    mode = 'week';
+    const url = new URL(location.href);
+    url.searchParams.delete('journal');
+    url.searchParams.delete('period');
+    history.replaceState(history.state, '', url);
+  }
+  refreshReport();
 }
 
 function renderReportModes() {
   reportModes.style.setProperty('--report-slide', [...modeLabels.keys()].indexOf(mode) * 100 + '%');
-  reportModes.replaceChildren(...[...modeLabels].map(([key, label]) => {
+  const modes = [...modeLabels].filter(([key]) => key !== 'journal' || journalIssues.length);
+  reportModes.replaceChildren(...modes.map(([key, label]) => {
     const control = button(label, 'report-mode', () => {
       if (mode === key) return;
       loadingIssue?.abort();
@@ -457,6 +465,7 @@ function renderReportModes() {
       mode = key;
       const url = new URL(location.href);
       url.searchParams.set('period', mode);
+      if (mode !== 'journal') url.searchParams.delete('journal');
       history.replaceState(history.state, '', url);
       refreshReport();
       reportModes.querySelector('[aria-pressed="true"]')?.focus();
@@ -618,6 +627,7 @@ async function refreshIndex() {
 }
 
 function startDaily(signal) {
+  journalIssues = [];
   const requested = new URLSearchParams(location.search).get('period');
   mode = modeLabels.has(requested) ? requested : 'week';
   historyExpansion.clear();
@@ -642,6 +652,7 @@ function startDaily(signal) {
     daily.replaceChildren();
     reportHistory.replaceChildren();
   }, { once: true });
+  loadJournalIndex(signal);
   refreshIndex();
 }
 

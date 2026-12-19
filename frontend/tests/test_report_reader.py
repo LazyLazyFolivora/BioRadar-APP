@@ -17,6 +17,9 @@ class ReportReaderTests(unittest.TestCase):
         self.addCleanup(browser.close)
         self.days = ["2026-12-18", "2026-12-20"]
         self.unavailable = set()
+        self.capabilities = {}
+        self.journals = []
+        self.requests = []
         self.errors = []
         self.page = browser.new_page()
         self.page.set_default_timeout(5000)
@@ -29,6 +32,7 @@ class ReportReaderTests(unittest.TestCase):
 
     def respond(self, route):
         url = urlsplit(route.request.url)
+        self.requests.append(url.path)
         if url.hostname != "portal.test":
             return route.abort()
         if not url.path.startswith("/api/v1/mobile/"):
@@ -42,8 +46,16 @@ class ReportReaderTests(unittest.TestCase):
         if path == "auth/login":
             user = route.request.post_data_json["username"]
             data = {"user": {"user_id": user}, "token": "fixture", "expires_in": 3600}
+            data["capabilities"] = self.capabilities
+        elif path == "daily/journals":
+            data = {"issues": self.journals}
+        elif path == "daily/journals/dec/pdf":
+            return route.fulfill(content_type="application/pdf", body=b"%PDF-1.4\n%%EOF")
         elif path == "daily/issues":
             data = {"issues": [{"date": day} for day in self.days]}
+        elif path == "feed":
+            data = {"items": [{"id": "1", "title": "监管动态", "card_kind": "fact", "column_code": "regulatory"},
+                              {"id": "2", "title": "企业动态", "result_nature": "lead", "column_code": "industry"}]}
         elif path.startswith("daily/issues/"):
             day = path.split("/")[-1]
             if day in self.unavailable:
@@ -107,6 +119,65 @@ class ReportReaderTests(unittest.TestCase):
         page.click('a[href="#/app/favorites"]:visible')
         page.click(".favorite-story__body button")
         expect(page.locator("#drawer .evidence-links button")).to_have_count(2)
+
+    def test_public_urls_cannot_enter_offline_examples(self):
+        page = self.page
+        page.goto("https://portal.test/?demo=1#/app/about")
+        expect(page.locator("#inAccount")).to_be_visible()
+        expect(page.locator("#inAccount")).to_have_value("")
+        self.login("reader")
+        page.wait_for_url("**#/app/pulse")
+        expect(page.locator('[data-view="about"]')).to_have_count(0)
+        expect(page.locator(".portal-links")).to_be_hidden()
+        expect(page.locator(".account-app")).to_be_hidden()
+        page.evaluate("location.hash = '#/app/pulse/ask'")
+        page.wait_for_url("**#/app/pulse")
+        self.assertFalse(set(self.requests) & {"/daily-fixture.mjs", "/about-flow.mjs", "/mobile-fixtures.json"})
+
+    def test_feed_filters_skip_unconnected_scope_and_keep_working_options(self):
+        self.capabilities = {"generated_content": True, "async_jobs": True, "is_demo": True}
+        self.login("reader")
+        page = self.page
+        page.click('a[href="#/app/pulse"]:visible')
+        page.click(".pulse-filter__more summary")
+        filters = page.locator(".pulse-more__filters")
+        expect(filters).not_to_contain_text("视域")
+        expect(filters).not_to_contain_text("监管预警")
+        expect(page.locator(".news-categories")).to_contain_text("监管")
+        expect(page.locator(".pulse-toolbar")).not_to_contain_text("定制资讯")
+        filters.get_by_text("线索", exact=True).click()
+        expect(page.locator(".pulse-list")).to_contain_text("企业动态")
+        expect(page.locator(".pulse-list")).not_to_contain_text("监管动态")
+        self.assertNotIn("/api/v1/mobile/scope/options", self.requests)
+
+    def test_unavailable_topics_and_empty_catalog_on_mobile(self):
+        page = self.page
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto("https://portal.test/?period=journal&journal=old#/app/daily")
+        self.login("reader")
+        expect(page.locator(".report-cover-date")).to_be_visible()
+        expect(page.locator(".report-mode")).to_have_text(["周报", "月报"])
+        self.assertNotIn("journal", page.url)
+        page.evaluate("location.hash = '#/app/topics/research/123'")
+        page.wait_for_url("**#/app/topics")
+        expect(page.get_by_text("全部专题", exact=True).first).to_be_visible()
+        expect(page.locator(".mcpcta")).to_have_count(0)
+        self.assertNotIn("/api/v1/mobile/custom-topics/jobs/123", self.requests)
+
+    def test_enabled_services_and_published_journal_remain_accessible(self):
+        self.capabilities = {"generated_content": True, "async_jobs": True,
+                             "resumable_ask": True, "hosted_topics": True}
+        self.journals = [{"id": "dec", "month": "2026-12", "title": "十二月刊"}]
+        page = self.page
+        self.login("reader")
+        page.get_by_text("智库月报", exact=True).click()
+        expect(page.locator(".report-journal-actions [download]")).to_have_attribute("download", "dec.pdf")
+        self.assertEqual(self.requests.count("/api/v1/mobile/daily/journals"), 1)
+        page.click(".portal-links a")
+        expect(page.locator(".askbar textarea")).to_be_visible()
+        expect(page.locator(".ask-switch")).to_have_count(0)
+        page.click('a[href="#/app/topics"]:visible')
+        expect(page.locator(".mcpcta")).to_have_count(2)
 
     def test_live_search_opens_entity(self):
         self.login("reader")

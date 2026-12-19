@@ -8,9 +8,9 @@
   <title>洞察报告 · BioRadar</title>
   <link rel="stylesheet" href="design.css?v=20261218-globe">
   <link rel="stylesheet" href="daily.css?v=20261218-news-sections">
-  <link rel="stylesheet" href="portal.css?v=20261220-loading">
+  <link rel="stylesheet" href="portal.css?v=20261220-public">
   <script src="vendor/markdown-it.min.js"></script>
-  <script type="module" src="app.mjs?v=20261220-session"></script>
+  <script type="module" src="app.mjs?v=20261220-public"></script>
 </head>
 <body>
 <svg width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden"><symbol id="bioradar-wordmark" viewBox="-5 -6 356 74" overflow="visible"><g fill="none" stroke="currentColor" style="stroke-width:var(--wordmark-stroke,6.4)" stroke-linecap="round" stroke-linejoin="round">
@@ -57,7 +57,7 @@
       <button data-scroll="sec-dom">六大领域</button>
       <button data-scroll="sec-eng">五大引擎</button>
     </div>
-    <div class="sitenav__app">
+    <div class="sitenav__app" hidden>
       <button type="button" class="sitenav__app-btn">获取APP</button>
       <div class="sitenav__app-card">
         <img class="app-qr" alt="BioRadar APP 二维码" />
@@ -238,7 +238,7 @@
           <button data-account-action="details" type="button">账号与连接</button>
           <a class="workbench-nav-link" data-view="about" href="#/app/about" aria-label="关于"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM8 7v4M8 4.5v1"/></svg><span class="lbl">关于</span></a>
           <a href="#/home">官网首页</a>
-          <button data-account-action="app" type="button" class="account-app">
+          <button data-account-action="app" type="button" class="account-app" hidden>
             下载移动端
             <span class="account-app__card">
               <img class="app-qr" alt="BioRadar APP 二维码" />

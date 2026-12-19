@@ -1,5 +1,4 @@
 import { calendarView } from './calendar-view.mjs?v=20261220-portal';
-import { createAboutFlow, mechanismExample } from './about-flow.mjs?v=20261214-about';
 import { createMobileGateway } from './mobile-api.mjs?v=20261218-campus';
 import { mountPublicPages } from './public-pages.mjs?v=20261219-portal';
 
@@ -53,7 +52,7 @@ const states = {
 const intros = {
   ask: '',
   calendar: '查看监管期限、临床计划和专利节点，按日期核对原件。',
-  topics: '查看已发布的专题简报，或定制监测对象。',
+  topics: '查看已发布的专题简报，跟踪关注的研究进展。',
   favorites: '',
   about: '中国药科大学智库生物医药情报系统。汇集公开信息，组织成可检索、可追溯的对象和证据。'
 };
@@ -83,6 +82,7 @@ export function mountWorkbench(ui) {
   const connection = find('#gateway');
   const accountMenu = find('#account-menu');
   const navigation = find('.workbench-nav');
+  if (!demo) navigation.querySelectorAll('[data-view="about"]').forEach(link => link.remove());
   const appShell = find('#page-app');
   const revealNavigation = find('#workbench-reveal');
   const mobileMenu = find('#workbench-menu');
@@ -249,20 +249,17 @@ export function mountWorkbench(ui) {
   function loadAppQr() {
     const images = [...document.querySelectorAll('.app-qr')];
     if (!images.length) return;
-    const placeholder = 'data:image/svg+xml;utf8,' + encodeURIComponent(
-      '<svg xmlns="http://www.w3.org/2000/svg" width="156" height="156" viewBox="0 0 156 156">' +
-      '<rect width="156" height="156" fill="#eef3fb"/>' +
-      '<g fill="#6789be" text-anchor="middle" font-family="sans-serif">' +
-      '<text x="78" y="80" font-size="16" font-weight="600">扫码下载</text>' +
-      '<text x="78" y="104" font-size="13">BioRadar APP</text>' +
-      '</g></svg>');
-    images.forEach(img => { img.src = placeholder; });
-    gateway.request('app/download-qr', { binary: true, authenticated: false }).then(blob => {
-      if (blob?.type?.startsWith('image/')) {
-        const url = URL.createObjectURL(blob);
+    gateway.request('app/download-qr', { binary: true, authenticated: false }).then(async blob => {
+      if (!blob?.type?.startsWith('image/')) return;
+      const url = URL.createObjectURL(blob);
+      try {
         images.forEach(img => { img.src = url; });
+        await Promise.all(images.map(img => img.decode()));
+        images.forEach(img => { img.closest('.sitenav__app, .account-app').hidden = false; });
+      } finally {
+        URL.revokeObjectURL(url);
       }
-    }).catch(() => { /* 接口不可用，保留占位 */ });
+    }).catch(() => { /* Keep the download entries hidden without a usable QR code. */ });
   }
   loadAppQr();
   function bindAccountAppCard() {
@@ -307,8 +304,15 @@ export function mountWorkbench(ui) {
   function notConnected() {
     return message('连接移动网关后可查看已发布内容。', showConnection);
   }
-  function unavailable() {
-    return message('当前移动后端尚未提供此页面的正式接口。');
+  function canGenerate() {
+    const { generated_content, async_jobs, is_demo } = gateway.capabilities;
+    return gateway.connected && generated_content && async_jobs && !is_demo;
+  }
+  function canAsk() {
+    return demo || Boolean(gateway.capabilities.resumable_ask);
+  }
+  function canResearch() {
+    return demo || Boolean(gateway.capabilities.hosted_topics);
   }
   function setDrawer(title, ...contents) {
     drawerTask?.abort();
@@ -328,6 +332,7 @@ export function mountWorkbench(ui) {
     }
   }
   function updateAccount() {
+    find('.portal-links').hidden = !canAsk();
     const account = gateway.connected ? gateway.account : demo ? '演示管理员' : '登录账户';
     ui.setDailyAccount(gateway.accountId);
     const status = gateway.campusActive ? '已登录 · 校园统一身份认证' : gateway.connected ? '已登录 · 移动网关' : demo ? '演示模式' : '未登录';
@@ -647,7 +652,7 @@ export function mountWorkbench(ui) {
       reports.length ? node('div', 'pulse-list', ...reports.map(item => feedCard(item, 'report', false, {
         topicName: names.get(item.topic_id), date: (item.published_at || '').slice(0, 10)
       }))) :
-        message(mine.length ? '这些专题还没有可阅读的简报。' : '在专题工作台定制或关注专题后，简报会汇集到这里。')];
+        message(mine.length ? '这些专题还没有可阅读的简报。' : '关注专题后，简报会汇集到这里。')];
   }
 
   async function pulse(signal, restore = false, pageTitle) {
@@ -840,19 +845,13 @@ export function mountWorkbench(ui) {
     }, 'pulse-chips');
     const briefing = node('a', 'btn', '查看洞察报告 →');
     briefing.href = '#/app/daily';
-    const alerts = action('监管预警 →', () => {
-      feed.mine = false; feed.label = '';
-      pulseNature = ''; pulseTrack = ''; pulseQuery = '';
-      if (column === 'regulatory') renderRoute();
-      else location.hash = columnPath('regulatory');
-    });
     const moreFilters = node('details', 'pulse-more pulse-filter__more',
       node('summary', '', portalIcon('filter'), '更多筛选'),
       node('div', 'pulse-more__filters',
-        !mine ? row(action('视域 · ' + (scopeLabel(scope) || (sample ? '江苏动态' : '全部')), openPulseScope)) : null,
+        sample && !mine ? row(action('视域 · ' + (scopeLabel(scope) || '江苏动态'), openPulseScope)) : null,
         !mine && labelsForDomain.length ? tabs([['', '全部标签'], ...labelsForDomain.map(label => [label, label])],
           label, value => { feed.label = value; pulseTrack = ''; renderRoute(); }, 'pulse-chips') : null,
-        natureButtons, trackBar, node('div', 'pulse-filter__links', briefing, alerts)));
+        natureButtons, trackBar, node('div', 'pulse-filter__links', briefing)));
     for (const menu of [moreFilters, tools].filter(Boolean)) {
       menu.name = 'news-tools';
       menu.addEventListener('keydown', event => {
@@ -880,7 +879,8 @@ export function mountWorkbench(ui) {
     let noResults;
     function filterItems(batch, query) {
       return batch.filter(item => {
-        const nature = item.result_nature || (item.card_kind === 'lead' ? 'clue' : '');
+        const rawNature = item.result_nature || item.card_kind;
+        const nature = rawNature === 'lead' ? 'clue' : rawNature;
         return (!pulseNature || nature === pulseNature) &&
           (!tracks.has(pulseTrack) || item.track === pulseTrack) &&
           (!query || [item.title, item.company_group, item.lead, item.summary].some(value =>
@@ -1017,7 +1017,7 @@ export function mountWorkbench(ui) {
     newsSearch.addEventListener('input', () => { pulseQuery = newsSearch.value; updateList(); }, { signal });
     updateTracks(items);
     updateList();
-    const customize = gateway.connected && gateway.capabilities.generated_content ? primary('定制资讯', composeBrief) : null;
+    const customize = canGenerate() ? primary('定制资讯', composeBrief) : null;
     customize?.prepend(portalIcon('add'));
     return [node('div', 'pulse-toolbar', mode, node('div', 'pulse-toolbar__actions',
       sample ? text('移动端离线样例', 'prov') : null, moreFilters, tools, customize)),
@@ -1170,7 +1170,7 @@ export function mountWorkbench(ui) {
         node('section', 'sec topics-section',
           node('div', 'sec__t', node('h2', '', data.label || data.title || '专题')),
           row(data.follow_supported !== false ? topicFollowControl({ ...data, topic_id: topicId }) : null,
-            gateway.capabilities.generated_content && data.follow_supported === undefined ?
+            canGenerate() && data.follow_supported === undefined ?
               primary('运行专题', () => submitJob('topics/' + segment(topicId) + '/runs', {})) : null)),
         availability(envelope), topicReportList(asList(page.items)),
         topicReportCursors.length > 1 || page.next_cursor ? row(
@@ -1201,11 +1201,10 @@ export function mountWorkbench(ui) {
   }
 
   async function topics(signal) {
-    const hosted = Boolean(gateway.capabilities.hosted_topics) || demo;
-    const compose = node('section', 'mcpcta',
+    const hosted = canResearch();
+    const compose = canGenerate() ? node('section', 'mcpcta',
       node('div', '', node('h4', '', '自然语言定制专题'), text('填写药物、靶点、企业或研究问题，保存为专题。')),
-      primary('定制专题 →', () => gateway.connected && gateway.capabilities.generated_content
-        ? composeTopic() : setDrawer('定制专题', message('请连接已开启生成能力的移动网关。', showConnection))));
+      primary('定制专题 →', composeTopic)) : null;
     const researchCta = hosted ? node('section', 'mcpcta',
       node('div', '', node('h4', '', '深度调研'), text('提出持续跟踪的研究命题，生成带引文与证据核查索引的决策参考·专报。')),
       primary('发起深度调研 →', () => gateway.connected ? researchComposer() : demo
@@ -2102,7 +2101,8 @@ export function mountWorkbench(ui) {
     send.type = 'submit'; send.setAttribute('aria-label', '发送问题');
     const controls = node('div', 'ask-switch');
     const bottomBar = node('div', 'askbar__bottom', controls);
-    const form = node('form', 'askbar', node('div', 'askbar__combo', input, bottomBar), send);
+    const sample = demo && !gateway.connected;
+    const form = node('form', 'askbar', node('div', 'askbar__combo', input, sample ? bottomBar : null), send);
     const examples = node('div', 'asksamples');
     // Fade Up on Scroll：示例问题进入视口时从下方 24px 淡入上移到原位（0.6s），离开视口复位、滚动回来再播放
     const askFadeObserver = 'IntersectionObserver' in window
@@ -2213,7 +2213,7 @@ export function mountWorkbench(ui) {
         ], { duration: 330, delay, easing: 'ease-out' });
       }
     }
-    update();
+    if (sample) update();
     updateExamples();
     function renderAnswer(query, envelope) {
       const result = envelope.data ?? {};
@@ -2228,7 +2228,7 @@ export function mountWorkbench(ui) {
           ...asList(result.followups).map(question => action(question, () => { input.value = question; form.requestSubmit(); })),
           !asList(result.facts).length && !asList(result.clues).length && message('当前覆盖范围内未返回可展示的回答。'))].filter(Boolean));
     }
-    if (!gateway.connected && !fixtures) { input.disabled = send.disabled = true; return [controls, help, form, unavailable()]; }
+    if (!gateway.connected && !fixtures) return [notConnected()];
     form.addEventListener('submit', async event => {
       event.preventDefault();
       const query = input.value.trim();
@@ -2351,7 +2351,8 @@ export function mountWorkbench(ui) {
         !asList(data.turns).length && message('暂无对话记录。')];
     });
   }
-  function about(signal) {
+  async function about(signal) {
+    const { createAboutFlow, mechanismExample } = await import('./about-flow.mjs?v=20261214-about');
     const link = (title, path, classes = 'btn') => {
       const anchor = node('a', classes, title); anchor.href = '#/app/' + path; return anchor;
     };
@@ -2443,12 +2444,18 @@ export function mountWorkbench(ui) {
   async function renderRoute() {
     routeTask?.abort();
     if (location.hash === '#/app/ask') history.replaceState(history.state, '', askPath);
-    const hash = location.hash;
+    let hash = location.hash;
     if (!showPage(hash)) {
       clearPulseHero();
       return;
     }
     updateAccount();
+    if ((!demo && hash === '#/app/about') || (hash === askPath && !canAsk())) {
+      hash = '#/app/pulse';
+    } else if (hash.startsWith('#/app/topics/research/') && !canResearch()) {
+      hash = '#/app/topics';
+    }
+    if (hash !== location.hash) history.replaceState(history.state, '', hash);
     const isAsk = hash === askPath;
     const articleRoute = !isAsk && hash.match(/^#\/app\/pulse\/([^/?#]+)$/);
     const radarRoute = hash.match(/^#\/app\/radar\/([^/?#]+)$/);

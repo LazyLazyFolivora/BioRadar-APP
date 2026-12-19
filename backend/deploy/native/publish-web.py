@@ -32,6 +32,8 @@ def assets(repo: Path, revision: str) -> list[PurePosixPath]:
     for entry in filter(None, entries):
         metadata, raw_path = entry.split(b"\t", 1)
         path = PurePosixPath(raw_path.decode("utf-8")).relative_to(WEB)
+        if str(path) in {"daily-fixture.mjs", "about-flow.mjs", "mobile-fixtures.json"}:
+            continue
         if not (str(path) in REQUIRED or path.parts[0] == "situation"
                 or (len(path.parts) == 1 and path.suffix in {".mjs", ".css", ".webp"})):
             continue
