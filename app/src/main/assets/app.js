@@ -203,7 +203,13 @@ function switchTab(tab, board) {
   $('aiInputDock').style.display = tab === 'ask' ? 'flex' : 'none';
   $('appBody').scrollTop = 0;
   if (tab === 'ask') void resumeAsk();
-  if (tab === 'pulse') renderPulse();
+  if (tab === 'pulse') {
+    renderPulse();
+    if (showFacultyOnReturn) {
+      showFacultyOnReturn = false;
+      $('homeSituation').querySelector('.situation-dot[data-board="faculty"]')?.click();
+    }
+  }
   if (tab === 'topics') renderReports();
   if (tab === 'radar') renderRadar(board);
   if (tab === 'calendar') loadCalendar();
@@ -336,6 +342,7 @@ function renderProfile() {
   const summary = $('profileAffiliationsSummary');
   summary.hidden = !affiliations.length;
   summary.textContent = affiliations.join(' · ');
+  setupHomeSituation();
 }
 
 function profileKey(name) {
@@ -385,7 +392,9 @@ function openProfileEditor() {
         if (mobileApi.readerActions) await syncReaderProfile({nickname, affiliations});
         if (!current('content', serial)) return;
         mobileApi.writeLocal(profileKey('researchHint'), hint.value.trim());
-        renderProfile(); closeContentPanel(); toast('已保存');
+        renderProfile();
+        showFacultyOnReturn = facultyEntryNames.has(nickname);
+        closeContentPanel(); toast('已保存');
       } catch (error) { toast(message(error)); }
       finally { save.disabled = false; }
     }, 'primary-btn'));
@@ -434,18 +443,36 @@ function openAccountSecurity() {
   refresh();
 }
 
+// Match the displayed nickname even when the login response predates a profile edit.
+const facultyEntryNames = new Set(['郝海平', '孙春萌', '钱海']);
+function showFacultyEntry() {
+  if (!mobileApi.connected) return false;
+  const nickname = mobileApi.readLocal(profileKey('name'), null);
+  if (nickname == null && mobileApi.facultyAccess) return true;
+  const displayName = String(nickname || '').trim() || String(mobileApi.account || '').trim();
+  return facultyEntryNames.has(displayName);
+}
+
+let situationTimer, showFacultyOnReturn = false;
 function setupHomeSituation() {
   const root = $('homeSituation');
+  const facultyVisible = showFacultyEntry();
+  if (root.dataset.facultyVisible === String(facultyVisible)) return;
+  root.dataset.facultyVisible = String(facultyVisible);
+  clearInterval(situationTimer);
   const topics = [
     ['cn1', '中国创新药获批', '创新版图 · 研发动态'],
     ['cn2', '中国2类药品获批', '改良创新 · 获批动态'],
     ['combo', '复方药物全景', '成分组合 · 研发全景'],
     ['fda', 'FDA新药审评', '审评进展 · 全球视野']
   ];
+  if (facultyVisible) topics.push(['faculty', '教师教学科研全景', '教学工作量 · 成果与经费']);
   const track = node('div', 'situation-track', ...topics.map(([id, title, description], index) => {
-    const card = button('', () => switchTab('radar', id), 'situation-banner');
+    const faculty = id === 'faculty';
+    const card = button('', faculty ? openFaculty : () => switchTab('radar', id), 'situation-banner');
     const photo = node('span', 'situation-photo');
-    photo.style.backgroundImage = `url(home-situation-${index + 1}.webp)`;
+    if (faculty) photo.classList.add('faculty-art');
+    else photo.style.backgroundImage = `url(home-situation-${index + 1}.webp)`;
     photo.setAttribute('aria-hidden', 'true');
     card.append(photo, node('span', 'situation-banner-copy', node('strong', '', index ? title : '中国创新药'),
       node('span', '', description), node('b', '', '查看全景 →')));
@@ -457,8 +484,9 @@ function setupHomeSituation() {
     track.scrollTo({ left: track.children[position].offsetLeft - track.children[0].offsetLeft,
       behavior: reduced.matches ? 'instant' : 'smooth' });
   }
-  const dots = topics.map(([, title], position) => {
+  const dots = topics.map(([id, title], position) => {
     const control = button('', () => { lastTouch = Date.now(); move(position); }, 'situation-dot');
+    control.dataset.board = id;
     control.setAttribute('aria-label', title);
     control.setAttribute('aria-pressed', String(position === 0));
     return control;
@@ -471,7 +499,7 @@ function setupHomeSituation() {
     dots.forEach((dot, position) => dot.setAttribute('aria-pressed', String(position === index)));
   }, { passive: true });
   track.addEventListener('touchstart', () => { lastTouch = Date.now(); }, { passive: true });
-  setInterval(() => {
+  situationTimer = setInterval(() => {
     if (state.tab === 'pulse' && !document.hidden && !reduced.matches && !root.contains(document.activeElement)
         && !document.querySelector('.overlay-page.open') && Date.now() - lastTouch > 6500) move((index + 1) % topics.length);
   }, 6500);
@@ -917,6 +945,14 @@ function moveMonth(delta) {
   state.calendarDay = 'all';
   loadCalendar();
 }
+const calendarFilter = choiceButton('筛选日历', [
+  ['all','本月全部'], ['trial','临床节点'], ['patent','美专利到期'],
+  ['reg','审评节点'], ['tcm','中药保护'], ['js','江苏动态']
+], state.calendarType);
+calendarFilter.id = 'calendarFilter';
+calendarFilter.onchange = () => filterCal(calendarFilter.value);
+$('calendarFilterSlot').replaceWith(calendarFilter);
+
 function filterCal(category) {
   state.calendarType = category;
   state.calendarDay = 'all';
@@ -924,6 +960,8 @@ function filterCal(category) {
 }
 async function loadCalendar() {
   const serial = nextSerial('calendar');
+  state.calendarEntries = [];
+  calendarOriginals.clear();
   const month = state.month;
   $('calendarMonth').textContent = month.replace('-', '年') + '月';
   $('weekStrip').replaceChildren();
@@ -985,6 +1023,85 @@ function renderCalendar() {
     }), milestoneCard));
   }
 }
+// The upstream inspection API accepts at most five versions. Share the current
+// month's results between visible rows and their detail views.
+const calendarOriginals = new Map();
+const visibleOriginals = new Set();
+let inspectingOriginals = false;
+let originalScrollTimer;
+const originalObserver = new IntersectionObserver(changes => {
+  for (const {target, isIntersecting} of changes) {
+    if (isIntersecting && target.isConnected) {
+      target.render();
+      visibleOriginals.add(target);
+    } else visibleOriginals.delete(target);
+  }
+  clearTimeout(originalScrollTimer);
+  originalScrollTimer = setTimeout(inspectCalendarOriginals, 120);
+}, {rootMargin:'120px'});
+
+async function inspectCalendarOriginals() {
+  if (inspectingOriginals || !mobileApi.connected || !state.calendarEntries.length) return;
+  const entries = state.calendarEntries;
+  const ids = new Set();
+  for (const slot of visibleOriginals) {
+    if (!calendarOriginals.has(slot.version)) ids.add(slot.version);
+    if (ids.size === 5) break;
+  }
+  if (!ids.size) return;
+  inspectingOriginals = true;
+  try {
+    const {data} = await mobileApi.request('/calendar/originals', {
+      body:{month:state.month, version_ids:[...ids]}
+    });
+    if (entries !== state.calendarEntries) return;
+    for (const id of ids) {
+      const record = list(data?.items).find(row => row.version_id === id);
+      calendarOriginals.set(id, record || (list(data?.missing).includes(id) ? null : 'retry'));
+    }
+  } catch {
+    if (entries === state.calendarEntries) {
+      for (const id of ids) calendarOriginals.set(id, 'retry');
+    }
+  } finally {
+    inspectingOriginals = false;
+    for (const slot of visibleOriginals) slot.render();
+    inspectCalendarOriginals();
+  }
+}
+
+customElements.define('calendar-original', class extends HTMLElement {
+  connectedCallback() {
+    this.render();
+    originalObserver.observe(this);
+  }
+  disconnectedCallback() {
+    originalObserver.unobserve(this);
+    visibleOriginals.delete(this);
+  }
+  render() {
+    const original = calendarOriginals.get(this.version);
+    if (this.last === original) return;
+    this.last = original;
+    this.replaceChildren();
+    if (original === 'retry') {
+      this.append(button('重试原件', () => {
+        calendarOriginals.delete(this.version);
+        this.render();
+        inspectCalendarOriginals();
+      }));
+    } else if (original) {
+      this.append(button(this.label, () => openProvenance(this.version, null, original)));
+    }
+  }
+});
+
+function calendarOriginal(item, label) {
+  if (!item.version_id) return null;
+  if (!mobileApi.connected) return button(label, () => openProvenance(item.version_id));
+  return Object.assign(node('calendar-original'), {version:item.version_id, label});
+}
+
 function milestoneCard(item) {
   const key = profileKey('milestones');
   const local = () => list(mobileApi.readLocal(key, []));
@@ -1021,10 +1138,10 @@ function milestoneCard(item) {
         item.description && node('p', '', item.description),
         item.date_precision === 'exact' && window.AndroidMobile?.addCalendarEvent &&
           button('添加日历提醒', () => AndroidMobile.addCalendarEvent(item.title, item.date), 'primary-btn'),
-        item.version_id && button('查看原件', () => openProvenance(item.version_id))));
+        calendarOriginal(item, '查看原件')));
     }, 'cal-title'),
     node('div', 'cal-meta', node('span', '', [displayDate, item.org_name].filter(Boolean).join(' · ')),
-      item.version_id && button('原件 ›', () => openProvenance(item.version_id))));
+      calendarOriginal(item, '原件 ›')));
 }
 
 function setAiMode(mode) {
@@ -1640,7 +1757,7 @@ async function loadMedia(target, key, title, { hideOnError = false, chartProof =
     target.replaceChildren(image);
   } catch { unavailable(); }
 }
-async function openProvenance(id, proof) {
+async function openProvenance(id, proof, calendarRecord) {
   if (!id) return;
   const serial = nextSerial('provenance');
   const target = $('provSheetContent');
@@ -1648,7 +1765,8 @@ async function openProvenance(id, proof) {
   openLayer('provBackdrop');
   target.replaceChildren(heading, notice('加载原件信息…'));
   try {
-    const response = proof ? await mobileApi.request('/provenance/hosted', {body:{version_id:id, proof}})
+    const response = calendarRecord ? {status:'normal', data:calendarRecord}
+      : proof ? await mobileApi.request('/provenance/hosted', {body:{version_id:id, proof}})
       : await mobileApi.request('/provenance/' + encodeURIComponent(id));
     if (!current('provenance', serial)) return;
     const data = response.data;
@@ -1662,7 +1780,8 @@ async function openProvenance(id, proof) {
       kv('来源', data.source_name), kv('发布日期', data.disclosed_date), kv('补录说明', data.late_arrival_note),
       kv('资料说明', data.support_note),
       ...list(data.key_facts).map(fact => node('p', 'content-paragraph', fact.text)),
-      (data.quoted_excerpt || data.excerpt) && node('blockquote', 'provenance-excerpt', data.quoted_excerpt || data.excerpt));
+      (data.quoted_excerpt || data.excerpt) && node('blockquote', 'provenance-excerpt',
+        calendarRecord ? askMarkdown(data.quoted_excerpt) : data.quoted_excerpt || data.excerpt));
     if (data.original_url && mobileApi.connected) {
       try {
         const url = new URL(data.original_url);
@@ -1681,8 +1800,9 @@ async function openProvenance(id, proof) {
       loadMedia(mediaBox, media.media_sha256, media.caption || '来源配图');
     }
     target.replaceChildren(heading, details);
+    target.scrollTop = 0;
   } catch (error) {
-    if (current('provenance', serial)) target.replaceChildren(heading, notice(message(error), '', () => openProvenance(id, proof)));
+    if (current('provenance', serial)) target.replaceChildren(heading, notice(message(error), '', () => openProvenance(id, proof, calendarRecord)));
   }
 }
 function closeProvenance() { nextSerial('provenance'); closeLayer('provBackdrop'); }
@@ -1844,6 +1964,8 @@ async function connectApi(event) {
   }
 }
 function refreshConnection(targetTab = 'pulse') {
+  showFacultyOnReturn = false;
+  $('contentBody').replaceChildren();
   $('askHistory').hidden = !mobileApi.connected || mobileApi.demo;
   checkAppUpdate(false);
   profileRevision++;
@@ -1863,13 +1985,14 @@ function refreshConnection(targetTab = 'pulse') {
   $('pulseColumns').replaceChildren();
   renderPulseHighlights([]);
   state.calendarEntries = [];
+  calendarOriginals.clear();
   const lastAccount = mobileApi.readLocal('alertOwner','');
   if (mobileApi.accountId && lastAccount !== mobileApi.accountId) {
     window.AndroidMobile?.clearCalendarAlerts?.();
     mobileApi.writeLocal('alertOwner', mobileApi.accountId);
   }
   state.calendarType = 'all';
-  $('calendarFilter').value = 'all';
+  calendarFilter.setChoice('all');
   state.month = mobileApi.connected ? localMonth() : demoMonth;
   state.calendarDay = 'all';
   $('environmentBadge').textContent = mobileApi.connected ? '已登录 · ' + mobileApi.account
@@ -1897,6 +2020,9 @@ function refreshConnection(targetTab = 'pulse') {
   if (targetTab !== 'ask') void resumeAsk();
 }
 window.bioBack = function () {
+  const dialog = document.querySelector('.choice-sheet[open], .topic-delete-confirm[open]');
+  if (dialog) { dialog.close(); return true; }
+  if ($('noticeDeleteSheet').classList.contains('open')) { closeNoticeDelete(); return true; }
   if (window.BioDashboard?.back()) return true;
   const layers = [
     ['contentOverlay', backContentPanel],
@@ -1940,7 +2066,6 @@ function preloadDashboard() {
 preloadDashboard();
 refreshConnection();
 setupTouchFeedback();
-setupHomeSituation();
 setupPullRefresh();
 window.addEventListener('bio-session-expired', () => {
   refreshConnection(state.tab);

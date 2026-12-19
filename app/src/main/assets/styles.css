@@ -891,6 +891,33 @@ button:enabled:active {
   text-align:left; box-shadow:0 3px 8px #2332491c;
 }
 .situation-banner:last-child { margin-right:3.6%; }
+.document-notification { -webkit-user-select:none; user-select:none; touch-action:pan-y; }
+.document-notification button { -webkit-user-select:none; user-select:none; }
+#noticeDeleteSheet { z-index:160; background:rgba(10,27,46,.42); }
+#noticeDeleteSheet .bottom-sheet {
+  padding:9px 20px calc(18px + env(safe-area-inset-bottom,0px)); text-align:left; color:#16273d;
+}
+.notice-handle { margin:0 auto 18px; width:34px; height:4px; background:#dce3eb; border-radius:4px; }
+#noticeDeleteTitle { margin:0 0 8px; font-size:19px; line-height:1.45; }
+#noticeDeleteSummary {
+  margin:0 0 18px; font-size:15px; line-height:1.55; overflow-wrap:anywhere;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+}
+.notice-delete-actions { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.notice-delete-actions button {
+  min-height:48px; border-radius:12px; border:0; font-size:16px; font-weight:600;
+  background:#edf2f7; color:#253b52;
+}
+.notice-delete-actions button:active { opacity:.76; }
+#noticeRemove, .topic-delete-confirm .confirm-delete { background:#c72e39; color:white; }
+.topic-delete-confirm {
+  width:min(320px,calc(100% - 48px)); margin:auto; border:0; border-radius:18px;
+  padding:0; color:#16273d; background:#fff; box-shadow:0 12px 42px #10294426;
+}
+.topic-delete-confirm::backdrop { background:rgba(10,27,46,.42); }
+.topic-delete-confirm > div { padding:24px 20px 18px; }
+.topic-delete-confirm h2 { text-align:center; margin:0 0 22px; font-size:18px; line-height:1.5; }
+#contentOverlay.notifications-open ~ #inAppNotice { display:none; }
 .situation-banner:nth-child(2) { --banner-bg:#58e1cf; }
 .situation-banner:nth-child(2)::before { background:linear-gradient(105deg,#52e4cc,#dbf6fc 14%,#f5f9ff); }
 .situation-photo { position:absolute; inset:0 0 0 38%; z-index:-1; background:right center / auto 110% no-repeat; }
@@ -1035,7 +1062,25 @@ button:enabled:active {
 .author-publication .text-button { min-height:44px; color:#a13229; font-size:14px; }
 .brief-detail .reader-article .content-summary { margin:0 0 15px; padding:0; border:0; }
 .brief-detail .reader-article :is(h3,h4,h5) { color:#17181c; border-left:4px solid #1265cd; padding-left:9px; margin:23px 0 14px; line-height:1.15; font-size:clamp(15px,4vw,19px); }
-.brief-detail .reader-article .content-paragraph { font-size:clamp(14px,3.52vw,18px); letter-spacing:.25px; line-height:1.48; margin:0 0 11px; text-align:justify; }
+.brief-detail .reader-article .content-paragraph {
+  font-size:clamp(16px,4vw,18px); line-height:1.8; letter-spacing:normal;
+  margin:0 0 1em; text-align:start; line-break:strict; text-wrap:pretty;
+}
+.brief-detail .reader-article .content-paragraph strong { color:inherit; font-weight:700; }
+.brief-detail .article-related { margin-top:20px; border-top:2px solid #c8d3df; }
+.brief-detail .reader-article .article-related > h3 { margin-top:18px; }
+.brief-evidence-layer {
+  position:absolute; inset:0; z-index:10; display:flex; align-items:center; justify-content:center;
+  background:rgba(15,23,42,.18);
+}
+.brief-evidence {
+  position:relative; inset:auto; width:90%; max-width:36rem; max-height:80%; margin:0;
+  padding:20px 18px; border:0; border-radius:16px; background:white; color:#1a1a20;
+  overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere;
+}
+.brief-evidence .article-section:first-child h3 { margin-top:0; }
+.brief-evidence .content-paragraph { line-height:1.7; }
+.brief-evidence .article-section:last-child { margin-bottom:0; }
 .brief-detail .reader-article aside.document-change { background:#f5f6f8; position:relative; padding:10px 12px 10px 34px; color:#616672; line-height:1.65; font-size:13px; border-radius:2px; }
 .brief-detail .reader-article aside.document-change::before { content:'“'; position:absolute; left:9px; top:2px; color:#cdd2da; font:32px Georgia,serif; }
 .brief-detail .article-footnote { min-height:0; padding:0 2px; font-size:inherit; color:#096ac1; text-decoration:underline; font-weight:500; }
@@ -1208,6 +1253,9 @@ body,button,input,select,textarea {font-family:var(--font-sans)}
 #calList .cal-title {padding:3px 0;margin:0}
 #calList .cal-meta {margin:0;font-size:12px}
 #calList .cal-meta button {min-height:28px;white-space:nowrap}
+calendar-original {display:inline-flex;min-width:1px;min-height:1px;flex:none}
+#calList .cal-meta:has(calendar-original) {min-height:28px}
+.provenance-excerpt .ask-md {font-size:14px}
 #calList .remind-btn {padding:4px 9px;border:none;background:#f2f6fa;min-height:28px}
 
 #settingsOverlay {background:linear-gradient(135deg,#e3efff,#f4f9ff 32%,#dcecff 70%,#f1f7ff)}
@@ -1263,7 +1311,7 @@ body,button,input,select,textarea {font-family:var(--font-sans)}
 #settingsOverlay .login-card #loginInstructions {padding:0 1vw;font-size:clamp(11px,3vw,14px)}
 #settingsOverlay .detail-content {background:none}
 #tab-calendar .calendar-month-controls {gap:10px}
-#tab-calendar .calendar-month-controls>button:not(#calendarMonth) {font-size:22px;min-width:30px}
+#tab-calendar .calendar-month-controls>button:not(#calendarMonth,#calendarFilter) {font-size:22px;min-width:30px}
 #tab-calendar #calendarMonth {padding:0;white-space:nowrap}
 #tab-calendar .day-cell.active {border-radius:8px}
 @media (max-width:350px) {

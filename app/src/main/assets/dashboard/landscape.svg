@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 150" fill="none">
+  <defs>
+    <linearGradient id="bar" x2="0" y2="1">
+      <stop stop-color="#a1eaff" stop-opacity=".86"/>
+      <stop offset="1" stop-color="#73ceff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="line">
+      <stop stop-color="#a4dcff" stop-opacity="0"/>
+      <stop offset=".68" stop-color="#b8edff" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#c2f6ff" stop-opacity=".38"/>
+    </linearGradient>
+    <circle id="atom" r="4.2" fill="#b4ecff"/>
+  </defs>
+  <g fill="url(#bar)">
+    <path opacity=".12" d="M70 70h8v80h-8zM93 32h8v118h-8z"/>
+    <path opacity=".28" d="M114 82h9v68h-9z"/>
+    <path d="M136 58h9v92h-9z"/>
+    <path d="M158 36h9v114h-9z"/>
+    <path opacity=".42" d="M180 56h9v94h-9z"/>
+  </g>
+  <path d="M0 100L39 77 80 89 111 57 141 42 169 54 219 10" stroke="url(#line)" opacity=".18"/>
+  <path d="M0 81L40 63 79 51 117 82 137 73 155 79 195 51" stroke="url(#line)" stroke-width="1.6"/>
+  <path d="M0 133L42 100 84 117 117 82 141 91" stroke="url(#line)" opacity=".5"/>
+  <g opacity=".64">
+    <use href="#atom" x="117" y="82"/><use href="#atom" x="195" y="51" opacity=".5"/>
+    <use href="#atom" x="79" y="51" opacity=".25"/>
+  </g>
+  <g opacity=".52">
+    <path d="M147 117L164 106 186 113 204 99 226 111M164 106L181 91 204 99 205 67 226 50M205 67L181 91M205 67l23 13" stroke="#b4eeff" stroke-width="1.2"/>
+    <use href="#atom" x="147" y="117"/><use href="#atom" x="164" y="106"/>
+    <use href="#atom" x="186" y="113"/><use href="#atom" x="204" y="99"/>
+    <use href="#atom" x="181" y="91"/><use href="#atom" x="205" y="67"/>
+  </g>
+</svg>

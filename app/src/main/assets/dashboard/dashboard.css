@@ -60,10 +60,9 @@
 .db-value-label { fill:#e0f1fb; font-size:11px; }
 .db-donut-total { fill:#e0f1fb; font-size:38px; font-weight:700; }
 .db-legend { display:flex; flex-wrap:wrap; gap:8px 14px; margin:10px 0; color:var(--db-muted); font-size:11px; }
-.db-legend > span { display:flex; align-items:center; gap:5px; }
+.db-legend > span { display:flex; align-items:center; gap:5px; max-width:100%; overflow-wrap:anywhere; }
 .db-legend i,.db-donut-row i { display:block; width:9px; height:9px; border-radius:2px; flex-shrink:0; }
-.db-legend-details { margin:10px 0; color:var(--db-muted); font-size:12px; }
-.db-legend-details summary,.db-more summary { cursor:pointer; min-height:44px; padding:10px 0; }
+.db-more summary { cursor:pointer; min-height:44px; padding:10px 0; }
 .db-rank { width:100%; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:3px 12px; padding:8px 0; min-height:44px; text-align:left; background:none; border:0; color:#d4e6f3; }
 .db-rank-label { font-size:12px; overflow-wrap:anywhere; }
 .db-rank strong { color:#75dfed; font-size:13px; }
@@ -135,16 +134,75 @@
   background:var(--db-bg);font-family:var(--font-sans);padding:10px
 }
 #radarDashboard :is(.db-tab,.db-panel,.db-metric,.db-button) {background:white;color:#344252;border:0;border-radius:11px;box-shadow:0 3px 12px #344c6c0a}
-#radarDashboard :is(.db-tab.is-active,.db-button) {background:#e4f1ff;color:#096aa9}
+#radarDashboard .db-button {background:#e4f1ff;color:#096aa9}
+#radarDashboard .db-icon {
+  width:21px; height:21px; flex:none; fill:none; stroke:currentColor;
+  stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; color:#41627e;
+}
+#radarDashboard .db-tab {
+  display:grid; grid-template-columns:22px 1fr 22px; align-items:center;
+  min-width:0; padding:10px clamp(6px,3.4vw,16px); border:1px solid transparent;
+  font-weight:500; text-align:center; box-shadow:0 3px 10px #1745720a;
+}
+#radarDashboard .db-tab.is-active {
+  color:#095f93; font-weight:650; border-color:#267ca9;
+  background:linear-gradient(125deg,#dcefff,#d9ebff 54%,#f4faff);
+  box-shadow:0 2px 8px #1c68931a;
+}
+#radarDashboard .db-tab.is-active .db-icon {color:inherit}
+#radarDashboard .db-tab:focus-visible {outline:2px solid #176ead;outline-offset:2px}
 #radarDashboard :is(.db-rank,.db-donut-row) {color:#344252}
-#radarDashboard :is(.db-rank strong,.db-index,.db-metric strong,.db-eyebrow) {color:#096aa9}
+#radarDashboard :is(.db-rank strong,.db-index,.db-small-button) {color:#096aa9}
+#radarDashboard .db-small-button:hover {background:#edf5ff}
 #radarDashboard .db-panel:before {background:#096aa9;box-shadow:none}
 #radarDashboard .db-rail {background:#e4effa}
 #radarDashboard .db-svg:not(.db-network) text:not(.db-network-label) {fill:#425672}
 
-#radarDashboard .db-masthead {border-radius:11px;padding:14px;background:linear-gradient(95deg,#edf5ff 15%,#eaf3ffed 56%,transparent),var(--board-image) center/cover}
-#radarDashboard .db-masthead h1 {font-size:18px;letter-spacing:0;font-weight:650;color:#105187}
-#radarDashboard .db-subtitle {color:#324862;max-width:70%}
+#radarDashboard .db-masthead {
+  border:0; border-radius:12px; padding:14px 15px 17px; color:white;
+  background:
+    url("landscape.svg") right bottom / auto 86% no-repeat,
+    radial-gradient(ellipse 63% 110% at 100% 110%,#86d7ff 0%,transparent 86%),
+    linear-gradient(125deg,#0b2c5c,#174c89 56%,#3d90cd);
+  box-shadow:0 3px 9px #0b397315;
+}
+#radarDashboard .db-eyebrow {color:#f2f9ff;letter-spacing:1.35px;font-size:11px;font-weight:550}
+#radarDashboard .db-toolbar .db-button {
+  color:#0b5886; background:linear-gradient(135deg,#d0e8ff,#f0f7ff); flex:none;
+  font-weight:550; box-shadow:0 3px 10px #05265729;
+}
+#radarDashboard .db-masthead h1 {font-size:19px;letter-spacing:0;font-weight:700;margin:14px 0 8px}
+#radarDashboard .db-subtitle {
+  display:flex; flex-wrap:wrap; column-gap:12px; color:#f2f8ff;
+  max-width:74%; font-size:12px; line-height:1.65;
+}
+#radarDashboard .db-metric {
+  padding:14px 12px; background:linear-gradient(115deg,#fff,#f7faff 80%,#fff);
+  box-shadow:inset 0 0 0 1px #fff,0 4px 14px #1745720a;
+}
+#radarDashboard .db-metric span {
+  display:flex; align-items:center; justify-content:space-between; gap:4px;
+  font-size:13px; color:#354252;
+}
+#radarDashboard .db-metric strong {font-size:35px;font-weight:650;color:#104a81;line-height:1.15}
+@media(max-width:370px) {
+  #radarDashboard .db-masthead {background-size:61% auto,auto,auto}
+  #radarDashboard .db-tab {grid-template-columns:20px 1fr 12px;padding-inline:6px;font-size:13px}
+  #radarDashboard .db-metric {padding:12px 9px}
+  #radarDashboard .db-icon {width:18px;height:18px}
+  #radarDashboard .db-metric span {font-size:12px}
+  #radarDashboard .db-eyebrow {font-size:10px;letter-spacing:.8px}
+  #radarDashboard .db-toolbar .db-button {padding-inline:9px}
+}
+@media(min-width:700px) {
+  #radarDashboard.db-root {padding:18px 22px}
+  #radarDashboard :is(.db-tabs,.db-metrics) {grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+  #radarDashboard .db-tab {display:flex;justify-content:center;gap:12px;padding-inline:6px}
+  #radarDashboard .db-masthead {padding:18px 22px 22px}
+  #radarDashboard .db-masthead h1 {font-size:25px}
+  #radarDashboard .db-subtitle {font-size:14px}
+  #radarDashboard .db-metric {padding:16px}
+}
 #radarDashboard .db-coverage {color:#805119;background:#fff5e4}
 #radarDashboard :is(.db-select,.db-input,.db-record-link,.db-loading) {color:#344252;background:white;border-color:#dae4ef}
 #radarDashboard .db-input::placeholder {color:#66788a}

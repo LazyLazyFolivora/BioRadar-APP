@@ -105,6 +105,12 @@ def main():
                     page.wait_for_function("() => document.querySelectorAll('.db-panel').length === " + str(count))
                     page.wait_for_timeout(180)
                     assert page.locator('.db-chart svg').count() > 0
+                    assert not page.locator('details .db-legend').count()
+                    if index == 0:
+                        for panel, expected in [(2, 17), (3, 12)]:
+                            legend = page.locator('.db-panel').nth(panel).locator('.db-legend')
+                            assert legend.locator(':scope > span:visible').count() == expected
+                            assert legend.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), (width, index)
                     if width < 1100:
                         boxes = page.locator('.db-panel').evaluate_all('(els) => els.map(e => ({left:e.offsetLeft,top:e.offsetTop,width:e.offsetWidth}))')
@@ -152,6 +158,11 @@ def main():
                     page.screenshot(path=str(out / f'board-{index}-{width}.png'), full_page=True)
             # Network edges drill to the exact compounds from Excel, not inferred links.
             page.set_viewport_size(dict(width=412, height=860))
+            # Let the debounced resize replace the old SVG before focusing a map region.
+            page.wait_for_function("""() => {
+                const svg = document.querySelector('.db-chart .db-svg');
+                return svg && svg.viewBox.baseVal.width === svg.parentElement.clientWidth;
+            }""")
             page.locator('.db-tab').first.click()
             active = page.locator('.db-tab.is-active')
             style = active.evaluate("e=>{const s=getComputedStyle(e);return [s.borderTopColor,s.borderBottomWidth,s.borderBottomColor]}")
@@ -170,8 +181,16 @@ def main():
             edge.focus()
             style = edge.evaluate("e=>[getComputedStyle(e).outlineStyle,getComputedStyle(e).strokeWidth,getComputedStyle(e.previousElementSibling).stroke]")
             assert style == ['none', '18px', 'rgb(255, 204, 117)'], style
-            page.get_by_label('聚焦靶点网络', exact=True).select_option('PBPs')
-            page.get_by_label('选择靶点', exact=True).select_option('PBPs')
+            for title in ('聚焦靶点网络', '选择靶点'):
+                control = page.get_by_label(title, exact=True)
+                control.click()
+                sheet = page.locator('.choice-sheet[open]')
+                search = sheet.get_by_label('搜索选项')
+                search.fill('no-match-for-this')
+                assert sheet.get_by_text('没有匹配的选项').is_visible()
+                search.fill('pbps')
+                sheet.locator('button[value="PBPs"]').click()
+                assert not sheet.count()
             assert page.locator('.db-dialog[open]').is_visible()
             assert '6 个药品' in page.locator('.db-dialog .db-note').inner_text()
             page.locator('.db-dialog .db-record-link').first.click()
@@ -207,6 +226,18 @@ def main():
             page.evaluate("closeSettings()")
             page.locator('.situation-banner').first.click()
             page.locator('#radarDashboard .db-panel').first.wait_for()
+            assert page.locator('#radarDashboard .db-tab .db-icon:visible').count() == 4
+            assert page.locator('#radarDashboard .db-metric .db-icon:visible').count() == 4
+            assert 'landscape.svg' in page.locator('#radarDashboard .db-masthead').evaluate(
+                'el => getComputedStyle(el).backgroundImage')
+            page.screenshot(path=str(out / 'app-landscape.png'))
+            composition = page.locator('#radarDashboard .db-panel').nth(2)
+            assert composition.locator('.db-legend > span:visible').count() == 17
+            composition.screenshot(path=str(out / 'app-legend.png'))
+            composition.get_by_role('button', name='放大', exact=True).click()
+            page.locator('.db-dialog[open] .db-legend').wait_for()
+            assert page.locator('.db-dialog[open] .db-legend > span:visible').count() == 17
+            assert page.evaluate('bioBack()')
             # The App's touch feedback must leave SVG marks to the chart renderer.
             page.emulate_media(reduced_motion='no-preference')
             cdp = page.context.new_cdp_session(page)

@@ -294,14 +294,160 @@ function documentFeedback(article) {
   return group;
 }
 
+function noticeStorageKey() {
+  return 'noticeDeletes.' + JSON.stringify([mobileApi.serverOrigin, mobileApi.accountId]);
+}
+
+function pendingNoticeIds(key) {
+  return new Set(list(mobileApi.readLocal(key, [])));
+}
+
+// An older server can mark notices read but cannot delete them. Keep only IDs
+// locally until the authenticated list advertises support for dismissal.
+async function syncNoticeDeletes(key, ids, canDismiss, unread) {
+  if (!ids.size || key !== noticeStorageKey()) return;
+  try {
+    if (!canDismiss) {
+      const hidden = unread.filter(item => ids.has(item.notice_id)).map(item => item.notice_id);
+      if (hidden.length) await mobileApi.request('/notifications/read', {body:{notice_ids:hidden}});
+      return;
+    }
+    for (const id of [...ids].slice(0, 10)) {
+      if (key !== noticeStorageKey() || !pendingNoticeIds(key).has(id)) return;
+      const response = await mobileApi.request('/notifications/' + encodeURIComponent(id) + '/dismiss', {body:{}});
+      if (response.data?.deleted !== true) return;
+      const pending = pendingNoticeIds(key);
+      pending.delete(id);
+      mobileApi.writeLocal(key, [...pending]);
+    }
+  } catch {
+    // Keep unsynced IDs for the next visible refresh. Never undo a local dismissal.
+  }
+}
+
+let noticeDeleteFocus = null;
+// WebView may retarget the release click from the original long press to the
+// newly opened sheet. Only a new press or a keyboard activation can act on it.
+let noticeSheetPressed = false;
+document.getElementById('noticeDeleteSheet').addEventListener('pointerdown', () => {
+  noticeSheetPressed = true;
+}, true);
+document.getElementById('noticeDeleteSheet').addEventListener('click', event => {
+  if (!noticeSheetPressed && event.detail !== 0) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+  noticeSheetPressed = false;
+}, true);
+
+function closeNoticeDelete() {
+  if (!$('noticeDeleteSheet').classList.contains('open')) return;
+  closeLayer('noticeDeleteSheet');
+  $('noticeRemove').onclick = null;
+  $('noticeDeleteSummary').textContent = '';
+  $('contentOverlay').inert = false;
+  if (noticeDeleteFocus?.isConnected) noticeDeleteFocus.focus({preventScroll:true});
+  noticeDeleteFocus = null;
+}
+
+function showNoticeDelete(row, item, serial) {
+  if (!current('content',serial) || !row.isConnected || $('noticeDeleteSheet').classList.contains('open')) return;
+  const key = noticeStorageKey();
+  noticeSheetPressed = false;
+  noticeDeleteFocus = row.querySelector('button');
+  $('noticeDeleteSummary').textContent = item.title;
+  $('noticeKeep').onclick = closeNoticeDelete;
+  $('noticeDeleteSheet').onclick = event => {
+    if (event.target === $('noticeDeleteSheet')) closeNoticeDelete();
+  };
+  $('noticeRemove').onclick = () => {
+    closeNoticeDelete();
+    if (!current('content',serial) || key !== noticeStorageKey() || !row.isConnected) return;
+    try {
+      const pending = pendingNoticeIds(key);
+      pending.add(item.notice_id);
+      mobileApi.writeLocal(key,[...pending]);
+    } catch (error) {
+      toast(message(error));
+      return;
+    }
+    row.remove();
+    const body = $('contentBody');
+    if (!body.querySelector('.document-notification')) {
+      body.replaceChildren(notice('暂无通知。'));
+      if (body.dataset.moreNotices === 'yes') void openNotifications();
+    }
+    resetInAppNotifications();
+    toast('已从本机删除');
+  };
+  openLayer('noticeDeleteSheet');
+  $('noticeKeep').focus({preventScroll:true});
+  $('contentOverlay').inert = true;
+}
+
+function dismissibleNotice(row, item, serial) {
+  let origin, timer, held = false;
+  function stop() {
+    clearTimeout(timer);
+    origin = null;
+  }
+  const dismiss = () => showNoticeDelete(row, item, serial);
+  row.addEventListener('pointerdown', event => {
+    stop();
+    held = false;
+    if (!event.isPrimary || event.button !== 0) return;
+    origin = [event.clientX, event.clientY];
+    timer = setTimeout(() => { held = true; stop(); dismiss(); }, 550);
+  });
+  row.addEventListener('pointermove', event => {
+    if (origin && Math.hypot(event.clientX - origin[0], event.clientY - origin[1]) > 10) stop();
+  });
+  for (const type of ['pointerup','pointercancel','pointerleave']) row.addEventListener(type, stop);
+  row.addEventListener('touchend', event => {
+    if (held && event.cancelable) event.preventDefault();
+  }, {passive:false});
+  row.addEventListener('contextmenu', event => {
+    event.preventDefault();
+    if (origin || event.button === 2) { held = true; stop(); dismiss(); }
+  });
+  row.addEventListener('click', event => {
+    if (held) { event.stopImmediatePropagation(); event.preventDefault(); held = false; }
+  }, true);
+  row.addEventListener('keydown', event => {
+    if (event.key === 'Delete' && !event.repeat) dismiss();
+  });
+  return row;
+}
+
 async function openNotifications(page = 1) {
   const serial = openContentPanel('通知');
   const target = $('contentBody');
+  const key = noticeStorageKey();
+  $('contentOverlay').classList.add('notifications-open');
+  contentRefreshCleanup = () => {
+    closeNoticeDelete();
+    $('contentOverlay').classList.remove('notifications-open');
+    delete target.dataset.moreNotices;
+  };
+  async function fetchNotices(next) {
+    const hidden = pendingNoticeIds(key);
+    while (current('content',serial)) {
+      const {data} = await mobileApi.request('/notifications', {params:{page:next,page_size:20}});
+      if (!current('content',serial)) break;
+      const items = list(data.items).filter(item=>!hidden.has(item.notice_id));
+      target.dataset.moreNotices = data.next_page ? 'yes' : 'no';
+      if (items.length || !data.next_page || data.next_page <= next) {
+        return {items, next:data.next_page};
+      }
+      next = data.next_page;
+    }
+    return {items:[]};
+  }
   target.replaceChildren(notice('加载通知…'));
   try {
-    const response = await mobileApi.request('/notifications', { params: { page, page_size: 20 } });
+    const response = await fetchNotices(page);
     if (!current('content', serial)) return;
-    const notificationRow = item => node('article', 'card document-notification' +
+    const notificationRow = item => dismissibleNotice(node('article', 'card document-notification' +
       (['correction', 'withdrawal', 'terminal_closure'].includes(item.type) ? ' important-notice' : ''),
       node('strong', '', (item.read ? '' : '● ') + item.title), node('p', '', item.summary),
       ...list(item.field_diffs).map(d => node('p', '', d.label + '：' + String(d.before ?? '—') + ' → ' + String(d.after ?? '—'))),
@@ -314,12 +460,13 @@ async function openNotifications(page = 1) {
             closeContentPanel();
             state.month = item.calendar_date.slice(0,7);
             state.calendarDay = item.calendar_date;
-            state.calendarType = $('calendarFilter').value = 'all';
+            state.calendarType = 'all';
+            calendarFilter.setChoice('all');
             switchTab('calendar');
           } else if (current('content', serial) && item.doc_id) openGeneratedArticle(item.doc_id, item.doc_type === 'report');
         } catch (error) { toast(message(error)); }
-      }));
-    const rows = list(response.data.items).map(notificationRow);
+      })), item, serial);
+    const rows = response.items.map(notificationRow);
     const readAll = button('全部标为已读', async () => {
       readAll.disabled = true;
       try { await mobileApi.request('/notifications/read', { body: { all: true } }); void refreshInAppNotifications(); if (current('content', serial)) openNotifications(page); }
@@ -327,7 +474,7 @@ async function openNotifications(page = 1) {
     });
     $('contentHeaderActions').replaceChildren(readAll);
     target.replaceChildren(...[...rows, !rows.length && notice('暂无通知。'),
-      pageTail(serial, '/notifications', {page_size:20}, response.data.next_page, notificationRow)].filter(Boolean));
+      listTail(response.next, fetchNotices, notificationRow, () => current('content',serial))].filter(Boolean));
   } catch (error) { if (current('content', serial)) target.replaceChildren(notice(message(error), '', () => openNotifications(page))); }
 }
 
@@ -370,10 +517,17 @@ async function refreshInAppNotifications() {
   const session = noticeSession;
   noticePending = session;
   try {
-    const response = await mobileApi.request('/notifications', { params: { unread_only: true, page_size: 1 } });
+    const key = noticeStorageKey();
+    const pending = pendingNoticeIds(key);
+    const response = await mobileApi.request('/notifications', {
+      params: { unread_only:true, page_size:Math.min(100, pending.size + 1) }
+    });
     if (session !== noticeSession) return;
-    const total = Number(response.total || 0);
-    const item = list(response.data?.items)[0];
+    const unread = list(response.data?.items);
+    const visible = unread.filter(n=>!pending.has(n.notice_id));
+    const total = Math.max(0, Number(response.total || 0) - (unread.length - visible.length));
+    const item = visible[0];
+    void syncNoticeDeletes(key, pending, response.data?.can_dismiss === true, unread);
     const signature = item ? item.notice_id + ':' + total : '';
     const banner = $('inAppNotice');
     banner.hidden = !item || signature === dismissedNotices;
@@ -526,9 +680,13 @@ function renderPulseHighlights(items) {
 function generatedArticleCard(item, {column, searchPosition = 0} = {}) {
   const category = readerColumns[item.column_code];
   const selected = readerColumns[column];
-  const handle = item.cover_media?.handle || item.cover_media_sha256;
+  const image = item.cover_media;
+  const chart = image?.kind === 'data_chart' && image.image_proof &&
+    /^\/custom-topics\/charts\/[0-9a-f]{64}\.png$/.test(image.image_url);
+  const handle = chart ? image.image_url : image?.handle || item.cover_media_sha256;
   const cover = handle ? node('span', 'article-cover') : null;
-  if (cover) loadMedia(cover, handle, item.cover_media?.caption || '来源配图', { hideOnError: true });
+  if (cover) loadMedia(cover, handle, image?.caption || '来源配图',
+    { hideOnError: true, chartProof: chart && image.image_proof });
   const open = button('', () => {
     if (searchPosition) closeSearch();
     openGeneratedArticle(item.doc_id || item.id, item.doc_type === 'report' || item.kind === 'topic_report');
@@ -545,7 +703,7 @@ function generatedArticleCard(item, {column, searchPosition = 0} = {}) {
     node('span', 'content-tags', item.withdrawn ? pill('已撤回', 'clue') : item.has_correction && pill('已更正', 'clue'), item.is_demo && pill('合成测试', 'clue'),
       item.backfill && pill('近 14 天回补 '+(item.original_event_date||'')), item.verify_status === 'supported' ? pill('核验支持', 'fact') : checkBadge(item.verify_status),
       (item.card_kind === 'judgment' || item.kind === 'judgment') && pill('研判预警','judgment'),
-      category && category !== selected && pill(category), item.card_kind === 'lead' && pill('前沿线索·未核', 'clue'),
+      category && category !== selected && pill(category), item.card_kind === 'lead' && pill('前沿线索', 'clue'),
       item.preprint_notice && pill('预印本，未经同行评议', 'clue'),
       ...list(item.tags).filter(t => t !== category && t !== selected).slice(0,3).map(t => pill(t))),
     node('span', 'brief-card-meta inline-status',
@@ -556,6 +714,7 @@ function generatedArticleCard(item, {column, searchPosition = 0} = {}) {
 
 let contentRefreshCleanup = null;
 function stopContentRefresh() {
+  contentBackHandler = null;
   contentRefreshCleanup?.();
   contentRefreshCleanup = null;
 }
@@ -821,6 +980,29 @@ function authorPublication(article, id, serial) {
   return node('div', 'author-publication', node('span', '', '你生成的快讯 · 已公开'), withdraw);
 }
 
+function briefParagraphs(block) {
+  const text = String(block.text ?? block.markdown ?? '');
+  if (block.type === 'markdown' || /\*\*|__/.test(text)) {
+    const formatted = askMarkdown(text);
+    formatted.querySelectorAll('p').forEach(p => p.classList.add('content-paragraph'));
+    return [formatted];
+  }
+  // Some upstream cards contain the entire story in a single unformatted field.
+  const paragraphs = [];
+  for (const line of text.split(/\r?\n+/)) {
+    if (!line.trim()) continue;
+    let start = 0;
+    for (const end of line.matchAll(/[。！？]+[”’」』）]*/g)) {
+      const next = end.index + end[0].length;
+      if (next - start < 80 || line.length - next < 40) continue;
+      paragraphs.push(line.slice(start, next));
+      start = next;
+    }
+    paragraphs.push(line.slice(start));
+  }
+  return paragraphs.map(part => node('p', 'content-paragraph', part));
+}
+
 async function openGeneratedArticle(id, report = false) {
   readerRoute('article:' + id, () => openGeneratedArticle(id, report));
   const serial = openContentPanel(report ? '专题报告' : '资讯详情');
@@ -885,13 +1067,13 @@ async function openGeneratedArticle(id, report = false) {
     const related = article.column_code && generatedFeed.recent
       .filter(item => (item.doc_id || item.id) !== id && item.column_code === article.column_code).slice(0, 2);
     const feedback = documentFeedback(article);
-    const evidenceButton = clean && button('查看证据', () => {
+    function showEvidence() {
+      if (target.querySelector('.brief-evidence')) return;
       sendActivity(id,'evidence');
       const dialog = node('dialog', 'brief-evidence');
-      dialog.style.cssText = 'width:90%;max-width:36rem;max-height:80dvh;border:0;border-radius:16px;padding:18px;overflow:auto;overflow-wrap:anywhere';
+      const layer = node('div', 'brief-evidence-layer', dialog);
       dialog.setAttribute('aria-label','查看证据');
-      dialog.append(button('关闭', () => dialog.close ? dialog.close() : dialog.remove()),
-        ...article.evidence_sections.filter(group => group.title !== '联网出处' || !list(article.citations).some(c=>c.evidence?.web_references?.length)).map(group => node('section','article-section',
+      dialog.append(...article.evidence_sections.filter(group => group.title !== '联网出处' || !list(article.citations).some(c=>c.evidence?.web_references?.length)).map(group => node('section','article-section',
           node('h3','',group.title),...list(group.lines).map(line => node('p','content-paragraph',line)))));
       for (const citation of list(article.citations)) {
         for (const ref of list(citation.evidence?.web_references)) {
@@ -914,17 +1096,25 @@ async function openGeneratedArticle(id, report = false) {
         },'text-button'));
       }
       if (sources) dialog.append(sources);
-      dialog.onclose = () => dialog.remove();
-      target.append(dialog);
-      if (dialog.showModal) dialog.showModal();
-      else {
-        dialog.setAttribute('open','');
-        dialog.style.cssText += ';display:block;position:fixed;top:5%;left:5%;background:white;z-index:99';
-      }
-    });
-    if (clean) evidenceButton.style.cssText = 'display:block;margin-left:auto';
+      const trigger = document.activeElement;
+      const dismiss = () => {
+        if (contentBackHandler === dismiss) contentBackHandler = null;
+        layer.remove();
+        trigger?.focus({preventScroll:true});
+        return true;
+      };
+      layer.addEventListener('click', event => {
+        if (event.target === layer) dismiss();
+      });
+      contentBackHandler = dismiss;
+      // show() can scroll to the first focusable link or feedback action far below the first evidence.
+      dialog.open = true;
+      target.append(layer);
+      dialog.focus({preventScroll:true});
+      dialog.scrollTop = 0;
+    }
     const body = node('article', 'reader-article' + (report ? ' reader-report' : '') + (article.withdrawn ? ' withdrawn-document' : ''),
-      evidenceButton, report && node('div', 'article-kicker', '专题研究'),
+      report && node('div', 'article-kicker', '专题研究'),
       node('h2', '', article.title),
       article.preprint_notice && notice('预印本，未经同行评议', 'coverage'),
       ...(article.is_demo || response.mock ? [notice('演示数据：用于验收流程，不代表真实行业事件。', 'coverage')] : []),
@@ -938,7 +1128,7 @@ async function openGeneratedArticle(id, report = false) {
         ? [node('p', 'article-limitation', '部分问题尚需更多资料支持，请结合现有证据阅读。')] : []),
       ...(list(article.toc).length ? [node('details', 'reader-options article-toc', node('summary', '', '目录'), ...article.toc.map(t => button(t.text, () => document.getElementById('block-' + t.block_id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 'text-button')))] : []),
       ...(clean ? list(article.blocks).flatMap(block =>
-        block.type === 'paragraph' ? [node('p','content-paragraph',block.text)] :
+        ['paragraph','markdown'].includes(block.type) ? briefParagraphs(block) :
           ['figure','judgment_box'].includes(block.type) ? renderDocumentBlocks({ ...article, blocks: [block] }, byCard, byNumber) : []) : sections),
       !clean && sources,
       !clean && hasNotes > 0 && node('details','article-reading-notes',node('summary','','补充资料'),
@@ -998,7 +1188,11 @@ async function openGeneratedArticle(id, report = false) {
         actions.append(control);
       }
       if (report) ReportPdf.addHeaderAction(actions, {title:article.title, root:body});
-      if (sources) addAction('参考文献', 'M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm8 0v6h5M8 13h8m-8 4h8', () => { if (report) sources.open = true; sources.scrollIntoView({ block: 'start' }); });
+      if (clean || sources) addAction(clean ? '查看证据' : '参考文献', 'M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm8 0v6h5M8 13h8m-8 4h8', () => {
+        if (clean) return showEvidence();
+        if (report) sources.open = true;
+        sources.scrollIntoView({ block: 'start' });
+      });
       addAction('分享', 'm14 4 7 7-7 7v-5c-5 0-8 2-11 6 0-7 4-11 11-11z', () => shareArticle(article));
     }
     renderArticleActions(article, saved);
@@ -1126,16 +1320,11 @@ async function openTopicSchedule(id) {
     if (response.data.source !== 'user') { target.replaceChildren(notice('平台专题的生成计划由管理员设置。')); return; }
     const schedule = response.data.schedule || {};
     const enabled = node('input'); enabled.type = 'checkbox'; enabled.checked = Boolean(schedule.enabled);
-    const frequency = node('select', 'form-field'); frequency.id = 'scheduleFrequency';
-    for (const [value, label] of [['daily','每天'],['weekly','每周']]) {
-      const option = node('option', '', label); option.value = value; frequency.append(option);
-    }
-    frequency.value = schedule.frequency || 'weekly';
-    const weekday = node('select', 'form-field'); weekday.id = 'scheduleWeekday';
-    [...'一二三四五六日'].forEach((day, index) => {
-      const option = node('option', '', '星期' + day); option.value = index; weekday.append(option);
-    });
-    weekday.value = String(schedule.weekday ?? 0);
+    const frequency = choiceButton('执行频率', [['daily','每天'],['weekly','每周']], schedule.frequency || 'weekly', 'form-field');
+    frequency.id = 'scheduleFrequency';
+    const weekday = choiceButton('星期', [...'一二三四五六日'].map((day, index) => [index, '星期' + day]),
+      schedule.weekday ?? 0, 'form-field');
+    weekday.id = 'scheduleWeekday';
     const time = node('input', 'form-field'); time.type = 'time'; time.id = 'scheduleTime';
     time.value = String(schedule.hour ?? 9).padStart(2,'0') + ':' + String(schedule.minute ?? 0).padStart(2,'0');
     const lookback = node('input', 'form-field'); lookback.type = 'number'; lookback.min = '1'; lookback.max = '365';

@@ -73,7 +73,7 @@ def cn1(w):
                   note="每年独立计算占比；分类沿用提供的表格。")
         p["drill"] = annual["drill"]
         panels.append(p)
-    panels.append(dict(id="overseas", title="主流市场上市药物", kind="records", source=ref,
+    panels.append(dict(id="overseas", title="已在美国、欧盟和日本上市的中国创新药（2021-2026）", kind="records", source=ref,
                        ids=[r["id"] for r in records if r["overseas"]],
                        note="保留原表列出的欧美日上市信息与适应症说明。"))
     return dict(id="cn1", title="中国创新药获批", subtitle="创新版图 · 疾病领域 · 作用机制",

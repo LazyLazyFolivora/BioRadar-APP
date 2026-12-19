@@ -386,6 +386,7 @@ const mobileApi = (() => {
     get demo() { return demoMode; },
     get account() { return connection?.user || ''; },
     get accountId() { return connection?.accountId || ''; },
+    get facultyAccess() { return connection?.capabilities?.faculty === true; },
     get contentBackend() { return Boolean(connection?.capabilities?.generated_content || connection?.capabilities?.document_contract); },
     get readerTools() { return Boolean(connection?.capabilities?.reader_tools); },
     get calendarFollows() { return Boolean(connection?.capabilities?.calendar_follows); },

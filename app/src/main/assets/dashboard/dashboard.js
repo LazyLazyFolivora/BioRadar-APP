@@ -159,8 +159,33 @@ window.BioDashboard = (() => {
     }
   }
 
+  const iconPaths = {
+    cn1: 'M4 8 12 3l8 5v10a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3Z M9 16v-3m3 3v-6m3 6v-4',
+    cn2: 'M7 3h10l4 4v10l-4 4H7l-4-4V7Z M8 13l4-4 4 4m-7 3h6',
+    combo: 'M2 8l10-5 10 5-10 5Z M2 12l10 5 10-5M2 16l10 5 10-5',
+    fda: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Z M8 12l3 3 5-6',
+    drug: 'M9 3h6v4H9Z M10 7v2l-3 3v7q0 2 2 2h6q2 0 2-2v-7l-3-3V7 M7 13h10M7 17h10',
+    list: 'M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4Z M8 8h.1m3 0h5M8 12h.1m3 0h5M8 16h.1m3 0h4',
+    calendar: 'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2Z M8 3v4m8-4v4M3 10h18m-13 5 3 3 5-5',
+    globe: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Z M3 12h18M12 3q-8 9 0 18 8-9 0-18Z',
+    trend: 'M3 18l7-7 4 4 7-9m-6 0h6v6',
+    target: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Z M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z M12 1v5m0 12v5M1 12h5m12 0h5',
+  };
+  const metricIcons = {
+    cn1: ['drug', 'list', 'calendar', 'globe'],
+    cn2: ['drug', 'calendar', 'trend', 'list'],
+    combo: ['combo', 'globe', 'target', 'list'],
+    fda: ['list', 'target', 'drug', 'trend'],
+  };
+  function boardIcon(name) {
+    const svg = d3.create('svg').attr('viewBox', '0 0 24 24').attr('class', 'db-icon').attr('aria-hidden', 'true');
+    svg.append('path').attr('d', iconPaths[name] || iconPaths.list);
+    return svg.node();
+  }
+
   function render() {
     const b = board();
+    const inApp = root.id === 'radarDashboard';
     const presentation = payload.presentation || {};
     root.style.setProperty('--db-desktop-columns', presentation.desktop_columns || 2);
     root.style.setProperty('--db-wide-columns', presentation.wide_columns || 3);
@@ -171,11 +196,10 @@ window.BioDashboard = (() => {
         if (selected === item.id) return;
         selected = item.id; closeAll(); render();
       }, 'db-tab' + (item.id === selected ? ' is-active' : ''));
+      if (inApp) tab.prepend(boardIcon(item.id));
       tab.setAttribute('aria-pressed', String(item.id === selected)); tabs.append(tab);
     });
     const masthead = el('header', 'db-masthead');
-    const imageNumber = payload.boards.findIndex(item => item.id === selected) + 1;
-    masthead.style.setProperty('--board-image', 'url("home-situation-' + imageNumber + '.webp")');
     const toolbar = el('div', 'db-toolbar');
     const expand = btn(root.classList.contains('db-expanded') ? '退出大屏' : '大屏模式', () => {
       root.classList.toggle('db-expanded');
@@ -183,11 +207,14 @@ window.BioDashboard = (() => {
       requestAnimationFrame(redraw);
     });
     add(toolbar, el('span', 'db-eyebrow', 'BIORADAR / LANDSCAPE'), expand);
-    add(masthead, toolbar, el('h1', '', b.title), el('p', 'db-subtitle', `${b.period}　${b.subtitle}`));
+    const subtitle = add(el('p', 'db-subtitle'), el('span', '', b.period), '　', el('span', '', b.subtitle));
+    add(masthead, toolbar, el('h1', '', b.title), subtitle);
     const metrics = el('div', 'db-metrics');
     b.metrics.forEach(([label, value], i) => {
       const m = el('div', 'db-metric'); m.style.setProperty('--accent', color(i));
-      add(m, el('span', '', label), el('strong', '', fmt(value))); metrics.append(m);
+      const caption = el('span', '', label);
+      if (inApp) caption.append(boardIcon(metricIcons[b.id]?.[i]));
+      add(m, caption, el('strong', '', fmt(value))); metrics.append(m);
     });
     const actions = el('div', 'db-reading-actions');
     add(actions, el('span', '', '点击图形查看数据或对应药品'), btn(`药品明细 · ${b.records.length}`, () => recordsDialog(b.records.map(r => r.id), '全部药品明细')));
@@ -302,10 +329,7 @@ window.BioDashboard = (() => {
       const item = el('span', ''); const dot = el('i'); dot.style.background = color(i);
       add(item, dot, el('span', '', s.name)); list.append(item);
     });
-    if (series.length > 6) {
-      const disclosure = el('details', 'db-legend-details');
-      add(disclosure, el('summary', '', `图例 · ${series.length} 类`), list); target.append(disclosure);
-    } else target.append(list);
+    target.append(list);
   }
 
   function draw(target, p) {
@@ -400,11 +424,13 @@ window.BioDashboard = (() => {
         .text(fmt(totals[i]) + (p.percentLabels ? ` · ${fmt(p.percentLabels[i])}%` : ''));
     });
     legend(target, p.series);
-    // Native buttons provide large touch targets even for thin bars / tiny points.
-    const picker = el('select', 'db-select'); picker.setAttribute('aria-label', p.title + '选择数据');
-    add(picker, new Option('选择年份 / 分组查看数据', ''));
-    p.categories.forEach((c, i) => picker.add(new Option(c, String(i))));
-    picker.addEventListener('change', () => { if (picker.value !== '') selectCategory(p, Number(picker.value)); picker.value = ''; });
+    const picker = choiceButton(p.title + '选择数据', [
+      ['', '选择年份 / 分组查看数据'], ...p.categories.map((c, i) => [i, c])
+    ], '', 'db-select');
+    picker.addEventListener('change', () => {
+      if (picker.value !== '') selectCategory(p, Number(picker.value));
+      picker.setChoice('');
+    });
     target.append(picker);
   }
 
@@ -471,9 +497,10 @@ window.BioDashboard = (() => {
     const controls = el('div', 'db-network-controls');
     add(controls, btn('＋ 放大', () => plot.call(zoom.scaleBy, 1.4)), btn('－ 缩小', () => plot.call(zoom.scaleBy, .7)),
       btn('复位', () => plot.call(zoom.transform, initial)));
-    const focus = el('select', 'db-select'); focus.setAttribute('aria-label', '聚焦靶点网络');
-    focus.add(new Option('网络总览 · 选择靶点放大其关联区域', ''));
-    nodes.slice().sort((a, b) => b.count - a.count).forEach(n => focus.add(new Option(`${n.id} · ${n.count} 个复方`, n.id)));
+    const focus = choiceButton('聚焦靶点网络', [
+      ['', '网络总览 · 选择靶点放大其关联区域'],
+      ...nodes.slice().sort((a,b) => b.count - a.count).map(n => [n.id, `${n.id} · ${n.count} 个复方`])
+    ], '', 'db-select');
     focus.addEventListener('change', () => {
       const n = nodes.find(n => n.id === focus.value);
       if (!n) { plot.call(zoom.transform, initial); return; }
@@ -485,10 +512,14 @@ window.BioDashboard = (() => {
       plot.call(zoom.transform, d3.zoomIdentity.translate(width / 2 - scale * (x0 + x1) / 2,
         height / 2 - scale * (y0 + y1) / 2).scale(scale));
     });
-    const picker = el('select', 'db-select'); picker.setAttribute('aria-label', '选择靶点'); picker.add(new Option('选择靶点查看关联复方', ''));
-    nodes.slice().sort((a, b) => a.id.localeCompare(b.id)).forEach(n => picker.add(new Option(n.id, n.id)));
+    const picker = choiceButton('选择靶点', [
+      ['', '选择靶点查看关联复方'],
+      ...nodes.slice().sort((a,b) => a.id.localeCompare(b.id)).map(n => [n.id, n.id])
+    ], '', 'db-select');
     picker.addEventListener('change', () => {
-      const n = nodes.find(n => n.id === picker.value); if (n) recordsDialog(n.ids, n.id + ' · 关联复方'); picker.value = '';
+      const n = nodes.find(n => n.id === picker.value);
+      if (n) recordsDialog(n.ids, n.id + ' · 关联复方');
+      picker.setChoice('');
     });
     add(target, controls, focus, picker, el('p', 'db-note', '拖动平移，双指缩放；颜色仅用于区分节点，不代表靶点类别。'));
   }

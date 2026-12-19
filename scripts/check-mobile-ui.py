@@ -55,6 +55,14 @@ FIXTURES = """() => {
 }"""
 
 
+def choose(page, trigger, value):
+    trigger.click()
+    sheet = page.locator('.choice-sheet[open]')
+    assert sheet.locator('[aria-pressed=true]').count() == 1
+    sheet.locator(f'.choice-list button[value="{value}"]').click()
+    assert not sheet.count()
+
+
 def verify(page, width, output):
     page.set_viewport_size({"width": width, "height": 740})
     page.evaluate(FIXTURES)
@@ -262,8 +270,10 @@ def verify_home_evidence(page):
       window.moreCalls = 0;
       const item={id:'evidence', title:'证据测试', published_at:'2026-12-09', column_code:'pharmacy',
         citations:[{id:'c1', card_id:'s', label:'测试来源'}],
-        evidence_sections:[{title:'与原件不一致',lines:['原句对照']},{title:'段落溯源',lines:['W1 [出处未核实]']}],
-        blocks:[{type:'paragraph',text:'纯净正文。',citation_ids:['c1']}]};
+        evidence_sections:[{title:'与原件不一致',lines:Array(32).fill('原句对照')},{title:'段落溯源',lines:['W1 [出处未核实]']}],
+        blocks:[{type:'paragraph',text:'纯净正文。',citation_ids:['c1']},
+          {type:'paragraph',text:'**受理号** CXSL2601370，__注册分类__ 3.3。<img src=x>'},
+          {type:'paragraph',text:'这是未分段的原始正文。'.repeat(34)}]};
       mobileApi.request=async(path,{params}={})=>{
         if(path==='/feed'){
           window.lastFeedParams=params;
@@ -273,6 +283,8 @@ def verify_home_evidence(page):
           return {data:{items, available_labels:['中药'], next_cursor:params.cursor?null:'opaque'}};
         }
         if(path==='/articles/evidence')return {data:item};
+        if(path==='/articles/another')return {data:{...item,id:'another',title:'另一篇快讯',citations:[]}};
+        if(path==='/docs/another/related')return {data:{items:[item]}};
         return {data:{items:[]}};
       };
       selectFeedColumn('pharmacy');
@@ -289,11 +301,135 @@ def verify_home_evidence(page):
     assert page.locator('#pulseSignalList list-tail').inner_text() == '已全部加载'
     page.evaluate("openGeneratedArticle('evidence')")
     assert page.locator('#contentBody .content-paragraph').first.inner_text()=='纯净正文。'
-    page.locator('#contentBody').get_by_text('查看证据',exact=True).click()
-    assert 'W1 [出处未核实]' in page.locator('dialog.brief-evidence').inner_text()
-    page.locator('dialog.brief-evidence button').first.click()
+    prose = page.locator('.reader-article .content-paragraph')
+    assert prose.locator('strong').all_text_contents() == ['受理号', '注册分类']
+    assert '3.3。<img src=x>' in prose.nth(1).inner_text() and not prose.locator('img').count()
+    assert prose.count() > 3 and ''.join(prose.all_text_contents()[2:]) == '这是未分段的原始正文。' * 34
+    evidence = page.locator('dialog.brief-evidence')
+    assert not page.locator('#contentBody').get_by_text('查看证据', exact=True).count()
+    assert page.locator('.reader-article > h2:first-child').inner_text() == '证据测试'
+    trigger = page.locator('#contentHeaderActions').get_by_role('button', name='查看证据', exact=True)
+    assert trigger.inner_text() == '' and trigger.locator('svg').count() == 1
+    trigger.click()
+    assert 'W1 [出处未核实]' in evidence.inner_text()
+    assert evidence.evaluate('el => el.scrollHeight > el.clientHeight && el.scrollTop === 0')
+    assert not evidence.evaluate("el => el.matches(':modal')")
+    assert not evidence.get_by_role('button', name='关闭').count()
+    evidence.locator('summary').click()
+    assert evidence.is_visible() and evidence.locator('details[open]').count()
+    assert evidence.evaluate('el => el.scrollTop > 0')
+    page.locator('.brief-evidence-layer').click(position={'x': 4, 'y': 4})
+    assert not evidence.count() and trigger.is_visible()
+    article_scroll = page.locator('#contentBody').evaluate('el => { el.scrollTop=90; return el.scrollTop; }')
+    trigger.click()
+    assert evidence.is_visible() and evidence.evaluate('el => el.scrollTop === 0')
+    evidence.evaluate('el => el.scrollTop = el.scrollHeight')
+    page.keyboard.press('Escape')
+    assert not evidence.count() and trigger.is_visible()
+    assert page.locator('#contentBody').evaluate('el => el.scrollTop') == article_scroll
+    trigger.click()
+    assert evidence.evaluate('el => el.scrollTop === 0')
+    evidence.evaluate('el => el.scrollTop = el.scrollHeight')
+    assert page.evaluate('window.bioBack()') and not evidence.count() and trigger.is_visible()
+    page.evaluate("Object.defineProperty(mobileApi,'readerActions',{get:()=>true,configurable:true});void 0")
+    page.evaluate("openGeneratedArticle('another')")
+    related = page.locator('#contentBody .article-related')
+    assert related.locator('h3').inner_text() == '同栏目快讯'
+    assert related.evaluate("""el => {
+      const style = getComputedStyle(el);
+      const article = el.closest('.reader-article').getBoundingClientRect();
+      const line = el.getBoundingClientRect();
+      return style.borderTopStyle === 'solid' && style.borderTopWidth === '2px' &&
+        Math.abs(line.left - article.left) < 1 && Math.abs(line.right - article.right) < 1;
+    }""")
+    trigger.click()
+    assert evidence.evaluate('el => el.scrollTop === 0')
+    page.evaluate('window.bioBack()')
     page.evaluate("mobileApi.request=window.oldRequest; selectFeedColumn('')")
     page.reload()
+
+
+def verify_pinned_topic(page):
+    page.reload()
+    page.evaluate(FIXTURES)
+    page.evaluate("""() => {
+      Object.defineProperty(mobileApi, 'hostedTopics', {get:()=>true});
+      const original = mobileApi.request;
+      const seqs = Array.from({length:36}, (_,i)=>9649-i);
+      const multi = {topic_id:'multi_target', title:'多靶标前沿追踪', visibility:'public',
+        result:{answer_blocks:[]}, main_card_seqs:seqs, related_articles:{
+          items:seqs.map((seq,i)=>({id:'card-'+seq, title:'关联文章 '+seq, upstream_seq:seq,
+            cover_media:i===0 ? {kind:'data_chart',image_url:'/custom-topics/charts/'+'a'.repeat(64)+'.png',
+              image_proof:'signed'} : i===1 ? {kind:'original_media',handle:'m-12'} : null})),
+          next_offset:null}};
+      window.topicImages=[];
+      mobileApi.linkedImageUrl=()=>null;
+      mobileApi.request = (path, options) => {
+        if (path==='/topics') return new Promise(resolve => {
+          window.showOfficial = () => resolve({data:{
+            official_topics:[{topic_id:'rare', label:'罕见病监管动态'}], live_topics:[multi]
+          }});
+        });
+        if (path==='/custom-topics') return new Promise(resolve => {
+          window.showPublic = () => resolve({data:{items:[
+            {topic_id:'adc_global',title:'ADC',visibility:'public'},multi
+          ]}});
+        });
+        if (path==='/custom-topics/multi_target' && options.params.article_offset===0) return Promise.resolve({data:multi});
+        if (path==='/media/m-12' || (path.startsWith('/custom-topics/charts/') && options.params.proof==='signed')) {
+          window.topicImages.push(path);
+          return Promise.resolve('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
+        }
+        return original(path, options);
+      };
+      state.topicView='recommended'; state.topic=''; state.topicOffset=0;
+      switchTab('topics');
+    }""")
+    directory = page.locator('#reportList .official-list strong')
+    pinned = page.locator('#reportList [data-topic="multi_target"]')
+    assert directory.all_text_contents() == ['多靶标前沿追踪']
+    top = pinned.bounding_box()['y']
+    pinned.click()
+    cards = page.locator('#contentBody .feed-article-button')
+    cards.first.wait_for()
+    assert cards.count() == 36
+    assert cards.first.get_attribute('aria-label') == '关联文章 9649'
+    assert page.locator('#contentBody .article-cover img').count() == 2
+    assert page.evaluate('topicImages.length') == 2
+    assert not page.get_by_text('查看已发布的关联文章', exact=True).count()
+    page.evaluate('closeContentPanel()')
+    page.evaluate('showOfficial()')
+    assert directory.all_text_contents() == ['多靶标前沿追踪', '罕见病监管动态']
+    assert pinned.bounding_box()['y'] == top
+    page.evaluate('showPublic()')
+    assert directory.all_text_contents() == ['多靶标前沿追踪', '罕见病监管动态', 'ADC']
+    assert page.locator('#reportList').get_by_text('多靶标前沿追踪', exact=True).count() == 1
+    assert pinned.bounding_box()['y'] == top
+    page.evaluate("""() => {
+      const request = mobileApi.request;
+      mobileApi.request = async (path, options) => {
+        if (path.startsWith('/custom-topics/')) throw Object.assign(Error('上游暂不可用'), {httpStatus:502});
+        return request(path, options);
+      };
+    }""")
+    pinned.click()
+    cards.first.wait_for()
+    assert page.evaluate('lastFeedParams.topic_id') == 'multi_target'
+    page.evaluate("closeContentPanel()")
+    page.evaluate("openHostedTopic('app-16','我的专题')")
+    assert '上游暂不可用' in page.locator('#contentBody .notice').inner_text()
+    assert not cards.count()
+    page.evaluate("closeContentPanel()")
+    page.evaluate("""async () => {
+      mobileApi.request = async () => ({data:{visibility:'public', result:{body:'已有专报正文'},
+        related_articles:{items:[{id:'associated',title:'专报的关联文章'}],next_offset:null}}});
+      await openHostedTopic('multi_target','多靶标前沿追踪');
+    }""")
+    assert '已有专报正文' in page.locator('#contentBody .radar-brief').inner_text()
+    assert not cards.count()
+    page.get_by_text('查看已发布的关联文章', exact=True).click()
+    assert cards.first.get_attribute('aria-label') == '专报的关联文章'
+    page.evaluate("closeContentPanel()")
 
 
 def verify_hosted_topics(page, output):
@@ -331,7 +467,9 @@ def verify_hosted_topics(page, output):
     box = page.locator('#reportList')
     box.get_by_text('ADC 追踪', exact=True).click()
     assert box.locator('.hosted-cancel').count() == 0
-    page.get_by_text('当前关联 2 张主卡',exact=False).wait_for()
+    page.locator('#contentBody .feed-article').first.wait_for()
+    assert page.evaluate("lastFeedParams.topic_id") == 'adc_global'
+    assert '暂未发布专报正文' not in page.locator('#contentBody').inner_text()
     page.evaluate("closeContentPanel()")
     box.get_by_text('我的定制专题',exact=True).click()
     box.get_by_text('每天更新',exact=True).wait_for()
@@ -344,22 +482,36 @@ def verify_hosted_topics(page, output):
     assert box.locator('.research-wait .thinking-dots').count() == 1
     assert box.locator('.research-wait').evaluate('n=>n.scrollWidth<=n.clientWidth')
     page.screenshot(path=str(output/'hosted-topics.png'))
-    page.once('dialog',lambda d:d.dismiss())
-    box.get_by_text('删除专题',exact=True).click()
+    delete = box.get_by_text('删除专题', exact=True)
+    confirm = page.get_by_role('dialog', name='是否确认删除？', exact=True)
+    delete.click()
+    assert confirm.locator('button').all_text_contents() == ['否', '是']
+    assert confirm.text_content() == '是否确认删除？否是'
+    page.screenshot(path=str(output / 'topic-delete-confirm.png'))
+    confirm.get_by_role('button', name='否').click()
+    confirm.wait_for(state='detached')
+    delete.click()
+    assert page.evaluate('bioBack()')
+    confirm.wait_for(state='detached')
+    delete.click()
+    page.mouse.click(8, 8)
+    confirm.wait_for(state='detached')
     assert page.evaluate('cancelled.length') == 0
-    for action in ('取消生成','删除专题'):
-        page.once('dialog',lambda d:d.accept())
-        box.get_by_text(action,exact=True).click()
-        box.get_by_text(action,exact=True).wait_for(state='detached')
+    page.once('dialog', lambda d: d.accept())
+    box.get_by_text('取消生成', exact=True).click()
+    box.get_by_text('取消生成', exact=True).wait_for(state='detached')
+    delete.click()
+    confirm.get_by_role('button', name='是').click()
+    delete.wait_for(state='detached')
     assert page.evaluate('cancelled') == ['22','app-16']
     assert not box.locator('.research-wait').count()
     page.evaluate("mobileApi.writeLocal(profileKey('affiliations'), ['中国药科大学','XX医药有限公司'])")
     page.evaluate("openHostedTopicComposer('测试')")
-    page.locator('#hostedPeriod').select_option('daily')
+    choose(page, page.locator('#hostedPeriod'), 'daily')
     submit = page.get_by_role('button',name='提交定制',exact=True)
     submit.click()
     submit.click()
-    page.locator('#hostedPeriod').select_option('once')
+    choose(page, page.locator('#hostedPeriod'), 'once')
     submit.click()
     first, retry, once = page.evaluate('sent')
     assert first == retry and first['period']=='daily' and first['mode']=='track'
@@ -573,7 +725,7 @@ def verify_hosted_ask(page):
       setAiMode('deep');
       askRadar('比较省内临床试验');
     }''')
-    assert page.locator('#hostedPeriod').input_value() == 'once'
+    assert page.locator('#hostedPeriod').inner_text() == '仅生成一次专报'
     assert page.locator('#hostedTopicQuery').input_value() == '比较省内临床试验'
     page.evaluate('''() => {
       const report=renderRadarBrief({blocks:[
@@ -863,11 +1015,11 @@ def verify_schedule(page):
     page.get_by_label('开启定时生成').wait_for()
     assert not page.get_by_label('开启定时生成').is_checked()
     page.get_by_label('开启定时生成').check()
-    page.get_by_label('执行频率').select_option('daily')
+    choose(page, page.get_by_label('执行频率'), 'daily')
     assert not page.locator('#scheduleWeekday').is_visible()
-    page.get_by_label('执行频率').select_option('weekly')
+    choose(page, page.get_by_label('执行频率'), 'weekly')
     assert page.locator('#scheduleWeekday').is_visible()
-    page.get_by_label('星期', exact=True).select_option('0')
+    choose(page, page.get_by_label('星期', exact=True), '0')
     page.get_by_label('提交时间（北京时间）').fill('09:30')
     page.get_by_label('每次查询最近多少天').fill('0')
     page.get_by_role('button', name='保存定时设置', exact=True).click()
@@ -1091,7 +1243,17 @@ def verify_account_reading(page, output):
     page.get_by_text('还没有点赞的资讯。').wait_for()
     page.evaluate('bioBack()')
     page.locator('#nav-calendar').click()
-    page.locator('#calendarFilter').select_option('trial')
+    calendar = page.locator('#calendarFilter')
+    calendar.click()
+    page.screenshot(path=str(output / 'calendar-choices.png'))
+    page.get_by_role('button', name='取消', exact=True).click()
+    assert calendar.inner_text() == '本月全部'
+    calendar.click()
+    page.mouse.click(8, 8)
+    assert not page.locator('.choice-sheet[open]').count()
+    calendar.click()
+    assert page.evaluate('bioBack()') and calendar.inner_text() == '本月全部'
+    choose(page, page.locator('#calendarFilter'), 'trial')
     page.locator('.day-cell[aria-label$="有事件"]').click()
     assert 28 <= page.locator('.day-cell').count() <= 31
     assert page.locator('.day-dot.has').count() == 1
@@ -1102,6 +1264,85 @@ def verify_account_reading(page, output):
     page.locator('.cal-title').click()
     page.get_by_text('日历事件', exact=True).wait_for()
     assert page.evaluate("document.fonts.size === 0 && getComputedStyle(document.body).fontFamily.includes('system-ui')")
+
+
+def verify_calendar_originals(page, output):
+    page.reload()
+    page.evaluate(FIXTURES)
+    page.evaluate(r"""() => {
+      window.inspections = [];
+      const old = mobileApi.request;
+      mobileApi.request = async (path, opts={}) => {
+        if (path==='/calendar') return {status:'normal',data:{milestones:
+          Array.from({length:40}, (_,i)=>({date:opts.params.month+'-12',date_precision:'exact',
+            milestone_id:'id'+i,title:'日历测试 '+i,version_id:i===2 ? null : 'v'+i}))}};
+        if (path==='/calendar/originals') {
+          const ids=opts.body.version_ids;
+          inspections.push(ids);
+          if (ids.includes('v3') && inspections.filter(batch=>batch.includes('v3')).length>1) {
+            return {data:{items:[{version_id:'v3',quoted_excerpt:'再次查询成功'}]}};
+          }
+          return {data:{
+            missing:ids.filter(id=>id==='v1'),
+            items:ids.filter(id=>id!=='v1'&&id!=='v3').map(version_id=>({
+              version_id, source_name:'测试资料',quoted_excerpt:'**登记摘录** '+version_id,
+              original_url:'https://example.org/source'
+            }))
+          }};
+        }
+        return old(path,opts);
+      };
+      switchTab('calendar');
+    }""")
+    rows = page.locator('#calList .cal-card')
+    rows.first.get_by_text('原件 ›').click()
+    sheet = page.locator('#provBackdrop.open')
+    sheet.locator('.ask-md strong').wait_for()
+    assert 'v0' in sheet.inner_text()
+    assert sheet.locator('a').get_attribute('href') == 'https://example.org/source'
+    page.screenshot(path=str(output / 'calendar-original.png'))
+    assert page.evaluate('bioBack()')
+    assert not rows.nth(1).locator('calendar-original button').count()
+    assert not rows.nth(2).locator('calendar-original').count()
+    rows.nth(1).locator('.cal-title').click()
+    assert not page.locator('.event-detail calendar-original button').count()
+    assert page.evaluate('bioBack()')
+    rows.first.locator('.cal-title').click()
+    page.locator('.event-detail').get_by_text('查看原件').click()
+    assert 'v0' in sheet.inner_text()
+    assert page.evaluate('bioBack()') and page.evaluate('bioBack()')
+    assert page.evaluate('inspections.flat().filter(id=>id==="v0").length') == 1
+    assert page.evaluate('inspections.flat().length') < 30
+    rows.nth(3).scroll_into_view_if_needed()
+    rows.nth(3).get_by_text('重试原件').click()
+    rows.nth(3).get_by_text('原件 ›').click()
+    assert '再次查询成功' in sheet.inner_text()
+    assert page.evaluate('bioBack()')
+    rows.nth(25).scroll_into_view_if_needed()
+    rows.nth(25).get_by_text('原件 ›').click()
+    assert 'v25' in sheet.inner_text()
+    assert page.evaluate('bioBack()')
+    assert page.evaluate('inspections.every(batch=>batch.length<=5)')
+    page.evaluate("""() => {
+      const old=mobileApi.request;
+      let count=0;
+      mobileApi.request=async(path,opts)=>{
+        if(path!=='/calendar/originals') return old(path,opts);
+        count++;
+        if(count===1) return new Promise(resolve=>{window.finishOldMonth=()=>resolve({
+          data:{items:[{version_id:'v0',quoted_excerpt:'旧月摘录'}]}
+        })});
+        if(count===2) throw Error('timeout');
+        return {data:{items:[{version_id:'v0',quoted_excerpt:'新月摘录'}]}};
+      };
+      switchTab('calendar');
+    }""")
+    page.wait_for_function("() => typeof finishOldMonth==='function'")
+    page.evaluate("async () => {moveMonth(-1); await Promise.resolve(); finishOldMonth()}")
+    rows.first.get_by_text('重试原件').click()
+    rows.first.get_by_text('原件 ›').click()
+    assert '新月摘录' in sheet.inner_text() and '旧月摘录' not in sheet.inner_text()
+    assert page.evaluate('bioBack()')
 
 
 def verify_reader_topics(page, width, output):
@@ -1272,6 +1513,7 @@ def verify_article_images(page, output):
     assert '例行修订' in page.locator('.document-judgment').inner_text()
     assert '原定时间未变' in page.locator('.document-judgment').inner_text()
     assert page.evaluate("generatedArticleCard({title:'测试',card_kind:'judgment'}).querySelector('.pill-judgment').textContent") == '研判预警'
+    assert page.evaluate("generatedArticleCard({title:'测试',card_kind:'lead'}).querySelector('.pill-clue').textContent") == '前沿线索'
     page.locator('.document-judgment').screenshot(path=str(output / 'judgment-v136.png'))
     page.evaluate('closeContentPanel()')
 
@@ -1565,6 +1807,285 @@ def verify_progress_errors(page):
         }""")
 
 
+def verify_nickname_entry(page, output):
+    page.set_viewport_size({"width": 390, "height": 820})
+    page.reload()
+    page.evaluate(FIXTURES)
+    page.evaluate("""() => {
+      const original=mobileApi.request;
+      window.testAccount='test-user-a';
+      window.testNicknames={};
+      window.facultyStatus=404;
+      Object.defineProperties(mobileApi,{
+        accountId:{get:()=>testAccount,configurable:true},
+        account:{get:()=>'测试账号',configurable:true},
+        readerActions:{get:()=>true,configurable:true}
+      });
+      mobileApi.request=async(path,options={})=>{
+        if (path==='/me/profile') {
+          if (options.body) testNicknames[testAccount]=options.body.nickname;
+          return {data:{nickname:testNicknames[testAccount]||'',affiliations:[],searches:[]}};
+        }
+        if (path==='/faculty/overview') throw Object.assign(Error('Unavailable'),{httpStatus:facultyStatus});
+        return original(path,options);
+      };
+      refreshConnection();
+    }""")
+    cards = page.locator('.situation-banner')
+    assert cards.count() == 4
+    for nickname in ['郝海平', '孙春萌', '钱海', '郝海平老师']:
+        if nickname == '郝海平老师':
+            page.evaluate("Object.defineProperty(mobileApi,'facultyAccess',{get:()=>true,configurable:true})")
+        page.locator('#nav-profile').click()
+        page.locator('#tab-profile').get_by_role('button', name='编辑资料', exact=True).click()
+        page.locator('#profileDisplayName').fill(nickname)
+        page.get_by_role('button', name='保存', exact=True).click()
+        page.locator('#contentOverlay').wait_for(state='hidden')
+        page.locator('#nav-pulse').click()
+        if nickname == '郝海平老师':
+            assert cards.count() == 4
+            continue
+        assert cards.count() == 5
+        assert '教师教学科研全景' in cards.last.inner_text()
+        page.locator('.situation-dot[aria-label="教师教学科研全景"][aria-pressed=true]').wait_for(timeout=3000)
+        if nickname == '郝海平':
+            page.locator('#homeSituation').screenshot(path=str(output / 'faculty-nickname.png'))
+            cards.last.click()
+            page.get_by_text('教师数据服务尚未上线', exact=False).wait_for()
+            page.evaluate('facultyStatus=403')
+            page.locator('#contentBody').get_by_text('重试').click()
+            page.get_by_text('当前显示昵称不在查看名单中', exact=False).wait_for()
+            page.evaluate('bioBack()')
+            page.evaluate("() => {testAccount='test-user-b';refreshConnection()}")
+            assert cards.count() == 4
+            page.evaluate("""async () => {
+              testAccount='test-user-a';
+              mobileApi.writeLocal(profileKey('name'),'');
+              refreshConnection();
+              await syncReaderProfile();
+            }""")
+            assert cards.count() == 5
+
+
+def verify_faculty_and_directory(page, output):
+    page.goto(page.url)
+    page.evaluate(FIXTURES)
+    page.evaluate("""() => {
+      window.allowed=true;
+      Object.defineProperty(mobileApi,'facultyAccess',{get:()=>allowed,configurable:true});
+      const original=mobileApi.request;
+      const maxima=Object.fromEntries(facultyMetrics.map(([k],i)=>[k,(i+1)*127.52]));
+      const scores=[[.86,.46,.72,.51,.63,.89,.52,.64,.76,.81],[.52,.92,.56,.78,.89,.42,.71,.68,.49,.51]];
+      const values=scores.map(row=>Object.fromEntries(facultyMetrics.map(([k],i)=>[k,row[i]*maxima[k]])));
+      Object.assign(values[0],{total_contract:1170,h_contract:70,v_contract:1100,total_receipt:400,h_receipt:30,v_receipt:370});
+      Object.assign(values[1],{total_contract:12300,h_contract:12000,v_contract:300,total_receipt:80,h_receipt:80,v_receipt:0});
+      Object.assign(maxima,{total_contract:12300,total_receipt:400});
+      const totals=Object.fromEntries(facultyMetrics.map(([k])=>[k,values[0][k]+values[1][k]]));
+      const people=['示例甲','示例乙'].map((name,i)=>({id:String(i),name,department:'示例学院',
+        majors:['药剂学'],rank:i+1,values:values[i],
+        percentiles:Object.fromEntries(facultyMetrics.slice(0,6).map(([k],j)=>[k,scores[i][j]*100]))}));
+      for (const p of people) p.radar_scores={...p.percentiles};
+      people[0].radar_scores.total_contract=56.24;
+      people[1].radar_scores.total_contract=100;
+      people[0].portrait='data:image/svg+xml,'+encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" fill="#457da8">'+
+        '<circle cx="18" cy="13" r="7"/><circle cx="18" cy="35" r="13"/></svg>');
+      window.noticeOwner='account-a';
+      Object.defineProperty(mobileApi,'accountId',{get:()=>noticeOwner,configurable:true});
+      window.messages=[{notice_id:'one',title:'你的定制专题已生成',summary:'药物递送技术与临床转化进展',read:false}];
+      window.deleteSupport=false;
+      window.deleteCalls=0;
+      window.syncFailed=true;
+      mobileApi.request=async(path,options={})=>{
+        if (path==='/notifications') return {total:messages.length,data:{items:messages,can_dismiss:deleteSupport}};
+        if (path==='/notifications/read') return {data:{updated:1}};
+        if (path==='/notifications/one/dismiss') {
+          deleteCalls++;
+          if (syncFailed) throw Error('服务器未响应');
+          messages=[]; return {data:{deleted:true}};
+        }
+        if (path!=='/faculty/overview') return original(path,options);
+        if (!options.params?.portraits) throw Error('未请求本页头像');
+        const q=options.body;
+        if (q.selected.length && window.delayFaculty) await new Promise(resolve=>{window.finishFaculty=resolve;});
+        if (q.search==='示例') {
+          const many=Array.from({length:42},(_,i)=>({...people[0],id:String(i),name:'示例'+(i+1),rank:i+1}));
+          return {data:{count:42,departments:['示例学院'],majors:['药剂学'],matches:42,
+            items:many.slice((q.page-1)*20,q.page*20),totals,maxima,selected:q.selected.map(id=>many[Number(id)])}};
+        }
+        const items=people.filter(p=>p.name.includes(q.search));
+        return {data:{count:2,departments:['示例学院'],majors:['药剂学'],items,matches:items.length,
+          totals,maxima,selected:q.selected.map(id=>people[Number(id)])}};
+      };
+      refreshConnection();
+    }""")
+    assert page.locator('.situation-banner').count() == 5
+    page.locator('.situation-banner').last.click()
+    page.locator('.faculty-row').first.wait_for()
+    assert page.locator('#inAppNotice').is_hidden()
+    assert page.evaluate("""() => [null,0,99.99,100,125,999,1000,1250,9990,10000,12500,-100]
+        .map(v=>facultyDisplay(v,'万元').join(''))""") == [
+        '—','0万元','99.99万元','1百万元','1.25百万元','9.99百万元','1千万元','1.25千万元',
+        '9.99千万元','1亿元','1.25亿元','-1百万元']
+    assert page.evaluate("facultyDisplay(10000,'学时').join('')") == '10,000学时'
+    assert page.locator('.faculty-grid > div').all_text_contents()[-2:] == ['合同＋立项1.35亿元', '到账合计4.8百万元']
+    page.wait_for_function("document.querySelector('.faculty-row img.faculty-avatar')?.naturalWidth > 0")
+    assert page.locator('.faculty-row').nth(1).locator('.faculty-avatar').inner_text() == '示'
+    page.locator('.faculty-row img.faculty-avatar').evaluate("el=>el.dispatchEvent(new Event('error'))")
+    assert page.locator('.faculty-row').first.locator('span.faculty-avatar').inner_text() == '示'
+    for width in (320, 360, 412):
+        page.set_viewport_size({"width": width, "height": 760})
+        assert page.locator('#contentBody').evaluate('el=>el.scrollWidth<=el.clientWidth')
+    page.screenshot(path=str(output / "faculty-overview.png"))
+    choose(page, page.locator('[aria-label="排序指标"]'), 'total_contract')
+    assert page.locator('.faculty-row b').all_text_contents() == ['1.17千万元', '1.23亿元']
+    assert page.locator('[aria-label="排序指标"]').inner_text() == '合同＋立项'
+    page.locator('.faculty-rows').screenshot(path=str(output / 'faculty-ranking.png'))
+    choose(page, page.locator('[aria-label="排序指标"]'), 'achievement')
+    page.locator('.faculty-row').first.click()
+    page.locator('.faculty-profile').wait_for()
+    radar = page.locator('.faculty-profile svg')
+    axis_labels = ['成果', '本专科', '研究生', '指导辅助', '合同＋立项', '到账']
+    assert radar.locator('text').all_text_contents() == axis_labels
+    assert page.locator('.faculty-radar-title').inner_text() == '六维表现'
+    assert radar.locator('circle').count() == 6
+    assert abs(float(radar.locator('circle').nth(4).get_attribute('cy')) - (130 + 42 * .5624)) < .001
+    assert page.evaluate("""() => {
+      const chart=facultyRadar([{name:'示例',percentiles:{achievement:0,undergrad:100}}]);
+      const dots=chart.querySelectorAll('circle');
+      return dots[0].getAttribute('fill')!=='white' && dots[2].getAttribute('fill')==='white'
+        && !chart.textContent.includes('%') && chart.getAttribute('aria-label').includes('本专科100%')
+        && facultyRadar([{name:'示例',values:{}}]).textContent.includes('暂不可用');
+    }""")
+    page.locator('.faculty-dashboard input').fill('乙')
+    page.locator('.faculty-row').nth(1).wait_for(state="detached")
+    page.locator('.faculty-row').click()
+    page.locator('.faculty-person').nth(1).wait_for()
+    assert radar.locator('circle').count() == 12
+    assert radar.locator('text').all_text_contents() == axis_labels
+    assert '示例甲合同＋立项56.24分' in radar.get_attribute('aria-label')
+    assert '示例乙合同＋立项100分' in radar.get_attribute('aria-label')
+    assert abs(float(radar.locator('circle').nth(10).get_attribute('cy')) - 172) < .001
+    assert page.locator('.faculty-profile tbody tr').nth(4).locator('td').all_text_contents() == [
+        '1.17千万元', '1.23亿元']
+    assert page.locator('.faculty-profile tbody tr').nth(5).locator('td').all_text_contents() == [
+        '4百万元', '80万元']
+    for width in (320, 360, 412):
+        page.set_viewport_size({"width": width, "height": 760})
+        assert page.locator('#contentBody').evaluate('el=>el.scrollWidth<=el.clientWidth')
+    page.locator('.faculty-profile table').screenshot(path=str(output / 'faculty-amounts.png'))
+    page.locator('.faculty-dashboard input').blur()
+    page.locator('.faculty-profile').evaluate("el=>el.scrollIntoView({block:'start'})")
+    page.screenshot(path=str(output / "faculty-compare.png"))
+    # A comparison is one detail view, even after searching for a second person.
+    assert page.evaluate("window.bioBack()")
+    assert page.locator('#contentTitle').inner_text() == '教师教学科研全景'
+    assert page.locator('.faculty-profile').count() == 0
+    assert page.locator('.faculty-dashboard input').input_value() == ''
+    assert page.locator('.faculty-row').count() == 2
+    choose(page, page.locator('[aria-label="主属院部"]'), '示例学院')
+    choose(page, page.locator('[aria-label="专业"]'), '药剂学')
+    choose(page, page.locator('[aria-label="统计期间"]'), '2026')
+    choose(page, page.locator('[aria-label="排序指标"]'), 'total_receipt')
+    page.locator('.faculty-dashboard input').fill('示例')
+    page.locator('.faculty-rows').get_by_text('下一页').click()
+    chosen = page.locator('.faculty-row').filter(has_text='示例32')
+    assert chosen.locator('img.faculty-avatar').count() == 1
+    chosen.evaluate("el=>el.scrollIntoView({block:'center'})")
+    scroll_top = page.locator('#contentBody').evaluate("el=>el.scrollTop")
+    assert scroll_top > 0
+    chosen.click()
+    page.locator('.faculty-person').wait_for()
+    assert page.locator('#contentTitle').inner_text() == '教师画像'
+    page.locator('#contentOverlay .content-back').click()
+    assert page.locator('#contentTitle').inner_text() == '教师教学科研全景'
+    assert page.locator('.faculty-dashboard input').input_value() == '示例'
+    assert page.locator('.faculty-dashboard .choice-trigger').evaluate_all('els=>els.map(el=>el.value)') == [
+        '示例学院', '药剂学', '2026', 'total_receipt']
+    assert page.locator('.faculty-rows').get_by_text('2 / 3').count() == 1
+    assert abs(page.locator('#contentBody').evaluate('el=>el.scrollTop') - scroll_top) < 2
+    assert chosen.get_attribute('aria-pressed') == 'false'
+    page.screenshot(path=str(output / 'faculty-return.png'))
+    # Back before the request completes must not reopen the detail on response.
+    page.evaluate('window.delayFaculty=true')
+    chosen.click()
+    assert page.evaluate("window.bioBack()")
+    page.evaluate("window.finishFaculty()")
+    assert page.locator('.faculty-profile').count() == 0
+    assert chosen.is_visible()
+    assert page.evaluate("window.bioBack()")
+    assert page.locator('#contentOverlay.open').count() == 0
+    page.locator('.situation-banner').last.click()
+    page.locator('.faculty-row').first.wait_for()
+    page.evaluate("() => {allowed=false;refreshConnection()}")
+    assert page.locator('.situation-banner').count() == 4
+    assert page.locator('.faculty-dashboard').count() == 0
+    titles = page.evaluate("""() => {
+      const target = node('section');
+      renderDirectory(target,[{label:'罕见病监管动态',topic_id:'rare'}],
+        ['ADC','GLP-1','首页推送流','多靶标前沿追踪','江苏重点药企与区域对标']
+        .map((title,i)=>({title,topic_id:'host'+i})));
+      return [...target.querySelectorAll('strong,h2')].map(e=>e.textContent);
+    }""")
+    assert titles == ['多靶标前沿追踪','罕见病监管动态','雷达追踪','ADC','江苏重点药企与区域对标','GLP-1'], titles
+    page.evaluate("openNotifications()")
+    row = page.locator('.document-notification')
+    row.wait_for()
+    row.hover()
+    page.mouse.down()
+    page.mouse.move(30, 380)
+    page.mouse.up()
+    page.wait_for_timeout(600)
+    assert row.count() == 1
+    # A WebView touch release can click the backdrop instead of the original row.
+    touch = page.context.new_cdp_session(page)
+    touch.send('Emulation.setTouchEmulationEnabled', {'enabled': True})
+    try:
+        box = row.bounding_box()
+        touch.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [
+            {'x': box['x'] + 60, 'y': box['y'] + 28}]})
+        page.wait_for_timeout(760)
+        touch.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+        page.wait_for_timeout(180)
+        assert page.locator('#noticeDeleteSheet.open').is_visible()
+        page.locator('#noticeKeep').click()
+    finally:
+        touch.send('Emulation.setTouchEmulationEnabled', {'enabled': False})
+        touch.detach()
+    for action in ['cancel', 'back', 'outside', 'delete']:
+        row.hover()
+        page.mouse.down()
+        page.wait_for_timeout(680)
+        page.mouse.up()
+        sheet = page.locator('#noticeDeleteSheet.open')
+        sheet.wait_for(timeout=2000)
+        assert sheet.locator('p').count() == 1 and sheet.locator('#noticeDeleteSummary').is_visible()
+        if action == 'cancel':
+            page.screenshot(path=str(output / "notice-delete.png"))
+            page.locator('#noticeKeep').click()
+        elif action == 'back':
+            page.evaluate("window.bioBack()")
+        elif action == 'outside':
+            sheet.click(position={"x":20,"y":40})
+        else:
+            page.locator('#noticeRemove').click()
+        assert sheet.count() == 0
+        if action != 'delete':
+            assert row.count() == 1
+    row.wait_for(state="detached", timeout=3000)
+    assert page.locator('#notificationDot').is_hidden()
+    assert page.evaluate("deleteCalls") == 0
+    page.evaluate("openNotifications()")
+    assert row.count() == 0
+    page.evaluate("async () => { noticeOwner='account-b'; await openNotifications(); }")
+    assert row.count() == 1
+    page.evaluate("async () => { noticeOwner='account-a'; deleteSupport=true; await refreshInAppNotifications(); await openNotifications(); }")
+    assert row.count() == 0
+    assert page.evaluate("deleteCalls") == 1
+    page.evaluate("async () => {syncFailed=false; await refreshInAppNotifications()}")
+    assert page.evaluate("deleteCalls === 2 && !messages.length && !pendingNoticeIds(noticeStorageKey()).size")
+
+
 def main():
     # Browser fixtures bypass WebView's allowlist, so verify packaged entry resources too.
     html = (ROOT / 'app/src/main/assets/index.html').read_text('utf-8')
@@ -1606,6 +2127,7 @@ def main():
                 verify_library(page, width, output)
                 verify_reader_topics(page, width, output)
             verify_home_evidence(page)
+            verify_pinned_topic(page)
             verify_hosted_topics(page, output)
             verify_ask_indicator(page, output)
             verify_hosted_ask(page)
@@ -1619,9 +2141,12 @@ def main():
             verify_late_root_response(page)
             verify_processing(page, output)
             verify_account_reading(page, output)
+            verify_calendar_originals(page, output)
             verify_brief_withdrawal(page)
             page.reload()
             verify_reader_tools(page, output)
+            verify_nickname_entry(page, output)
+            verify_faculty_and_directory(page, output)
             values = page.evaluate("""[
               readerTime('2026-12-09T18:00:00Z'),readerTime('2026-12-09 16:10'),readerTime('bad-date'),
               eventWindowLabel({start:'2026-12-09T16:00:00Z',end:'2026-12-10T16:00:00Z'}),
