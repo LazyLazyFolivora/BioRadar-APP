@@ -272,8 +272,14 @@ body { letter-spacing: 0; color: var(--ink); }
 #workbench-nav .workbench-actions { grid-area: 1/2/2/-1; gap: 13px; }
 #page-app #workbench-nav .workbench-primary .workbench-nav-link,#page-app #workbench-nav .workbench-actions :is(.workbench-nav-link,.workbench-nav-button) { font: 400 15px/46px var(--font-body); height: 46px; gap: 7px; padding-inline: 12px; }
 #page-app #workbench-nav .workbench-primary .workbench-nav-link { font-size: 16px; padding: 0 23px; }
-#page-app #workbench-nav .workbench-primary [aria-current=page] { background: #08528e; font-weight: 600; }
-#page-app #workbench-nav .workbench-primary [aria-current=page]::after { display: none; }
+#page-app #workbench-nav .workbench-primary .workbench-nav-link[aria-current=page] { background: #08528e; font-weight: 600; }
+#page-app .workbench-primary .workbench-radar-links { min-width: 144px; padding: 5px; border-radius: 6px; }
+#page-app .workbench-radar-links a { color: #263e52; border-radius: 4px; padding-inline: 14px; }
+#page-app .workbench-radar-links a:is(:hover, :focus-visible) { background: var(--nav-hover); color: var(--portal-dark); }
+#page-app .workbench-radar-links a[aria-current=page] {
+  background: #deedfb; color: #084b82; font-weight: 600; box-shadow: inset 3px 0 var(--portal);
+}
+#page-app .workbench-radar-links a:focus-visible { outline: 2px solid var(--portal); outline-offset: -2px; }
 #workbench-nav #object-search { width: auto; }
 #workbench-nav #gateway { padding-right: 0; }
 #workbench-nav .portal-account { display: flex; align-items: center; gap: 8px; }
