@@ -14,28 +14,18 @@ Weekly and monthly views aggregate published daily issues in the web reader.
 
 ## Report sources and publication
 
-The weekly and monthly HTML reports read the `issues` and `evidence` collections in
-`RADAR_INSIGHT_REPORTS_DIR/published.json`. The reader groups issues by Monday through
-Sunday or by calendar month and deduplicates cards by ID. A day without a published
-issue means the period has no published coverage for that day. The think-tank monthly
-journal uses the separate `journals` index and its uploaded PDFs.
+Without any publication directory, the gateway reads the current revision of published
+platform briefs on demand. It excludes user content, drafts, future publications,
+withdrawals, demo data and topic reports. Days use Asia/Shanghai publication time.
+The reader groups Monday through Sunday or by calendar month. Repeated event keys
+keep the latest text and distinct source versions in each period. The evidence route
+rechecks visibility and revision before returning public source metadata.
 
-The scheduler and research rules write briefs and topic reports to the shared content
-database. Approval makes platform content available through the feed or topic APIs.
-There is currently no publication step that copies those records into the insight
-catalog. Creating or approving a research task does not create a weekly or monthly
-insight issue.
+An editorial daily issue in `RADAR_INSIGHT_REPORTS_DIR/published.json` takes precedence
+on its own date. Existing evidence entries remain readable. The separate `journals`
+index and uploaded PDFs continue to be the only source of think-tank monthly journals.
+No report generation job or write to the catalog is required for the HTML reports.
 
-For a future publishing bridge, use published platform briefs and public topic
-reports as candidates. Use the Beijing publication date for the issue date and
-retain event and source disclosure dates on the cards. Select across regulatory,
-industry, clinical and research topics. Deduplicate the same event across updates
-and topics with a stable event key, retaining complementary evidence rather than
-counting each mention as a separate event. Exclude drafts, private content, demo
-content and withdrawn revisions. Retain the source document, reference location,
-revision and evidence IDs. Require editorial approval before updating the catalog.
-This handoff can reuse the existing reader endpoints and avoid invoking report
-generation again for every week or month.
 
 ## Publish a think-tank journal
 

@@ -5,8 +5,16 @@ const reportFields = new Map([
   ['regulatory', { label: '监管', aliases: /监管|审评|药监|regulat/i }],
   ['industry', { label: '产业', aliases: /产业|产业动态|行业|交易|investment|industry/i }],
   ['clinical', { label: '临床', aliases: /临床|试验|clinical/i }],
-  ['research', { label: '科研', aliases: /科研|文献|研究进展|research/i }]
+  ['research', { label: '科研', aliases: /科研|文献|研究进展|research/i }],
+  ['frontline', { label: '一线', aliases: /一线|frontline/i }],
+  ['pharmacy', { label: '药学', aliases: /药学|pharmacy/i }],
+  ['general', { label: '综合', aliases: /综合|研判|general/i }]
 ]);
+
+function priority(a, b) {
+  return Number(b.nature === '事实') - Number(a.nature === '事实') ||
+    (b.importance ?? 0) - (a.importance ?? 0);
+}
 
 export function organizeReport(sections) {
   const fields = new Map([...reportFields].map(([key, { label }]) => [key, { key, label, cards: [] }]));
@@ -20,11 +28,14 @@ export function organizeReport(sections) {
       else uncategorized.push(card);
     }
   }
-  return { fields: [...fields.values()], uncategorized };
+  const populated = [...fields.values()].filter(field => field.cards.length);
+  for (const field of populated) field.cards.sort(priority);
+  return { fields: populated, uncategorized };
 }
 
 export function cardEvidenceIds(card) {
   return new Set([card.currentEvidenceId, card.priorEvidenceId,
+    ...(card.references ?? []).map(ref => ref.id),
     ...(card.facts ?? []).flatMap(fact => fact.evidenceIds ?? [])].filter(Boolean));
 }
 
@@ -33,7 +44,7 @@ export function summarizeReport(fields, issue) {
   const byId = new Map(cards.map(card => [card.id, card]));
   const highlights = new Set([
     ...[issue.headlineId, ...(issue.highlights ?? [])].map(id => byId.get(id)).filter(Boolean),
-    ...fields.map(field => field.cards[0]).filter(Boolean)
+    ...fields.map(field => field.cards[0]).filter(Boolean).sort(priority)
   ]);
   return {
     total: cards.length,
@@ -69,15 +80,24 @@ export function reportPeriods(dates, mode) {
 }
 
 export function collectIssues(issues) {
-  const unique = new Set();
+  const unique = new Map();
   const sections = new Map();
   for (const issue of [...issues].sort((a, b) => b.date.localeCompare(a.date))) {
     for (const section of issue.sections) {
       for (const card of section.cards ?? []) {
-        if (unique.has(card.id)) continue;
-        unique.add(card.id);
+        const latest = unique.get(card.id);
+        if (latest) {
+          if (card.references?.length) {
+            const existing = new Set((latest.references ?? []).map(ref => ref.key ?? ref.id));
+            latest.references = [...(latest.references ?? []),
+              ...card.references.filter(ref => !existing.has(ref.key ?? ref.id))];
+          }
+          continue;
+        }
+        const entry = { ...card, issueDate: issue.date };
+        unique.set(card.id, entry);
         if (!sections.has(section.title)) sections.set(section.title, []);
-        sections.get(section.title).push({ ...card, issueDate: issue.date });
+        sections.get(section.title).push(entry);
       }
     }
   }

@@ -1,20 +1,18 @@
 import { createDailyApi } from './daily-api.mjs';
-import { mountWorkbench } from './workbench.mjs?v=20261220-portal';
-import { cardEvidenceIds, collectIssues, organizeReport, periodBounds, reportPeriods, summarizeReport } from './report-periods.mjs';
-import { createReportWizard } from './report-wizard.mjs?v=20261220-portal';
+import { mountWorkbench } from './workbench.mjs?v=20261220-insights';
+import { cardEvidenceIds, collectIssues, organizeReport, periodBounds, reportPeriods, summarizeReport } from './report-periods.mjs?v=20261220-insights';
+import { createReportWizard } from './report-wizard.mjs?v=20261220-insights';
 
 const params = new URLSearchParams(location.search);
 const demo = params.get('demo') === '1' ||
   document.querySelector('meta[name="bioradar-hosted-preview"]')?.content === '1';
 let api = demo ? (await import('./daily-fixture.mjs')).fixtureApi : null;
 const daily = document.querySelector('#daily');
-const meta = document.querySelector('#issue-meta');
-const archive = document.querySelector('#archive');
 const reportModes = document.querySelector('#report-modes');
 const reportHistory = document.querySelector('#report-history');
 const reportHistoryLabel = reportHistory.closest('details').querySelector('summary');
 const reportWizard = createReportWizard(document.querySelector('#report-wizard'), document.querySelector('#page-app .ctx'));
-const compactHistory = window.matchMedia('(max-width: 800px)');
+const compactHistory = window.matchMedia('(max-width: 900px)');
 function syncHistoryRail() { reportHistory.closest('details').open = !compactHistory.matches; }
 compactHistory.addEventListener('change', syncHistoryRail);
 syncHistoryRail();
@@ -128,96 +126,109 @@ function badges(card) {
 
 function asDate(date) { return new Date(date + 'T00:00:00Z'); }
 
-function reportCoverDate(period) {
-  const withWeekday = value => value + ' · 星期' + '日一二三四五六'[asDate(value).getUTCDay()];
-  return withWeekday(period.start) + ' 至 ' + withWeekday(period.end);
-}
-
 function sourceLine(card) {
   return [card.source, card.eventDate, card.objectId].filter(Boolean).join(' · ');
 }
 
+function emptyReport() {
+  const journal = mode === 'journal';
+  const browse = node('a', 'btn', '浏览资讯');
+  browse.href = '#/app/pulse';
+  return node('section', 'report-empty', node('span', 'report-empty-icon'),
+    node('h2', '', '暂无' + modeLabels.get(mode)),
+    node('p', '', journal ? '智库月报发布后，可在这里阅读或下载 PDF。' : '本期有公开快讯发布后，将自动汇总到这里。'),
+    journal ? button('查看周报', 'btn', () => reportModes.querySelector('button').click()) : browse);
+}
+
 function reportIntro(fields, issue, period) {
   const summary = summarizeReport(fields, issue);
-  const metrics = [[summary.total, '条收录资讯'], [summary.withEvidence + ' / ' + summary.total, '有原件引用'],
-    [period.loaded, '个收录日']];
+  const metrics = [[summary.total, '收录事件'], [summary.withEvidence, '可查来源'], [summary.coveredFields, '覆盖栏目']];
   const stats = node('ul', 'report-stats', ...metrics.map(([value, label]) =>
-    node('li', '', node('strong', '', value), node('span', '', label))));
+    node('li', '', node('strong', '', value.toLocaleString('zh-CN')), node('span', '', label))));
   stats.setAttribute('aria-label', '本期统计');
+  const credit = linkToSource('NIH NCATS / Daniel Soñé', 'https://commons.wikimedia.org/wiki/File:Biology_Lab_Equipment_(46805967884).jpg');
+  credit.className = 'report-photo-credit';
+  const image = node('img');
+  image.src = './report-lab-blue.webp';
+  image.alt = '';
+  const cover = node('header', 'report-cover',
+    node('div', 'report-cover-content', node('h2', '', '生物医药' + modeLabels.get(mode)),
+      node('p', 'report-cover-date', period.start.replaceAll('-', '.') + ' — ' + period.end.replaceAll('-', '.')), stats),
+    node('figure', 'report-photo', image, node('figcaption', 'report-cover-credit', credit)));
   const guide = node('section', 'report-guide', node('h3', '', '本期导读'));
-  if (summary.highlights.length) {
-    guide.append(node('ul', '', ...summary.highlights.map(card =>
-      node('li', '', button(card.title, 'report-card-title', () => openCard(card))))));
-  } else guide.append(node('p', '', '本期暂无可概括的资讯。'));
-  return [stats, guide];
+  guide.append(node('ul', '', ...summary.highlights.map(card => {
+    const field = fields.find(item => item.cards.includes(card));
+    const label = card.nature && card.nature !== '事实' ? field.label + ' · ' + card.nature : field.label;
+    return node('li', '', node('span', 'report-domain', label),
+      button(card.title, 'report-card-title', () => openCard(card)));
+  })));
+  return [cover, guide];
+}
+
+function reportPassage(card, issueDate, references, bibliography) {
+  const citations = [...cardEvidenceIds(card)].map(id => {
+    if (!references.has(id)) {
+      references.set(id, references.size + 1);
+      const source = card.references?.find(ref => ref.id === id)?.source ?? card.source;
+      bibliography.append(node('li', '', button([source, card.title].filter(Boolean).join(' · '),
+        'report-card-title', () => openEvidence(id, card))));
+    }
+    const number = references.get(id);
+    const link = button('[' + number + ']', 'askcite', () => openEvidence(id, card));
+    link.setAttribute('aria-label', '查看参考文献 ' + number);
+    return link;
+  });
+  return node('section', 'report-passage',
+    node('div', 'report-card-top', node('h3', '', button(card.title, 'report-card-title', () => openCard(card))),
+      bookmark(card, issueDate)),
+    card.summary && node('p', 'report-analysis', card.summary),
+    node('div', 'report-byline', ...badges(card), node('span', '', [sourceLine(card), '收录于 ' + issueDate].filter(Boolean).join(' · ')),
+      ...citations));
 }
 
 function renderIssue(envelope, period) {
   const issue = envelope.issue;
   const notice = coverage(envelope);
-  if (!issue) {
-    daily.replaceChildren(notice ?? message('本期暂无可展示内容。'));
+  const { fields, uncategorized } = organizeReport(issue?.sections ?? []);
+  if (!fields.length) {
+    daily.replaceChildren(notice ?? emptyReport());
     return;
   }
-  const { fields, uncategorized } = organizeReport(issue.sections);
-  const cards = fields.flatMap(field => field.cards);
-  for (const card of cards) {
-    if (favorites.has(card.id) && !favoriteReferences[card.id]) {
-      favoriteReferences[card.id] = { title: card.title, date: card.issueDate ?? issue.date };
-      refreshBookmarks(card.id);
-    }
-  }
   const page = document.createDocumentFragment();
-  meta.replaceChildren('已收录 ' + period.loaded + ' 个数据日');
-  const coverCredit = linkToSource('NIH NCATS / Daniel Soñé',
-    'https://commons.wikimedia.org/wiki/File:Biology_Lab_Equipment_(46805967884).jpg');
-  coverCredit.className = 'report-photo-credit';
-  const image = node('img');
-  image.src = './report-lab-blue.webp';
-  image.alt = '';
-  page.append(node('header', 'card report-cover report-glass',
-    node('div', 'report-cover-content',
-      node('h2', '', node('span', 'report-cover-cycle', mode === 'week' ? '周度' : '月度'), '洞察报告'),
-      node('p', 'report-cover-date', reportCoverDate(period)),
-      ...reportIntro(fields, issue, period)),
-    node('figure', 'report-photo', image,
-      node('figcaption', 'report-cover-credit', '生物医药研发示意图 · ', coverCredit))));
+  page.append(...reportIntro(fields, issue, period));
   if (notice) page.append(notice);
   const panels = new Map();
   const references = new Map();
+  const bibliography = node('ol');
+  const appendix = node('details', 'report-references', node('summary', '', '参考文献与原件'), bibliography);
   for (const field of fields) {
-    const id = 'report-section-' + field.key;
     const section = node('section', 'report-field', node('header', 'report-field-heading',
       node('h2', '', field.label), node('span', 'prov', field.cards.length + ' 条')));
-    section.id = id;
+    section.id = 'report-section-' + field.key;
     section.tabIndex = -1;
-    for (const card of field.cards) {
-      const open = () => openCard(card);
-      const evidenceRefs = cardEvidenceIds(card);
-      const citations = [...evidenceRefs].map(id => {
-        if (!references.has(id)) references.set(id, { card, number: references.size + 1 });
-        const { number } = references.get(id);
-        const link = button('[' + number + ']', 'askcite', () => openEvidence(id, card));
-        link.setAttribute('aria-label', '查看参考文献 ' + number);
-        return link;
-      });
-      const firstNumber = evidenceRefs.size ? references.get([...evidenceRefs][0]).number : null;
-      const row = node('section', 'report-passage',
-        node('div', 'report-card-top', node('h3', '', card.title), bookmark(card, card.issueDate ?? issue.date)),
-        card.summary && node('p', 'report-analysis', card.summary, ...citations),
-        node('p', 'prov', sourceLine(card), card.issueDate ? ' · 收录 ' + card.issueDate : '',
-          ...(card.summary ? [] : citations)),
-        button(firstNumber != null ? '[' + firstNumber + ']' : '查看证据', 'report-card-title', open));
-      section.append(row);
+    let visible = 0;
+    const more = button('', 'report-more', () => appendBatch(20));
+    section.append(more);
+    function appendBatch(size) {
+      const batch = field.cards.slice(visible, visible + size);
+      for (const card of batch) {
+        const date = card.issueDate ?? issue.date;
+        if (favorites.has(card.id) && !favoriteReferences[card.id]) {
+          favoriteReferences[card.id] = { title: card.title, date };
+          refreshBookmarks(card.id);
+        }
+        more.before(reportPassage(card, date, references, bibliography));
+      }
+      visible += batch.length;
+      more.hidden = visible >= field.cards.length;
+      more.textContent = '查看更多' + field.label + '资讯（剩余 ' + (field.cards.length - visible) + ' 条）';
+      appendix.hidden = !references.size;
     }
-    if (!field.cards.length) section.append(node('p', 'report-empty prov', '本期暂无收录'));
+    appendBatch(5);
     panels.set(field.key, section);
   }
-  const manuscript = reportWizard.mount(panels);
-  if (references.size) manuscript.append(node('section', 'report-references', node('h2', '', '参考文献与原件'),
-    node('ol', '', ...[...references].map(([id, { card }]) => node('li', '',
-      button(card.title, 'report-card-title', () => openEvidence(id, card)),
-      node('span', 'prov', [sourceLine(card), id].filter(Boolean).join(' · ')))))));
+  const manuscript = reportWizard.mount(panels, fields);
+  manuscript.append(appendix);
   page.append(manuscript);
   if (uncategorized.length) page.append(node('p', 'prov', '另有 ' + uncategorized.length + ' 条待归入上述领域。'));
   if (demo) page.append(node('p', 'prov', '联调样例 · 来源于业务截图和移动端离线材料，期次与证据编号仅用于演示。'));
@@ -235,7 +246,6 @@ async function selectIssue(date, force = false) {
   history.replaceState(history.state, '', url);
   loadingIssue?.abort();
   const task = loadingIssue = new AbortController();
-  meta.replaceChildren();
   daily.replaceChildren(message('正在汇集本期资讯…'));
   try {
     await loadPeriod(date, task);
@@ -252,7 +262,7 @@ function historyPeriodLabel(period) {
   if (mode !== 'week') return periodLabel(period);
   const [, startMonth, startDay] = period.start.split('-').map(Number);
   const [, endMonth, endDay] = period.end.split('-').map(Number);
-  return `${startMonth}-${startDay}~${endMonth}-${endDay}`;
+  return startMonth + '月' + startDay + '日 — ' + endMonth + '月' + endDay + '日';
 }
 
 function requestedIssueDate() {
@@ -274,8 +284,9 @@ function updateReportHistory() {
   for (const group of reportHistory.querySelectorAll('details[data-month]')) {
     historyExpansion.set(group.dataset.mode + ':' + group.dataset.month, group.open);
   }
+  reportHistory.closest('aside').hidden = mode === 'journal' || !dates.length;
   if (mode === 'journal' || !dates.length) {
-    reportHistory.replaceChildren(node('p', 'prov', mode === 'journal' ? '暂无已发布月刊' : '暂无往期数据'));
+    reportHistory.replaceChildren();
     return;
   }
   const months = new Map();
@@ -355,8 +366,7 @@ function clearPdfPreview() {
 }
 
 async function renderJournal() {
-  archive.disabled = true;
-  meta.replaceChildren();
+  reportHistory.closest('aside').hidden = true;
   journalRequest?.abort();
   const indexRequest = journalRequest = new AbortController();
   daily.replaceChildren(message('正在读取智库月报目录…'));
@@ -408,10 +418,10 @@ async function renderJournal() {
     if (indexRequest.signal.aborted) return;
     const issues = [...envelope.issues].sort((a, b) => b.month.localeCompare(a.month));
     if (!issues.length) {
-      daily.replaceChildren(node('section', 'card report-journal', node('h2', '', '智库月报'),
-        coverage(envelope) ?? node('p', '', '尚无已发布月刊。')));
+      daily.replaceChildren(coverage(envelope) ?? emptyReport());
       return;
     }
+    reportHistory.closest('aside').hidden = false;
     reportHistory.replaceChildren(...issues.map(issue => {
       const entry = button(issue.month + ' · ' + issue.title, 'report-nav-item', () => open(issue));
       entry.dataset.journal = issue.id;
@@ -452,12 +462,10 @@ async function refreshReport() {
   reportHistory.setAttribute('aria-label', historyLabel);
   updateReportHistory();
   reportWizard.clear();
-  archive.disabled = mode === 'journal' || !dates.length;
   if (mode === 'journal') { renderJournal(); return; }
   if (!dates.length) {
-    meta.replaceChildren();
     daily.replaceChildren(issueIndexError ? message(issueIndexError, initialize) :
-      message(issueIndexLoading ? '正在加载报告索引…' : '暂无已发布的洞察报告。'));
+      issueIndexLoading ? message('正在加载报告索引…') : emptyReport());
     return;
   }
   await selectIssue(requestedIssueDate(), true);
@@ -499,10 +507,10 @@ function openCard(card) {
     node('tbody', '', ...changes.map(change => node('tr', '', node('th', '', change.field),
       node('td', '', change.before ?? '未提供'), node('td', '', change.after ?? '未提供')))));
     compare.append(table);
-  } else compare.append(node('p', 'prov', '该卡目前没有逐字段差异明细。'));
+  }
   const references = node('div', 'evidence-links');
   if (card.priorEvidenceId) references.append(button('查看上一版原件', 'btn', () => openEvidence(card.priorEvidenceId, card)));
-  if (card.currentEvidenceId) references.append(button('查看当前版原件', 'btn', () => openEvidence(card.currentEvidenceId, card)));
+  if (card.priorEvidenceId && card.currentEvidenceId) references.append(button('查看当前版原件', 'btn', () => openEvidence(card.currentEvidenceId, card)));
   if (references.childElementCount) compare.append(references);
 
   const facts = card.facts?.length ? node('section', 'evidence-section', node('h4', '', '登记事实'),
@@ -512,12 +520,16 @@ function openCard(card) {
   showDrawer('证据卷宗 · 洞察报告', node('div', 'feed__meta', ...badges(card)),
     node('h4', 'evidence-title', card.title), node('p', 'daily-source', sourceLine(card)),
     card.summary && node('p', 'evidence-lead', card.summary),
-    compare,
+    (changes.length > 0 || !!card.priorEvidenceId) && compare,
+    !!card.references?.length && node('section', 'evidence-section', node('h4', '', '信息来源'),
+      node('div', 'evidence-links', ...card.references.map((ref, i) =>
+        button('[' + (i + 1) + '] ' + ref.source, 'btn', () => openEvidence(ref.id, card))))),
     card.reason && node('section', 'evidence-section', node('h4', '', '为什么值得看'), node('p', '', card.reason)),
     facts,
     card.context && node('section', 'evidence-section', node('h4', '', '解释与边界'), node('p', '', card.context)),
     detailList('证据缺口', card.gaps));
-  if (card.currentEvidenceId) drawerFoot.append(button('原件入口 →', 'btn btn--accent', () => openEvidence(card.currentEvidenceId, card)));
+  if (card.currentEvidenceId && !card.references?.length && !card.priorEvidenceId)
+    drawerFoot.append(button('原件入口 →', 'btn btn--accent', () => openEvidence(card.currentEvidenceId, card)));
   drawerFoot.append(button('关闭', 'btn', () => drawer.close()));
 }
 
@@ -536,7 +548,7 @@ async function openEvidence(id, card) {
       return;
     }
     const details = [
-      ['版本编号', demo ? evidence.label : evidence.id], ['披露时间', evidence.disclosedAt],
+      ['版本编号', id.startsWith('brief-') ? evidence.versionId : demo ? evidence.label : evidence.id], ['披露时间', evidence.disclosedAt],
       ['采集时间', evidence.capturedAt], ['原文定位', evidence.locator], ['SHA-256', evidence.sha256]
     ].filter(([, value]) => value != null);
     drawerBody.replaceChildren(...[coverage(envelope), node('h4', 'evidence-title', evidence.label ?? evidence.id),
@@ -544,7 +556,7 @@ async function openEvidence(id, card) {
       node('table', 'kvt', node('tbody', '', ...details.map(([label, value]) =>
         node('tr', '', node('td', 'k', label), node('td', '', value)))))].filter(Boolean));
     const snapshot = linkToSource('打开存证版本 ↗', evidence.snapshotUrl);
-    const original = linkToSource('打开官方来源 ↗', evidence.url);
+    const original = linkToSource('打开原始来源 ↗', evidence.url);
     if (snapshot) drawerFoot.insertBefore(snapshot, back);
     if (original) drawerFoot.insertBefore(original, back);
     if (!snapshot) drawerBody.append(node('p', 'prov', '当前记录未提供独立的存证快照链接。'));
@@ -568,16 +580,6 @@ drawer.addEventListener('pointerdown', event => { pressedBackdrop = isDrawerBack
 drawer.addEventListener('click', event => {
   if (pressedBackdrop && isDrawerBackdrop(event)) drawer.close();
   pressedBackdrop = false;
-});
-archive.addEventListener('click', () => {
-  const groups = reportPeriods(dates, mode);
-  const list = node('div', 'archive-list', ...groups.reverse().map(period =>
-    button(periodLabel(period) +
-      (period.dates.includes(selected) ? ' · 当前期' : ''), 'btn', () => {
-      drawer.close();
-      selectIssue(period.dates.at(-1), true);
-    })));
-  showDrawer('往期报告', list);
 });
 daily.tabIndex = -1;
 

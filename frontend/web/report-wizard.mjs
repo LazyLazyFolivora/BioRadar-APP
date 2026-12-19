@@ -1,7 +1,3 @@
-// Edit the step text and theme colors here. The keys match the report domains.
-const steps = [
-  ['regulatory', '监管'], ['industry', '产业'], ['clinical', '临床'], ['research', '科研']
-];
 const directoryTitle = '本期目录';
 const theme = { accent: 'var(--signal, #EB4425)' };
 
@@ -92,14 +88,14 @@ export function createReportWizard(host, header) {
     host.replaceChildren();
   }
 
-  function mount(sections) {
+  function mount(sections, fields) {
     clear();
     const lifetime = new AbortController();
     const { signal } = lifetime;
     const viewport = create('article', 'card report-manuscript');
-    const panels = steps.map(([key]) => sections.get(key));
-    const progress = steps.map(() => 0);
-    const seen = steps.map(() => 0);
+    const panels = fields.map(field => sections.get(field.key));
+    const progress = fields.map(() => 0);
+    const seen = fields.map(() => 0);
     const controls = [];
     const connectors = [];
     let active = 0, frame = 0, jump;
@@ -117,10 +113,10 @@ export function createReportWizard(host, header) {
       return control;
     }
 
-    steps.forEach(([, label], index) => {
+    fields.forEach(({ label, cards }, index) => {
       const panel = panels[index];
       const item = create('li', 'report-wizard-step');
-      if (index < steps.length - 1) {
+      if (index < fields.length - 1) {
         const connector = create('span', 'report-wizard-line');
         connector.setAttribute('aria-hidden', 'true');
         connectors.push(connector);
@@ -132,12 +128,10 @@ export function createReportWizard(host, header) {
       disc.setAttribute('aria-hidden', 'true');
       disc.append(create('span', 'report-wizard-number', String(index + 1)),
         create('span', 'report-wizard-check', '✓'));
-      control.append(disc, create('span', '', label));
+      control.append(disc, create('span', '', label), create('span', 'report-count', String(cards.length)));
       controls.push(control);
       item.append(control);
       list.append(item);
-      const heading = panel.querySelector('.report-field-heading h2');
-      if (heading) heading.textContent = label;
       viewport.append(panel);
     });
 
@@ -147,7 +141,7 @@ export function createReportWizard(host, header) {
         if (index === active) button.setAttribute('aria-current', 'step');
         else button.removeAttribute('aria-current');
         button.toggleAttribute('data-complete', complete);
-        const name = steps[index][1] + (complete ? '，已读完' : index === active ? '，正在阅读' : '');
+        const name = fields[index].label + (complete ? '，已读完' : index === active ? '，正在阅读' : '');
         if (button.getAttribute('aria-label') !== name) button.setAttribute('aria-label', name);
         const connector = connectors[index];
         const fill = String(progress[index]);

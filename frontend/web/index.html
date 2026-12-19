@@ -8,9 +8,9 @@
   <title>洞察报告 · BioRadar</title>
   <link rel="stylesheet" href="design.css?v=20261218-globe">
   <link rel="stylesheet" href="daily.css?v=20261218-news-sections">
-  <link rel="stylesheet" href="portal.css?v=20261220">
+  <link rel="stylesheet" href="portal.css?v=20261220-insights">
   <script src="vendor/markdown-it.min.js"></script>
-  <script type="module" src="app.mjs?v=20261220-portal"></script>
+  <script type="module" src="app.mjs?v=20261220-insights"></script>
 </head>
 <body>
 <svg width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden"><symbol id="bioradar-wordmark" viewBox="-5 -6 356 74" overflow="visible"><g fill="none" stroke="currentColor" style="stroke-width:var(--wordmark-stroke,6.4)" stroke-linecap="round" stroke-linejoin="round">
@@ -266,14 +266,10 @@
       </header>
       <main class="page" id="view" data-page="daily">
         <div id="daily-view">
-        <header class="view__head">
-          <div><h1>洞察报告</h1><p class="lede">按周、按月回顾重要变化，沿引文核对原件和版本。</p></div>
-          <div class="workbench-report-meta">
-            <div class="view__aside" id="issue-meta"></div>
-            <button class="btn" id="archive" type="button" disabled>往期报告</button>
-          </div>
+        <header class="report-head">
+          <h1>洞察报告</h1>
+          <div id="report-modes" class="pilltab report-modes" role="group" aria-label="报告周期"></div>
         </header>
-        <div id="report-modes" class="pilltab pilltab--slide report-modes" role="group" aria-label="报告周期"></div>
         <div class="report-layout">
           <aside class="report-tools">
             <div class="report-glass" id="report-wizard" hidden></div>

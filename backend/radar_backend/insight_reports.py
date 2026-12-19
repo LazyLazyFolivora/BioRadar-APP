@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .auth import Auth
 from .config import Settings
+from .insight_briefs import brief_dates, brief_evidence, brief_issue
 from .publication_files import atomic_write, publication_lock
 from .schemas import Envelope
 
@@ -166,14 +167,18 @@ def insight_reports_router(settings: Settings, db=None) -> APIRouter:
 
     @router.get("/issues", dependencies=[Depends(authorized)])
     def issues():
-        return Envelope(data={"issues": [{"date": item.date} for item in
-                                         sorted(catalog().issues, key=lambda item: item.date)]})
+        dates = {item.date for item in catalog().issues}
+        if db is not None:
+            dates.update(brief_dates(db))
+        return Envelope(data={"issues": [{"date": day} for day in sorted(dates)]})
 
     @router.get("/issues/{issue_date}", dependencies=[Depends(authorized)])
     def issue(issue_date: date):
         for item in catalog().issues:
             if item.date == issue_date:
                 return Envelope(data={"issue": item})
+        if db is not None and (generated := brief_issue(db, issue_date)):
+            return Envelope(data={"issue": Issue.model_validate(generated)})
         raise HTTPException(404, "报告尚未发布")
 
     @router.get("/evidence/{evidence_id}", dependencies=[Depends(authorized)])
@@ -181,6 +186,8 @@ def insight_reports_router(settings: Settings, db=None) -> APIRouter:
         for item in catalog().evidence:
             if item.id == evidence_id:
                 return Envelope(data={"evidence": item})
+        if db is not None and (reference := brief_evidence(db, evidence_id)):
+            return Envelope(data={"evidence": reference})
         raise HTTPException(404, "证据未发布")
 
     @router.get("/journals", dependencies=[Depends(authorized)])

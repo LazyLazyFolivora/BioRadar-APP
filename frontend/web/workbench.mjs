@@ -2457,7 +2457,6 @@ export function mountWorkbench(ui) {
     find('#view').dataset.page = articleRoute || researchRoute ? 'article' : current;
     find('#daily-view').hidden = current !== 'daily';
     target.hidden = current === 'daily';
-    find('#archive').hidden = current !== 'daily';
     document.title = labels[current] + ' · BioRadar';
     const routeLinks = navigation.querySelectorAll('[data-view]');
     moduleLabel.textContent = [...routeLinks].find(link => link.dataset.view === current)?.textContent || labels[current];
