@@ -112,6 +112,22 @@ class FeedbackRequest(BaseModel):
     card_id: str | None = Field(None,max_length=160)
 
 
+def notification_query(owner, settings):
+    linked = visible(Content, owner)
+    if settings.environment == "production":
+        linked = linked & Content.is_demo.is_(False)
+    return select(Notification, Content).outerjoin(Content).where(
+        Notification.user_id == owner,
+        ~Notification.dismissed,
+        or_(linked, Notification.kind == "calendar_due"),
+    )
+
+
+def unread_count(session, owner, settings):
+    query = notification_query(owner, settings).where(Notification.read.is_(False))
+    return session.scalar(query.with_only_columns(func.count(Notification.id)))
+
+
 def mobile_router(db, config, contents, topics):
     router = APIRouter(prefix="/api/v1/mobile")
     auth = Auth(config.settings, db)
@@ -260,11 +276,7 @@ def mobile_router(db, config, contents, topics):
             for item in sorted(selected.items, key=lambda item: item.id):
                 receive(session, owner, item.id)
             items = decorate_summaries(session, selected.items, owner)
-            unread = session.scalar(
-                select(func.count())
-                .select_from(Notification)
-                .where(Notification.user_id == owner, Notification.read.is_(False))
-            )
+            unread = unread_count(session, owner, config.settings)
         return Envelope(
             total=selected.total,
             mock=any(i["is_demo"] for i in items),
@@ -364,13 +376,7 @@ def mobile_router(db, config, contents, topics):
 
         from .documents import BEIJING
 
-        query = (
-            select(Notification, Content)
-            .outerjoin(Content)
-            .where(Notification.user_id == owner, or_(visible(Content, owner), Notification.kind == "calendar_due"))
-        )
-        if config.settings.environment == "production":
-            query = query.where(or_(Content.is_demo.is_(False), Notification.kind == "calendar_due"))
+        query = notification_query(owner, config.settings)
         if unread_only:
             query = query.where(Notification.read.is_(False))
         if since:
@@ -407,12 +413,24 @@ def mobile_router(db, config, contents, topics):
                 for n, c in rows
             ]
         return Envelope(
-            total=total, data={"items": items, "next_page": page + 1 if page * page_size < total else None}
+            total=total, data={"items": items, "can_dismiss": True,
+                               "next_page": page + 1 if page * page_size < total else None}
         )
+
+    @router.post("/notifications/{notice_id}/dismiss", response_model=Envelope[dict])
+    def dismiss_notification(notice_id: UUID, owner: User):
+        # Retain the unique event key so dispatch and calendar jobs cannot recreate it.
+        with db.session.begin() as session:
+            result = session.execute(update(Notification).where(
+                Notification.user_id == owner, Notification.id == str(notice_id)
+            ).values(dismissed=True, read=True))
+            if not result.rowcount:
+                raise HTTPException(404, "通知不存在")
+        return Envelope(data={"deleted": True})
 
     @router.post("/notifications/read", response_model=Envelope[dict])
     def read_notifications(payload: ReadNotices, owner: User):
-        statement = update(Notification).where(Notification.user_id == owner)
+        statement = update(Notification).where(Notification.user_id == owner, ~Notification.dismissed)
         if not payload.all:
             statement = statement.where(Notification.id.in_([str(i) for i in payload.notice_ids]))
         with db.session.begin() as session:

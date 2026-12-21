@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import func, select, text
+from sqlalchemy import select, text
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from .auth import Auth
@@ -36,7 +36,7 @@ from .schemas import (
     TopicDetail,
 )
 from .services import ContentService, TopicService, compile_view, job_history_views, job_view, topic_view
-from .storage import Database, GenerationJob, Notification, ReadingEvent, TopicSubscription
+from .storage import Database, GenerationJob, ReadingEvent, TopicSubscription
 from .user_content import WithdrawBriefRequest, owned_public_brief, withdraw_brief
 from .workers import worker_status
 from .topic_schedule import TopicScheduleRequest
@@ -75,7 +75,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     from .admin import make_admin_router
 
     app.include_router(make_admin_router(db, config, jobs, dashboards, releases))
-    from .mobile_v11 import mobile_router
+    from .mobile_v11 import mobile_router, unread_count
 
     app.include_router(mobile_router(db, config, contents, topics))
     app.include_router(campus_router(db, config, auth))
@@ -326,11 +326,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
             for item in sorted(selected.items, key=lambda item: item.id):
                 receive(session, owner, item.id)
             items = decorate_summaries(session, selected.items, owner)
-            unread = session.scalar(
-                select(func.count())
-                .select_from(Notification)
-                .where(Notification.user_id == owner, Notification.read.is_(False))
-            )
+            unread = unread_count(session, owner, settings)
         return Envelope(
             data={**selected.model_dump(mode="json"), "items": items, "unread_notices": unread},
             total=selected.total,

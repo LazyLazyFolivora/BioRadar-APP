@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from radar_backend.api import create_app
 from radar_backend.import_faculty import summaries
-from radar_backend.storage import FacultySummary
+from radar_backend.storage import FacultySummary, Notification
 
 PREFIX = "/api/v1/mobile"
 
@@ -157,3 +157,30 @@ class FacultyTests(unittest.TestCase):
             self.assertEqual(client.post(path, json={"period": "2026"}).json()["data"]["count"], 0)
             self.assertEqual(client.post(path, json={"department": "其他"}).json()["data"]["count"], 0)
             self.assertEqual(len(client.post(path, json={"page": 2}).json()["data"]["items"]), 2)
+
+    def test_dismiss_one_notification_only_for_its_recipient(self):
+        settings = self.settings.model_copy(update={"campus_login_enabled": True})
+        with self.db.session.begin() as session:
+            notices = [Notification(user_id="cpu:" + key, title="提醒", summary="", kind="calendar_due",
+                                    event_key="one") for key in ["a", "b"]]
+            session.add_all(notices)
+            session.add(Notification(user_id="cpu:a", title="不可见", summary="", kind="correction",
+                                     event_key="unlinked"))
+        path = PREFIX + "/notifications"
+        dismiss = path + "/" + notices[0].id + "/dismiss"
+        with TestClient(create_app(settings, self.db), base_url="https://testserver") as client:
+            self.login(client, "乙", "cpu:b")
+            self.assertEqual(client.post(dismiss, json={}).status_code, 404)
+            self.login(client, "甲", "cpu:a")
+            listed = client.get(path).json()
+            self.assertEqual(listed["total"], 1)
+            self.assertTrue(listed["data"]["can_dismiss"])
+            self.assertEqual(client.get(PREFIX + "/feed").json()["data"]["unread_notices"], 1)
+            self.assertEqual(client.post(dismiss, json={}).status_code, 200)
+            self.assertEqual(client.post(dismiss, json={}).status_code, 200)
+            self.login(client, "甲", "cpu:a")
+            self.assertEqual(client.get(path).json()["total"], 0)
+            self.assertEqual(client.get(path + "?unread_only=true").json()["total"], 0)
+            self.assertEqual(client.get(PREFIX + "/feed").json()["data"]["unread_notices"], 0)
+            self.login(client, "乙", "cpu:b")
+            self.assertEqual(client.get(path).json()["total"], 1)
