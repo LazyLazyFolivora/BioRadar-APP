@@ -382,7 +382,7 @@ def verify_pinned_topic(page):
         }
         return original(path, options);
       };
-      state.topicView='recommended'; state.topic=''; state.topicOffset=0;
+      state.topicView='recommended'; state.topic='';
       switchTab('topics');
     }""")
     directory = page.locator('#reportList .official-list strong')

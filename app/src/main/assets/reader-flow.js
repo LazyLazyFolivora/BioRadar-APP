@@ -26,7 +26,7 @@ function goToMyContent(kind) {
     switchTab('pulse');
   } else {
     closeContentPanel();
-    state.topicView = 'mine'; state.topicOffset = 0; selectTopic('');
+    state.topicView = 'mine'; selectTopic('');
   }
 }
 function openResearchComposer(kind, template = null) {
@@ -641,11 +641,10 @@ async function loadPublicTopics(target, serial, official) {
 
 async function renderReaderTopics(background = false, loaded = null){
   const serial=nextSerial('topics'),body=$('reportList'),id=state.topic;
-  const view=state.topicView||'recommended',offset=state.topicOffset;
-  const cursor=state.reportCursors[state.reportCursors.length - 1];
+  const view=state.topicView||'recommended';
   rootProgressCleanup?.(); rootProgressCleanup = null;
-  const showDirectory = !id && view === 'recommended' && !offset;
-  const tabs = label => readerTabs(view,key=>{state.topicView=key;state.topicOffset=0;renderReports();},label);
+  const showDirectory = !id && view === 'recommended';
+  const tabs = label => readerTabs(view,key=>{state.topicView=key;renderReports();},label);
   let shared = showDirectory && mobileApi.hostedTopics ? node('section','official-list') : null;
   if (!background) {
     if (shared) {
@@ -655,7 +654,7 @@ async function renderReaderTopics(background = false, loaded = null){
   }
   try{
     if(!id){
-      const params = {directory:true,view,limit:8,offset};
+      const params = {directory:true,view,limit:8,offset:0};
       let response = loaded;
       if (!response) {
         try { response = await mobileApi.request('/topics',{params}); }
@@ -702,7 +701,7 @@ async function renderReaderTopics(background = false, loaded = null){
       rootProgressCleanup=()=>{stopHosted?.();stopLocal?.();};
       return;
     }
-    const response=await mobileApi.request('/topics/'+encodeURIComponent(id),{params:{limit:8,...(cursor?{cursor}:{})}});
+    const response=await mobileApi.request('/topics/'+encodeURIComponent(id),{params:{limit:8}});
     if(!current('topics',serial))return;
     const item=response.data, publicTopic=item.source==='platform';
     const follow=button(item.subscribed?'已关注 · 取消':'关注',async()=>{

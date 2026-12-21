@@ -14,8 +14,6 @@ const state = {
   pulsePage: 1,
   topic: '',
   topicView: 'recommended',
-  topicOffset: 0,
-  reportCursors: [null],
   mode: 'structured_ontology',
   conversation: null,
   chatTurn: 0,
@@ -732,7 +730,6 @@ async function renderPulse() {
 
 function selectTopic(id) {
   state.topic = id;
-  state.reportCursors = [null];
   switchTab('topics');
 }
 
@@ -762,22 +759,19 @@ async function legacyRenderReports() {
   target.replaceChildren(notice('加载专题…'));
   const topicId = state.topic;
   const limit = 8;
-  const offset = state.topicOffset;
-  const cursor = state.reportCursors[state.reportCursors.length - 1];
   try {
-    const response = topicId && mobileApi.contentBackend
-      ? await mobileApi.request('/topics/' + encodeURIComponent(topicId), { params: { limit, ...(cursor ? { cursor } : {}) } })
-      : await mobileApi.request('/topics', { params: mobileApi.contentBackend ? { directory: true, limit, offset }
-        : { ...state.scope, ...(topicId ? { topic_id: topicId } : {}) } });
+    const response = await mobileApi.request('/topics', {
+      params: { ...state.scope, ...(topicId ? { topic_id: topicId } : {}) }
+    });
     if (!current('topics', serial)) return;
     const data = response.data || {};
     const topics = list(data.live_topics);
     if (!topicId) {
       const paged = Object.prototype.hasOwnProperty.call(data, 'next_offset');
-      const entries = paged ? topics : topics.slice(offset, offset + limit);
-      const next = paged ? data.next_offset : topics.length > offset + limit ? offset + limit : null;
-      const recommended = !offset && (paged ? data.recommended_report : list(data.reports)[0]);
-      const suggested = !offset && !recommended && entries.find(topic => topic.source === 'platform');
+      const entries = paged ? topics : topics.slice(0, limit);
+      const next = paged ? data.next_offset : topics.length > limit ? limit : null;
+      const recommended = paged ? data.recommended_report : list(data.reports)[0];
+      const suggested = !recommended && entries.find(topic => topic.source === 'platform');
       const topicRow = topic => button(topic.label, () => selectTopic(topic.topic_id), 'topic-directory-item');
       target.replaceChildren(...[
         mobileApi.canGenerate && button('推荐主题 · 直接阅读或加入定制', () => openTopicLibrary('topic_report')),
@@ -797,28 +791,17 @@ async function legacyRenderReports() {
       ].filter(Boolean));
       return;
     }
-    const selected = mobileApi.contentBackend ? data : topics.find(topic => topic.topic_id === topicId);
-    const reports = list(mobileApi.contentBackend ? data.reports?.items : data.reports);
+    const selected = topics.find(topic => topic.topic_id === topicId);
+    const reports = list(data.reports);
     target.replaceChildren(...[
       node('div', 'form-row content-actions', button('← 全部专题', () => selectTopic(''))),
       node('h2', 'topic-directory-heading', selected?.label || '专题'),
       overlapStatus(response),
-      selected?.recipe && mobileApi.contentBackend && node('div', 'form-row content-actions',
-        mobileApi.canGenerate && button('运行专题', () => generateTopicReport(topicId)),
-        mobileApi.canGenerate && selected.source === 'user' && button('定时生成', () => openTopicSchedule(topicId)),
-        button(selected.subscribed ? '取消关注' : '关注专题', async () => {
-          try {
-            const result = await mobileApi.request('/topics/' + encodeURIComponent(topicId) + '/subscribe', { body: { push: !selected.subscribed } });
-            toast(result.data.effective_status_after_action);
-            if (current('topics', serial)) renderReports();
-          } catch (error) { toast(message(error)); }
-        })),
       selected?.source === 'user' && node('p', 'inline-status', topicScheduleLabel(selected.schedule)),
       selected?.origin_topic_id && button('查看来源主题的已有内容', () => openLibraryTopic(selected.origin_topic_id)),
       selected?.source === 'platform' && mobileApi.canGenerate && button('加入我的定制并设置生成计划', () => openLibraryTopic(topicId)),
       ...reports.map(reportCard),
-      !reports.length && fallbackEmpty(response, '该专题暂无可阅读的报告。'),
-      pageTail(serial, '/topics/'+encodeURIComponent(topicId), {limit}, data.reports?.next_cursor, reportCard, 'cursor', 'topics')
+      !reports.length && fallbackEmpty(response, '该专题暂无可阅读的报告。')
     ].filter(Boolean));
   } catch (error) {
     if (current('topics', serial)) target.replaceChildren(notice(message(error), '', renderReports));
@@ -1978,8 +1961,6 @@ function refreshConnection(targetTab = 'pulse') {
   state.scopeOptions = null;
   state.topic = '';
   state.topicView = 'recommended';
-  state.topicOffset = 0;
-  state.reportCursors = [null];
   state.pulsePage = 1;
   generatedFeed.recent = [];
   $('pulseColumns').replaceChildren();
