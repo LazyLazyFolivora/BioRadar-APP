@@ -2111,6 +2111,32 @@ def verify_faculty_and_directory(page, output):
     assert page.evaluate("deleteCalls") == 1
     page.evaluate("async () => {syncFailed=false; await refreshInAppNotifications()}")
     assert page.evaluate("deleteCalls === 2 && !messages.length && !pendingNoticeIds(noticeStorageKey()).size")
+    page.evaluate("""async () => {
+      const key = noticeStorageKey(), original = mobileApi.request, calls = [];
+      let release;
+      const blocked = new Promise(resolve => { release = resolve; });
+      mobileApi.writeLocal(key, ['gone','second']);
+      mobileApi.request = async path => {
+        calls.push(path);
+        if (path === '/notifications/gone/dismiss') {
+          await blocked;
+          return {code:404,status:'unresolved',data:{}};
+        }
+        return {data:{deleted:true}};
+      };
+      try {
+        const first = syncNoticeDeletes(key, pendingNoticeIds(key), true, []);
+        const second = syncNoticeDeletes(key, pendingNoticeIds(key), true, []);
+        mobileApi.writeLocal(key, ['gone','second','added-later']);
+        release();
+        await Promise.all([first, second]);
+        if (calls.join() !== '/notifications/gone/dismiss,/notifications/second/dismiss'
+            || [...pendingNoticeIds(key)].join() !== 'added-later') throw Error('删除重试队列异常');
+      } finally {
+        mobileApi.request = original;
+        mobileApi.writeLocal(key, []);
+      }
+    }""")
 
 
 def main():

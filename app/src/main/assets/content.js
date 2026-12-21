@@ -302,10 +302,12 @@ function pendingNoticeIds(key) {
   return new Set(list(mobileApi.readLocal(key, [])));
 }
 
+const syncingNoticeKeys = new Set();
 // An older server can mark notices read but cannot delete them. Keep only IDs
 // locally until the authenticated list advertises support for dismissal.
 async function syncNoticeDeletes(key, ids, canDismiss, unread) {
-  if (!ids.size || key !== noticeStorageKey()) return;
+  if (!ids.size || key !== noticeStorageKey() || syncingNoticeKeys.has(key)) return;
+  syncingNoticeKeys.add(key);
   try {
     if (!canDismiss) {
       const hidden = unread.filter(item => ids.has(item.notice_id)).map(item => item.notice_id);
@@ -313,15 +315,20 @@ async function syncNoticeDeletes(key, ids, canDismiss, unread) {
       return;
     }
     for (const id of [...ids].slice(0, 10)) {
-      if (key !== noticeStorageKey() || !pendingNoticeIds(key).has(id)) return;
+      if (key !== noticeStorageKey()) return;
+      if (!pendingNoticeIds(key).has(id)) continue;
       const response = await mobileApi.request('/notifications/' + encodeURIComponent(id) + '/dismiss', {body:{}});
-      if (response.data?.deleted !== true) return;
+      // Only the API's missing-notice response is final. Transport failures stay queued.
+      const missing = response.code === 404 && response.status === 'unresolved';
+      if (!missing && response.data?.deleted !== true) return;
       const pending = pendingNoticeIds(key);
       pending.delete(id);
       mobileApi.writeLocal(key, [...pending]);
     }
   } catch {
     // Keep unsynced IDs for the next visible refresh. Never undo a local dismissal.
+  } finally {
+    syncingNoticeKeys.delete(key);
   }
 }
 
