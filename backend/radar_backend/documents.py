@@ -122,31 +122,40 @@ def decorate_summaries(session, items, owner=None):
     return result
 
 
-def receive(session, owner, content_id, *, read=False):
+def receive_many(session, owner, content_ids, *, read=False):
+    ids = sorted(set(content_ids))
+    if not ids:
+        return
     # Serialize delivery against changes so a concurrent withdrawal cannot miss a recipient.
     from .sync import PUBLICATION_LOCK
 
     session.execute(text("SELECT pg_advisory_xact_lock_shared(:key)"), {"key": PUBLICATION_LOCK})
-    content = session.get(Content, content_id, with_for_update=True)
-    statement = insert(DocumentReceipt).values(
-        user_id=owner, content_id=content_id, read_at=now() if read else None
-    )
+    # Every feed takes row locks in the same order, regardless of display order.
+    contents = {c.id: c for c in session.scalars(
+        select(Content).where(Content.id.in_(ids)).order_by(Content.id).with_for_update()
+    )}
+    read_at = now() if read else None
+    statement = insert(DocumentReceipt).values([
+        {"user_id": owner, "content_id": key, "read_at": read_at} for key in ids
+    ])
     if read:
         statement = statement.on_conflict_do_update(
-            index_elements=["user_id", "content_id"], set_={"read_at": now()}
+            index_elements=["user_id", "content_id"], set_={"read_at": read_at}
         )
     else:
         statement = statement.on_conflict_do_nothing()
     session.execute(statement)
     if read:
         session.execute(
-            insert(ReaderAction).values(user_id=owner, action="history", content_id=content_id)
+            insert(ReaderAction).values([
+                {"user_id": owner, "action": "history", "content_id": key} for key in ids
+            ])
             .on_conflict_do_update(index_elements=["user_id", "action", "content_id"],
                                    set_={"updated_at": now()})
         )
     # A first delivery after a change must also expose the correction notice.
-    for change in session.scalars(select(DocumentChange).where(DocumentChange.content_id == content_id)):
-        add_notice(session, owner, content, change.kind, change.summary, str(change.id), change.details)
+    for change in session.scalars(select(DocumentChange).where(DocumentChange.content_id.in_(ids))):
+        add_notice(session, owner, contents[change.content_id], change.kind, change.summary, str(change.id), change.details)
 
 
 def add_notice(session, owner, content, kind, summary, event_key, details=None):
@@ -195,7 +204,7 @@ def dispatch_notifications(db, batch_size=100):
     from .storage import NotificationOutbox
     from .sync import PUBLICATION_LOCK
     with db.session.begin() as session:
-        # Acquire the publication lock before content row locks, matching receive().
+        # Acquire the publication lock before content row locks, matching receive_many().
         session.execute(text("SELECT pg_advisory_xact_lock_shared(:key)"), {"key": PUBLICATION_LOCK})
         event = session.scalar(select(NotificationOutbox).where(NotificationOutbox.done.is_(False))
                                .order_by(NotificationOutbox.created_at)
@@ -213,7 +222,7 @@ def dispatch_notifications(db, batch_size=100):
             query = query.where(TopicSubscription.user_id == content.owner_user_id)
         owners = session.scalars(query.order_by(TopicSubscription.user_id).limit(batch_size)).all()
         for owner in owners:
-            receive(session, owner, content.id)
+            receive_many(session, owner, [content.id])
             label = "快讯主题" if content.kind == "brief" else "专题"
             add_notice(session, owner, content, "topic_update", f"你关注的{label}已发布新内容。", event.event_key)
         if owners:

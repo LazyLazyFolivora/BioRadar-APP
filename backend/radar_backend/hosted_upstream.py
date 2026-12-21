@@ -369,7 +369,7 @@ def visible_topic(topic, owner):
 
 def public_topic_articles(db, config, owner, seqs, offset):
     """Resolve the public topic's reading order against current platform articles."""
-    from .documents import decorate_summaries, receive
+    from .documents import decorate_summaries, receive_many
     from .media import visual_images
     from .services import article_summary
     from .storage import Content, ContentCitation, ContentRevision, now
@@ -403,8 +403,7 @@ def public_topic_articles(db, config, owner, seqs, offset):
             if n in by_seq:
                 selected.setdefault(by_seq[n], n)
         ids = list(selected)[offset:offset + 100]
-        for doc_id in sorted(ids):
-            receive(session, owner, doc_id)
+        receive_many(session, owner, ids)
         rows = session.execute(
             query.add_columns(Content, ContentRevision, snapshot["app_blocks"])
             .join_from(Content, ContentRevision, (ContentRevision.content_id == Content.id)

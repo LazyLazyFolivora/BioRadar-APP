@@ -15,7 +15,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from .auth import Auth
 from .card_contract import key_facts, source_excerpt
-from .documents import decorate_summaries, document_lines, document_v11, export_docx, local_time, receive
+from .documents import decorate_summaries, document_lines, document_v11, export_docx, local_time, receive_many
 from .navigation import COLUMN_CODES, HOME_COLUMNS, local_official_topic
 from .profile_fields import normalize_affiliations
 from .schemas import Envelope
@@ -273,8 +273,7 @@ def mobile_router(db, config, contents, topics):
                 if row
                 else None
             )
-            for item in sorted(selected.items, key=lambda item: item.id):
-                receive(session, owner, item.id)
+            receive_many(session, owner, [item.id for item in selected.items])
             items = decorate_summaries(session, selected.items, owner)
             unread = unread_count(session, owner, config.settings)
         return Envelope(
@@ -343,7 +342,7 @@ def mobile_router(db, config, contents, topics):
     def document(content_id, owner, kind=None):
         article = contents.detail(str(content_id), owner, kind, include_withdrawn=True)
         with db.session.begin() as session:
-            receive(session, owner, article.id, read=True)
+            receive_many(session, owner, [article.id], read=True)
             article = contents.detail(str(content_id), owner, kind, include_withdrawn=True)
             return document_v11(session, article, owner)
 

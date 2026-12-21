@@ -185,6 +185,32 @@ class LibraryTests(unittest.TestCase):
             ResearchStartRequest(request_id=uuid4(), kind="topic_report", prompt="比较历史管线"))
         self.assertIsNone(unrestricted.input_json["window"])
 
+    def test_batch_delivery_keeps_reads_and_dismissed_corrections(self):
+        from radar_backend.documents import receive_many
+        from radar_backend.storage import DocumentChange, DocumentReceipt, Notification, ReaderAction
+
+        with self.db.session.begin() as session:
+            cards = [Content(kind="brief", source="platform", requested_at=now(),
+                             published_at=now(), dedupe_key=str(i)) for i in range(36)]
+            session.add_all(cards)
+            session.flush()
+            ids = [card.id for card in cards]
+            session.add(DocumentChange(content_id=ids[1], revision=1, kind="correction",
+                                       summary="更正", reason="修订"))
+        with self.db.session.begin() as session:
+            receive_many(session, "A", ids + ids[:1])
+            self.assertEqual(session.scalar(sa.select(sa.func.count()).select_from(DocumentReceipt)), 36)
+            notice = session.scalars(sa.select(Notification)).one()
+            self.assertEqual(notice.content_id, ids[1])
+            notice.dismissed = True
+            receive_many(session, "A", ids[:1], read=True)
+        with self.db.session.begin() as session:
+            receive_many(session, "A", reversed(ids))
+            self.assertTrue(session.scalars(sa.select(Notification)).one().dismissed)
+            self.assertEqual(session.scalars(sa.select(ReaderAction)).one().content_id, ids[0])
+            self.assertIsNotNone(session.get(DocumentReceipt, ("A", ids[0])).read_at)
+            self.assertIsNone(session.get(DocumentReceipt, ("A", ids[1])).read_at)
+
     def test_topic_previews_match_individual_pages_in_one_query(self):
         from radar_backend.topic_directory import topic_previews
 
