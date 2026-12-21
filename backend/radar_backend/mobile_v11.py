@@ -368,6 +368,7 @@ def mobile_router(db, config, contents, topics):
         owner: User,
         since: str | None = None,
         unread_only: bool = False,
+        after_id: UUID | None = None,
         page: int = Query(1, ge=1, le=10000),
         page_size: int = Query(20, ge=1, le=100),
     ):
@@ -387,12 +388,26 @@ def mobile_router(db, config, contents, topics):
                 raise HTTPException(422, "since 应为北京时间日期或时间") from exc
         priority = case((Notification.kind.in_(["correction", "withdrawal", "terminal_closure"]), 0), else_=1)
         with db.session() as session:
-            total = session.scalar(select(func.count()).select_from(query.subquery()))
-            rows = session.execute(
-                query.order_by(priority, Notification.created_at.desc(), Notification.id)
-                .offset((page - 1) * page_size)
-                .limit(page_size)
-            ).all()
+            total = session.scalar(query.with_only_columns(func.count(Notification.id)))
+            if after_id:
+                # A dismissed row remains a valid boundary, even after the list shrinks.
+                anchor = session.execute(select(priority, Notification.created_at).where(
+                    Notification.user_id == owner, Notification.id == str(after_id)
+                )).one_or_none()
+                if anchor is None:
+                    raise HTTPException(404, "通知不存在")
+                rank, stamp = anchor
+                query = query.where(or_(
+                    priority > rank,
+                    (priority == rank) & (Notification.created_at < stamp),
+                    (priority == rank) & (Notification.created_at == stamp) & (Notification.id > str(after_id)),
+                ))
+            else:
+                query = query.offset((page - 1) * page_size)
+            rows = session.execute(query.order_by(
+                priority, Notification.created_at.desc(), Notification.id
+            ).limit(page_size + 1)).all()
+            more = len(rows) > page_size
             items = [
                 {
                     "notice_id": n.id,
@@ -409,11 +424,12 @@ def mobile_router(db, config, contents, topics):
                     "event_key": n.event_key,
                     "field_diffs": n.details.get("field_diffs", []),
                 }
-                for n, c in rows
+                for n, c in rows[:page_size]
             ]
         return Envelope(
             total=total, data={"items": items, "can_dismiss": True,
-                               "next_page": page + 1 if page * page_size < total else None}
+                               "next_after_id": items[-1]["notice_id"] if more else None,
+                               "next_page": page + 1 if more and not after_id else None}
         )
 
     @router.post("/notifications/{notice_id}/dismiss", response_model=Envelope[dict])

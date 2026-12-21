@@ -185,6 +185,42 @@ class LibraryTests(unittest.TestCase):
             ResearchStartRequest(request_id=uuid4(), kind="topic_report", prompt="比较历史管线"))
         self.assertIsNone(unrestricted.input_json["window"])
 
+    def test_notification_continuation_survives_deletes_and_new_arrivals(self):
+        from test_hosted_v134 import token
+        from radar_backend.storage import Notification
+
+        stamp = now()
+        with self.db.session.begin() as session:
+            article = Content(kind="brief", source="platform", requested_at=stamp,
+                              published_at=stamp, dedupe_key="notice")
+            session.add(article)
+            session.flush()
+            for i in range(5):
+                session.add(Notification(user_id="A", event_key=str(i), content_id=article.id,
+                                         kind="correction" if i < 2 else "topic_update",
+                                         title=str(i), summary="", created_at=stamp))
+
+        path = "/api/v1/mobile/notifications"
+        with TestClient(create_app(self.settings, self.db)) as client:
+            client.headers["Authorization"] = token(self.settings, "A")
+            original = client.get(path).json()["data"]["items"]
+            first = client.get(path, params={"page_size": 2}).json()["data"]
+            self.assertEqual(first["next_page"], 2)
+            self.assertEqual(first["items"], original[:2])
+            anchor = first["items"][-1]["notice_id"]
+            self.assertEqual(client.post(f"{path}/{anchor}/dismiss").status_code, 200)
+            second = client.get(path, params={"after_id": anchor, "page_size": 2}).json()["data"]
+            self.assertEqual(second["items"], original[2:4])
+            self.assertEqual(first["next_after_id"], anchor)
+            with self.db.session.begin() as session:
+                session.add(Notification(user_id="A", event_key="new", kind="calendar_due",
+                                         title="new", summary="", created_at=stamp + timedelta(seconds=1)))
+            last = client.get(path, params={"after_id": second["next_after_id"], "page_size": 2}).json()["data"]
+            self.assertEqual(last["items"], original[4:])
+            self.assertIsNone(last["next_after_id"])
+            client.headers["Authorization"] = token(self.settings, "B")
+            self.assertEqual(client.get(path, params={"after_id": anchor}).status_code, 404)
+
     def test_batch_delivery_keeps_reads_and_dismissed_corrections(self):
         from radar_backend.documents import receive_many
         from radar_backend.storage import DocumentChange, DocumentReceipt, Notification, ReaderAction

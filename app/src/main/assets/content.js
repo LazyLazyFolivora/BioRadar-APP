@@ -419,7 +419,7 @@ function dismissibleNotice(row, item, serial) {
   return row;
 }
 
-async function openNotifications(page = 1) {
+async function openNotifications() {
   const serial = openContentPanel('通知');
   const target = $('contentBody');
   const key = noticeStorageKey();
@@ -430,22 +430,28 @@ async function openNotifications(page = 1) {
     delete target.dataset.moreNotices;
   };
   async function fetchNotices(next) {
-    const hidden = pendingNoticeIds(key);
-    while (current('content',serial)) {
-      const {data} = await mobileApi.request('/notifications', {params:{page:next,page_size:20}});
-      if (!current('content',serial)) break;
+    while (current('content',serial) && key === noticeStorageKey()) {
+      // Older servers return a page number. New ones anchor on the last row,
+      // so a deletion on the previous page cannot skip an unread message.
+      const position = typeof next === 'string' ? {after_id:next} : {page:next};
+      const {data} = await mobileApi.request('/notifications', {params:{...position,page_size:20}});
+      if (!current('content',serial) || key !== noticeStorageKey()) break;
+      const hidden = pendingNoticeIds(key);
       const items = list(data.items).filter(item=>!hidden.has(item.notice_id));
-      target.dataset.moreNotices = data.next_page ? 'yes' : 'no';
-      if (items.length || !data.next_page || data.next_page <= next) {
-        return {items, next:data.next_page};
+      const following = data.next_after_id || data.next_page;
+      if (!following || following === next) {
+        target.dataset.moreNotices = 'no';
+        return {items, next:null};
       }
-      next = data.next_page;
+      target.dataset.moreNotices = 'yes';
+      if (items.length) return {items, next:following};
+      next = following;
     }
     return {items:[]};
   }
   target.replaceChildren(notice('加载通知…'));
   try {
-    const response = await fetchNotices(page);
+    const response = await fetchNotices(1);
     if (!current('content', serial)) return;
     const notificationRow = item => dismissibleNotice(node('article', 'card document-notification' +
       (['correction', 'withdrawal', 'terminal_closure'].includes(item.type) ? ' important-notice' : ''),
@@ -469,13 +475,13 @@ async function openNotifications(page = 1) {
     const rows = response.items.map(notificationRow);
     const readAll = button('全部标为已读', async () => {
       readAll.disabled = true;
-      try { await mobileApi.request('/notifications/read', { body: { all: true } }); void refreshInAppNotifications(); if (current('content', serial)) openNotifications(page); }
+      try { await mobileApi.request('/notifications/read', { body: { all: true } }); void refreshInAppNotifications(); if (current('content', serial)) openNotifications(); }
       catch (error) { if (current('content', serial)) { toast(message(error)); readAll.disabled = false; } }
     });
     $('contentHeaderActions').replaceChildren(readAll);
     target.replaceChildren(...[...rows, !rows.length && notice('暂无通知。'),
       listTail(response.next, fetchNotices, notificationRow, () => current('content',serial))].filter(Boolean));
-  } catch (error) { if (current('content', serial)) target.replaceChildren(notice(message(error), '', () => openNotifications(page))); }
+  } catch (error) { if (current('content', serial)) target.replaceChildren(notice(message(error), '', openNotifications)); }
 }
 
 async function openDataInfo() {

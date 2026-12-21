@@ -998,6 +998,33 @@ def verify_notifications(page):
     assert not page.locator('#inAppNotice').is_visible()
 
 
+def verify_notification_paging(page):
+    page.evaluate("""async () => {
+      const original = mobileApi.request;
+      try {
+        for (const modern of [true, false]) {
+          const messages = Array.from({length:22}, (_,i) => ({
+            notice_id:'row-'+i, title:'通知'+i, summary:'测试内容'
+          }));
+          mobileApi.request = async (path, options) => {
+            if (path !== '/notifications' || options.params.unread_only) return original(path, options);
+            const {page, after_id} = options.params;
+            if (page === 1) {
+              return {data:{items:messages.slice(0,20), next_page:2, next_after_id:modern ? 'row-19' : null}};
+            }
+            if (modern ? after_id !== 'row-19' : page !== 2) throw Error('通知分页参数不正确');
+            return {data:{items:messages.slice(20)}};
+          };
+          await openNotifications();
+          await document.querySelector('#contentBody list-tail').load();
+          const rows = document.querySelectorAll('#contentBody .document-notification');
+          if (rows.length !== 22 || !rows[20].textContent.includes('通知20')) throw Error('翻页丢失通知');
+          closeContentPanel();
+        }
+      } finally { mobileApi.request = original; }
+    }""")
+
+
 def verify_schedule(page):
     page.evaluate("""() => {
       window.savedSchedule=null;
@@ -2135,6 +2162,7 @@ def main():
             verify_ask_reconnect(page)
             verify_keyword_search(page, output)
             verify_notifications(page)
+            verify_notification_paging(page)
             verify_schedule(page)
             verify_anonymous_navigation(page)
             verify_article_images(page, output)
