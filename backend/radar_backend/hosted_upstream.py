@@ -446,8 +446,8 @@ def hosted_router(settings, db, config):
     history = History(db, settings)
     runs = Runs(db, settings)
 
-    def result_for(owner, run_id=None):
-        result = runs.read_run(owner, run_id)
+    def result_for(owner, run_id=None, *, include_question=True):
+        result = runs.read_run(owner, run_id, include_question=include_question)
         if result and result.get("answer"):
             result["answer"] = sign_citations(settings, owner, result["answer"])
         return result
@@ -468,7 +468,7 @@ def hosted_router(settings, db, config):
         previous = None
         while True:
             try:
-                item = await asyncio.to_thread(result_for, owner, run_id)
+                item = await asyncio.to_thread(result_for, owner, run_id, include_question=False)
             except HTTPException as exc:
                 yield {"kind": "error", "status": exc.status_code, "message": exc.detail}
                 return

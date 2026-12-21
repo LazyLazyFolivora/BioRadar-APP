@@ -9,6 +9,7 @@ from datetime import timedelta
 import httpx
 from fastapi import HTTPException
 from sqlalchemy import delete, func, select, text, update
+from sqlalchemy.orm import defer
 
 from .ask_history import EXPIRED, History, owned, resumable
 from .storage import AskRun, AskTurn, now
@@ -71,9 +72,11 @@ class Runs(History):
                 )
             )
 
-    def read_run(self, owner, run_id=None):
+    def read_run(self, owner, run_id=None, *, include_question=True):
         with self.db.session() as session:
             query = select(AskRun).where(AskRun.user_id == owner)
+            if not include_question:
+                query = query.options(defer(AskRun.question, raiseload=True))
             if run_id:
                 query = query.where(AskRun.id == run_id)
             row = session.scalar(query.order_by(AskRun.created_at.desc()).limit(1))
@@ -85,8 +88,9 @@ class Runs(History):
                 request_id=row.id,
                 status=row.status,
                 conversation_id=row.thread_id,
-                question=_question_parts(self.box.decrypt(row.question))[0],
             )
+            if include_question:
+                result["question"] = _question_parts(self.box.decrypt(row.question))[0]
             if row.status in ACTIVE and row.created_at <= now() - MAX_AGE:
                 return dict(result, status="failed", error=504, message=ERRORS[504])
             if row.status == "succeeded" and run_id:

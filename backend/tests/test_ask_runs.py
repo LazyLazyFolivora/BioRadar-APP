@@ -151,7 +151,10 @@ class AskRunTests(unittest.TestCase):
                 task = asyncio.create_task(execute(runs, s, runs.claim(1)[0]))
                 await asyncio.wait_for(session.wait(), 2)
                 await asyncio.sleep(0.85)
-                assert runs.read_run("user", identity)["preview"] == "partial"
+                progress = runs.read_run("user", identity, include_question=False)
+                self.assertNotIn("question", progress)
+                self.assertEqual(progress["preview"], "partial")
+                self.assertEqual(runs.read_run("user", identity), {**progress, "question": "question"})
                 assert runs.stop("user", identity) == "cancelled"
                 await asyncio.wait_for(task, 3)
 
