@@ -73,6 +73,21 @@ def check_data():
     return data
 
 
+def check_year_labels(chart):
+    chart.locator('svg rect').first.wait_for()
+    bounds = chart.evaluate("""chart => {
+        const labels = [...chart.querySelectorAll('.db-axis text')].filter(t => t.textContent.endsWith('年'));
+        const bars = [...chart.querySelectorAll('svg rect')];
+        return {
+            years: labels.map(t => t.textContent),
+            labelTop: Math.min(...labels.map(t => t.getBoundingClientRect().top)),
+            barBottom: Math.max(...bars.map(b => b.getBoundingClientRect().bottom))
+        };
+    }""")
+    assert bounds['years'] == ['2022年', '2023年', '2024年', '2025年'], bounds
+    assert bounds['labelTop'] > bounds['barBottom'], bounds
+
+
 def main():
     check_data()
     out = ROOT / "backend/artifacts/dashboard-check"
@@ -117,6 +132,12 @@ def main():
                         assert len({b['left'] for b in boxes}) == 1, boxes
                         assert all(boxes[i]['top'] < boxes[i + 1]['top'] for i in range(len(boxes) - 1))
                     assert not page.locator('svg [d*="NaN"],svg [height="NaN"]').count()
+                    if index == 1:
+                        yoy = page.locator('.db-panel').filter(has_text='分组年度同比')
+                        check_year_labels(yoy)
+                        yoy.get_by_role('button', name='放大', exact=True).click()
+                        check_year_labels(page.locator('.db-dialog[open]'))
+                        page.keyboard.press('Escape')
                     if index in {0, 1}:
                         # A polygon with wrong winding paints almost the entire
                         # globe. Shanghai must remain a small region of the map.

@@ -55,6 +55,7 @@
   stroke:#ffcc75; stroke-width:2px; stroke-opacity:1; vector-effect:non-scaling-stroke;
 }
 .db-grid-lines line { stroke:#24445a; stroke-dasharray:3 5; }
+.db-grid-lines .db-zero-line { stroke:var(--db-muted); stroke-dasharray:none; }
 .db-grid-lines .domain,.db-axis .domain { display:none; }
 .db-axis text,.db-axis-label { fill:#a7bed1; font-size:10px; }
 .db-value-label { fill:#e0f1fb; font-size:11px; }

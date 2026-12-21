@@ -382,13 +382,15 @@ window.BioDashboard = (() => {
     const values = p.series.map(s => s.values.map(v => Number(v) || 0));
     const totals = p.categories.map((_, i) => d3.sum(values, s => s[i]));
     const high = normalized ? 100 : stacked ? d3.max(totals) : d3.max(values.flat());
-    const low = Math.min(0, ...values.flat());
-    const y = d3.scaleLinear().domain([normalized ? 0 : low, high || 1]).nice().range([bottom, m.top]);
-    plot.append('g').attr('class', 'db-grid-lines').attr('transform', `translate(${m.left},0)`)
+    const low = normalized ? 0 : Math.min(0, ...values.flat());
+    const upper = Math.max(0, high ?? 0);
+    const y = d3.scaleLinear().domain([low, upper === low ? 1 : upper]).nice().range([bottom, m.top]);
+    const grid = plot.append('g').attr('class', 'db-grid-lines').attr('transform', `translate(${m.left},0)`)
       .call(d3.axisLeft(y).ticks(4).tickSize(-(width - m.left - m.right)).tickFormat(''));
+    if (low < 0) grid.selectAll('.tick line').classed('db-zero-line', v => v === 0);
     plot.append('g').attr('class', 'db-axis').attr('transform', `translate(${m.left},0)`)
       .call(d3.axisLeft(y).ticks(4).tickSize(0).tickPadding(7).tickFormat(v => fmt(v) + (normalized || p.unit === '%' ? '%' : '')));
-    const ax = plot.append('g').attr('class', 'db-axis').attr('transform', `translate(0,${y(0)})`)
+    const ax = plot.append('g').attr('class', 'db-axis').attr('transform', `translate(0,${bottom})`)
       .call(d3.axisBottom(x).tickSize(0).tickPadding(12));
     if (rotate) ax.selectAll('text').attr('transform', 'rotate(-40)').attr('text-anchor', 'end');
     const sub = d3.scaleBand().domain(p.series.map(s => s.name)).range([0, x.bandwidth()]).padding(.12);
