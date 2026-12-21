@@ -155,12 +155,14 @@ def receive_many(session, owner, content_ids, *, read=False):
         )
     # A first delivery after a change must also expose the correction notice.
     for change in session.scalars(select(DocumentChange).where(DocumentChange.content_id.in_(ids))):
-        add_notice(session, owner, contents[change.content_id], change.kind, change.summary, str(change.id), change.details)
+        add_notices(session, [owner], contents[change.content_id], change.kind, change.summary, str(change.id), change.details)
 
 
-def add_notice(session, owner, content, kind, summary, event_key, details=None):
+def add_notices(session, owners, content, kind, summary, event_key, details=None):
     # Private content never leaks through subscriptions or historical delivery records.
-    if content.source != "platform" and content.owner_user_id != owner:
+    if content.source != "platform":
+        owners = [owner for owner in owners if owner == content.owner_user_id]
+    if not owners:
         return
     titles = {
         "withdrawal": "一篇你收到的文稿已撤回",
@@ -169,17 +171,10 @@ def add_notice(session, owner, content, kind, summary, event_key, details=None):
         "topic_update": "关注的专题有新内容",
         "generation_complete": "你提交的内容已生成",
     }
+    notice = dict(content_id=content.id, kind=kind, summary=summary,
+                  title=titles.get(kind, "有新的研究内容"), event_key=event_key, details=details or {})
     session.execute(
-        insert(Notification)
-        .values(
-            user_id=owner,
-            content_id=content.id,
-            kind=kind,
-            summary=summary,
-            title=titles.get(kind, "有新的研究内容"),
-            event_key=event_key,
-            details=details or {},
-        )
+        insert(Notification).values([dict(notice, user_id=owner) for owner in owners])
         .on_conflict_do_nothing(constraint="uq_notice_event_user")
     )
 
@@ -190,7 +185,7 @@ def notify_publication(session, content):
     event_key = f"published:{content.id}:{content.current_revision}"
     if content.owner_user_id:
         label = "专题研报" if content.kind == "topic_report" else "快讯"
-        add_notice(session, content.owner_user_id, content, "generation_complete",
+        add_notices(session, [content.owner_user_id], content, "generation_complete",
                    f"你的{label}已生成，点击查看内容。", event_key)
     if not content.topic_id:
         return
@@ -221,11 +216,15 @@ def dispatch_notifications(db, batch_size=100):
         if content.source != "platform":
             query = query.where(TopicSubscription.user_id == content.owner_user_id)
         owners = session.scalars(query.order_by(TopicSubscription.user_id).limit(batch_size)).all()
-        for owner in owners:
-            receive_many(session, owner, [content.id])
-            label = "快讯主题" if content.kind == "brief" else "专题"
-            add_notice(session, owner, content, "topic_update", f"你关注的{label}已发布新内容。", event.event_key)
         if owners:
+            # The publication and content locks already cover the whole batch.
+            session.execute(insert(DocumentReceipt).values([
+                {"user_id": owner, "content_id": content.id} for owner in owners
+            ]).on_conflict_do_nothing())
+            for change in session.scalars(select(DocumentChange).where(DocumentChange.content_id == content.id)):
+                add_notices(session, owners, content, change.kind, change.summary, str(change.id), change.details)
+            label = "快讯主题" if content.kind == "brief" else "专题"
+            add_notices(session, owners, content, "topic_update", f"你关注的{label}已发布新内容。", event.event_key)
             event.after_user = owners[-1]
         event.done = len(owners) < batch_size
         return True
@@ -282,10 +281,10 @@ def record_change(session, content, kind, reason, details=None):
     )
     session.add(change)
     session.flush()
-    for owner in session.scalars(
+    for owners in session.scalars(
         select(DocumentReceipt.user_id).where(DocumentReceipt.content_id == content.id)
-    ):
-        add_notice(session, owner, content, kind, reason, str(change.id), details)
+    ).partitions(100):
+        add_notices(session, owners, content, kind, reason, str(change.id), details)
 
 
 def _reader_blocks(stored):

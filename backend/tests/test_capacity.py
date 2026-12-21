@@ -376,6 +376,43 @@ class PostgresCapacityTests(unittest.TestCase):
         with self.db.session() as session:
             self.assertEqual(session.scalar(sa.select(sa.func.count()).select_from(Notification)), 3)
 
+    def test_subscription_delivery_does_not_repeat_queries_per_recipient(self):
+        from radar_backend.documents import dispatch_notifications, notify_publication
+        from radar_backend.storage import DocumentChange, DocumentReceipt, Notification, Topic, TopicSubscription
+
+        with self.db.session.begin() as session:
+            topic = Topic(source="platform", title="Research", prompt="Research")
+            session.add(topic)
+            session.flush()
+            content = Content(kind="topic_report", source="platform", topic_id=topic.id,
+                              requested_at=now(), published_at=now(), dedupe_key="group-delivery")
+            session.add(content)
+            session.flush()
+            session.add(DocumentChange(content_id=content.id, revision=1, kind="correction",
+                                       summary="更正", reason="更新"))
+            for i in range(101):
+                session.add(TopicSubscription(user_id=f"user-{i:03}", topic_id=topic.id))
+            session.add(DocumentReceipt(user_id="user-000", content_id=content.id, read_at=now()))
+            notify_publication(session, content)
+
+        def dispatch_cost(size):
+            statements = []
+            def record(conn, cursor, statement, *args):
+                statements.append(statement)
+            sa.event.listen(self.db.engine, "before_cursor_execute", record)
+            try:
+                self.assertTrue(dispatch_notifications(self.db, size))
+            finally:
+                sa.event.remove(self.db.engine, "before_cursor_execute", record)
+            return len(statements)
+
+        self.assertEqual(dispatch_cost(1), dispatch_cost(100))
+        with self.db.session() as session:
+            self.assertEqual(session.scalar(sa.select(sa.func.count()).select_from(DocumentReceipt)), 101)
+            self.assertIsNotNone(session.get(DocumentReceipt, ("user-000", content.id)).read_at)
+            counts = session.execute(sa.select(Notification.kind, sa.func.count()).group_by(Notification.kind))
+            self.assertEqual(dict(counts.all()), {"topic_update": 101, "correction": 101})
+
     def test_personal_completion_notices_are_durable_private_and_deduplicated(self):
         from radar_backend.documents import dispatch_notifications, notify_publication
         from radar_backend.storage import Notification, Topic, TopicSubscription
