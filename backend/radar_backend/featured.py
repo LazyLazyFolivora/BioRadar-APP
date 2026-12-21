@@ -133,16 +133,18 @@ def navigation(db, *, production=True):
     return config, {"official_topics": rows, "judgment_banner": banner, "personal_topics_label": "我的定制专题"}
 
 
-def resolve(db, topic_id):
+def resolve(db, topic_id) -> tuple[Entry | None, str | None]:
+    """Return the displayed entry and the upstream ID, including legacy aliases."""
     if not topic_id:
-        return None
-    name = TOPIC_ALIASES.get(topic_id, topic_id)
+        return None, None
+    alias = TOPIC_ALIASES.get(topic_id)
+    name = alias or str(topic_id)
     with db.session() as session:
         entry = next((entry for entry in read(session).items
                       if entry.enabled and entry.topic_id == name), None)
         if entry and entry.source == "local" and not session.scalar(public_topics().where(Topic.id == name)):
-            return None
-        return entry
+            entry = None
+        return entry, entry.topic_id if entry and entry.source == "upstream" else alias
 
 
 def inspect(db, production):

@@ -4,7 +4,36 @@ from sqlalchemy.orm import load_only
 
 from .documents import decorate_summaries
 from .services import article_summary, readable_platform_content, topic_view, visible
-from .storage import Content, ContentReuse, ContentRevision, GenerationJob, Topic, UserContentReview
+from .storage import Content, ContentReuse, ContentRevision, GenerationJob, Topic, UserContentReview, now
+
+
+def latest_reports(session, ids, readable):
+    if not ids:
+        return []
+    # PostgreSQL DISTINCT ON selects one current revision per topic.
+    query = (select(Content, ContentRevision)
+        .join(ContentRevision, and_(Content.id == ContentRevision.content_id,
+                                    Content.current_revision == ContentRevision.revision))
+        .options(load_only(ContentRevision.content_id, ContentRevision.revision, ContentRevision.title,
+                           ContentRevision.summary, ContentRevision.as_of_date, ContentRevision.subject_tags,
+                           raiseload=True))
+        .where(Content.topic_id.in_(ids), *readable)
+        .distinct(Content.topic_id)
+        .order_by(Content.topic_id, Content.requested_at.desc(), Content.id.desc()))
+    by_topic = {c.topic_id: (c, r) for c, r in session.execute(query)}
+    return [by_topic[key] for key in ids if key in by_topic]
+
+
+def topic_previews(db, settings, owner, ids):
+    readable = [visible(Content, owner), Content.published_at <= now(),
+                Content.status.in_(["published", "withdrawn"])]
+    if settings.environment == "production":
+        readable.append(Content.is_demo.is_(False))
+    with db.session() as session:
+        items = [article_summary(c, r) for c, r in latest_reports(session, ids, readable)]
+        for item in items:
+            item.recommendation_reasons = ["近期平台内容"]
+        return items
 
 
 def reader_directory(db, config, owner, *, view, scope=None, limit=8, offset=0, pinned_only=False, excluded=()):
@@ -39,19 +68,11 @@ def reader_directory(db, config, owner, *, view, scope=None, limit=8, offset=0, 
         rows = session.scalars(query.order_by(Topic.created_at.desc(), Topic.id).offset(offset).limit(limit + 1)).all()
         more, rows = len(rows) > limit, rows[:limit]
         ids = [t.id for t in rows]
-        # PostgreSQL DISTINCT ON keeps queries bounded by the displayed topics, not the global job feed.
-        reports = list(session.scalars(select(Content).where(Content.topic_id.in_(ids), *readable)
-            .distinct(Content.topic_id).order_by(Content.topic_id, Content.requested_at.desc(), Content.id.desc())))
-        report_ids = [r.id for r in reports]
-        revisions = {r.content_id: r for r in session.scalars(select(ContentRevision).options(load_only(
-            ContentRevision.content_id, ContentRevision.revision, ContentRevision.title, ContentRevision.summary,
-            ContentRevision.as_of_date, ContentRevision.subject_tags, raiseload=True)).join(Content,
-            and_(Content.id == ContentRevision.content_id, Content.current_revision == ContentRevision.revision))
-            .where(Content.id.in_(report_ids)))}
+        reports = latest_reports(session, ids, readable)
         # Opening a report records delivery. Polling the directory must stay read-only
         # and must not lock private originals together with their public copies.
         summaries = {r["topic_id"]: r for r in decorate_summaries(session,
-            [article_summary(r, revisions[r.id]) for r in reports], owner)}
+            [article_summary(c, r) for c, r in reports], owner)}
         own_ids = [t.id for t in rows if t.owner_user_id == owner]
         jobs = {j.topic_id: j for j in session.scalars(select(GenerationJob).options(load_only(
             GenerationJob.id, GenerationJob.topic_id, GenerationJob.status, GenerationJob.created_at,
@@ -59,7 +80,7 @@ def reader_directory(db, config, owner, *, view, scope=None, limit=8, offset=0, 
             GenerationJob.topic_id.in_(own_ids), GenerationJob.owner_user_id == owner,
             GenerationJob.kind == "topic_report").distinct(GenerationJob.topic_id)
             .order_by(GenerationJob.topic_id, GenerationJob.created_at.desc(), GenerationJob.id.desc()))} if own_ids else {}
-        own_report_ids = [report.id for report in reports if report.owner_user_id == owner]
+        own_report_ids = [report.id for report, _ in reports if report.owner_user_id == owner]
         reviews = {r.content_id: r.status for r in session.scalars(select(UserContentReview).join(Content,
             and_(Content.id == UserContentReview.content_id, Content.current_revision == UserContentReview.content_revision))
             .where(Content.id.in_(own_report_ids), Content.owner_user_id == owner))} if own_report_ids else {}

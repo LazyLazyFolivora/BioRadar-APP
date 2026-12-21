@@ -185,6 +185,40 @@ class LibraryTests(unittest.TestCase):
             ResearchStartRequest(request_id=uuid4(), kind="topic_report", prompt="比较历史管线"))
         self.assertIsNone(unrestricted.input_json["window"])
 
+    def test_topic_previews_match_individual_pages_in_one_query(self):
+        from radar_backend.topic_directory import topic_previews
+
+        with self.db.session.begin() as session:
+            topics = [Topic(source="platform", kind="topic_report", title=str(i), prompt="公开需求")
+                      for i in range(3)]
+            session.add_all(topics)
+            session.flush()
+            first, empty, last = sorted((t.id for t in topics), reverse=True)
+            for i, topic_id in enumerate([first, last, first, first, last]):
+                content = Content(kind="topic_report", topic_id=topic_id, dedupe_key=str(i),
+                    source="user" if i == 3 else "platform", owner_user_id="B" if i == 3 else None,
+                    status="withdrawn" if i == 2 else "published",
+                    requested_at=now() - timedelta(hours=5-i),
+                    published_at=now() + timedelta(days=1) if i == 4 else now())
+                session.add(content)
+                session.flush()
+                session.add(ContentRevision(content_id=content.id, revision=1, title=str(i),
+                                            summary="摘要", body="正文", sections_json=[]))
+        ids = [first, empty, last]
+        expected = [item for key in ids for item in
+                    self.contents.page("A", topic_id=key, limit=1, include_withdrawn=True).items]
+        statements = []
+        def record(conn, cursor, statement, *args):
+            statements.append(statement)
+        sa.event.listen(self.db.engine, "before_cursor_execute", record)
+        try:
+            items = topic_previews(self.db, self.settings, "A", ids)
+        finally:
+            sa.event.remove(self.db.engine, "before_cursor_execute", record)
+        self.assertEqual(len(statements), 1)
+        self.assertEqual([item.title for item in items], ["2", "1"])
+        self.assertEqual(items, expected)
+
     def test_reader_directory_state_privacy_publication_and_paging(self):
         from radar_backend.topic_directory import reader_directory
         from radar_backend.storage import TopicSubscription, UserContentReview

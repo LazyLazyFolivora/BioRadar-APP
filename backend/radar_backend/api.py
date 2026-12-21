@@ -22,7 +22,7 @@ from .home_holdings import home_holdings_router
 from .jobs import Jobs
 from .insight_reports import insight_reports_router
 from . import featured
-from .navigation import OFFICIAL_BY_ID, TOPIC_ALIASES, local_official_topic
+from .navigation import OFFICIAL_BY_ID, local_official_topic
 from .schemas import (
     ArticlePage,
     BriefChannelRequest,
@@ -297,8 +297,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
         filters.update({k: v for k, v in {"category": category, "track": track}.items() if v != "all"})
         if topic_id == "news_home":
             topic_id = None
-        entry = featured.resolve(db, topic_id)
-        upstream_topic = entry.topic_id if entry and entry.source == "upstream" else TOPIC_ALIASES.get(topic_id)
+        entry, upstream_topic = featured.resolve(db, topic_id)
         if topic_id and not upstream_topic:
             try:
                 topic_id = str(UUID(topic_id))
@@ -457,10 +456,8 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
                 (item["latest_report"] or {}).get("is_demo") for item in result["live_topics"]))
 
         available = topics.list(owner, scope)
-        reports = []
         if topic_id and topic_id != "all":
-            entry = featured.resolve(db, topic_id)
-            canonical = entry.topic_id if entry and entry.source == "upstream" else TOPIC_ALIASES.get(topic_id)
+            _, canonical = featured.resolve(db, topic_id)
             if canonical:
                 reports = contents.page(owner, upstream_topic=canonical, include_withdrawn=True).items
             else:
@@ -471,10 +468,9 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
                 topics.get(topic_id, owner)
                 reports = contents.page(owner, topic_id=topic_id, include_withdrawn=True).items
         else:
-            for t in available[:20]:
-                reports.extend(
-                    contents.page(owner, topic_id=t["topic_id"], limit=1, include_withdrawn=True).items
-                )
+            from .topic_directory import topic_previews
+
+            reports = topic_previews(db, settings, owner, [t["topic_id"] for t in available[:20]])
         with db.session.begin() as session:
             for report in sorted(reports, key=lambda item: item.id):
                 receive(session, owner, report.id)
@@ -502,8 +498,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
         topic_id: str, owner: User, cursor: str | None = Query(None, max_length=2000),
         limit: int = Query(20, ge=1, le=100)
     ):
-        entry = featured.resolve(db, topic_id)
-        canonical = entry.topic_id if entry and entry.source == "upstream" else TOPIC_ALIASES.get(topic_id)
+        entry, canonical = featured.resolve(db, topic_id)
         if canonical:
             topic_info = {**OFFICIAL_BY_ID.get(canonical, {}),
                           **(entry.model_dump(exclude={"enabled", "pinned"}) if entry else {})}

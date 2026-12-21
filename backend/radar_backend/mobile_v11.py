@@ -16,7 +16,7 @@ from sqlalchemy.dialects.postgresql import insert
 from .auth import Auth
 from .card_contract import key_facts, source_excerpt
 from .documents import decorate_summaries, document_lines, document_v11, export_docx, local_time, receive
-from .navigation import COLUMN_CODES, HOME_COLUMNS, TOPIC_ALIASES, local_official_topic
+from .navigation import COLUMN_CODES, HOME_COLUMNS, local_official_topic
 from .profile_fields import normalize_affiliations
 from .schemas import Envelope
 from .services import article_summary, visible
@@ -442,8 +442,7 @@ def mobile_router(db, config, contents, topics):
         from .services import topic_view
 
         from .featured import resolve
-        entry = resolve(db, topic_id)
-        canonical = entry.topic_id if entry and entry.source == "upstream" else TOPIC_ALIASES.get(topic_id)
+        _, canonical = resolve(db, topic_id)
         with db.session.begin() as session:
             if canonical:
                 topic = local_official_topic(session, canonical)
