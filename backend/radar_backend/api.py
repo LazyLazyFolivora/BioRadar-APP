@@ -16,7 +16,7 @@ from .auth import Auth
 from .campus_auth import campus_router, capabilities
 from .app_updates import AppReleaseStore, app_updates_router
 from .config import ROOT, Configuration, Settings
-from .documents import BEIJING, decorate_summaries, document_v11, receive_many, summary_v11
+from .documents import BEIJING, decorate_summaries, read_document, receive_many, summary_v11
 from .dashboard import DashboardStore, dashboard_router
 from .home_holdings import home_holdings_router
 from .jobs import Jobs
@@ -346,12 +346,8 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
         return Envelope(data=contents.page(owner, mine=True, limit=limit, cursor=cursor))
 
     def reader_document(content_id, owner, kind):
-        article = contents.detail(str(content_id), owner, kind, include_withdrawn=True)
         with db.session.begin() as session:
-            receive_many(session, owner, [article.id], read=True)
-            # Read again under the delivery lock in case a correction committed concurrently.
-            article = contents.detail(str(content_id), owner, kind, include_withdrawn=True)
-            doc = document_v11(session, article, owner)
+            article, doc = read_document(session, contents, content_id, owner, kind)
             if not doc["withdrawn"]:
                 from .hosted_upstream import sign_chart
                 for block in doc["blocks"]:

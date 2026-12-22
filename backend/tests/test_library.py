@@ -116,6 +116,37 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(third.input_json["window"], edited.date_range.window())
         self.assertEqual(self.topics.get(first.topic_id, "A").schedule_config["lookback_days"], 10)
 
+    def test_article_read_loads_one_revision_and_only_records_authorized_reads(self):
+        from radar_backend.storage import DocumentReceipt, ReaderAction
+        from test_hosted_v134 import token
+
+        identity = self.source().id
+        path = "/api/v1/mobile/articles/" + identity
+        with TestClient(create_app(self.settings, self.db), base_url="https://testserver") as client:
+            client.headers["Authorization"] = token(self.settings, "B")
+            self.assertEqual(client.get(path).status_code, 404)
+            client.headers["Authorization"] = token(self.settings, "A")
+            self.assertEqual(client.get("/api/v1/mobile/reports/" + identity).status_code, 404)
+            queries = []
+
+            def capture(conn, cursor, statement, *args):
+                if "FROM content_revisions" in statement:
+                    queries.append(statement)
+
+            sa.event.listen(self.db.engine, "before_cursor_execute", capture)
+            try:
+                response = client.get(path)
+            finally:
+                sa.event.remove(self.db.engine, "before_cursor_execute", capture)
+            response.raise_for_status()
+            self.assertEqual(response.json()["data"]["title"], "原文标题")
+            self.assertEqual(len(queries), 1)
+        with self.db.session() as session:
+            receipts = session.scalars(sa.select(DocumentReceipt)).all()
+            self.assertEqual([r.user_id for r in receipts if r.read_at], ["A"])
+            self.assertEqual(session.scalars(sa.select(ReaderAction.user_id).where(
+                ReaderAction.action == "history")).all(), ["A"])
+
     def test_report_toc_resolves_stored_blocks_without_ids(self):
         from test_hosted_v134 import token
 

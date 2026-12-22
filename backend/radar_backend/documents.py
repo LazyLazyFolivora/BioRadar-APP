@@ -110,18 +110,36 @@ def decorate_summaries(session, items, owner=None):
     return result
 
 
-def receive_many(session, owner, content_ids, *, read=False):
-    ids = sorted(set(content_ids))
-    if not ids:
-        return
+def _lock_publication(session):
     # Serialize delivery against changes so a concurrent withdrawal cannot miss a recipient.
     from .sync import PUBLICATION_LOCK
 
     session.execute(text("SELECT pg_advisory_xact_lock_shared(:key)"), {"key": PUBLICATION_LOCK})
+
+
+def read_document(session, contents, content_id, owner, kind):
+    _lock_publication(session)
+    content = contents.readable_content(session, str(content_id), owner, kind, include_withdrawn=True, lock=True)
+    _record_delivery(session, owner, {content.id: content}, read=True)
+    article, revision = contents.load_detail(session, content)
+    return article, document_v11(session, article, owner, revision=revision)
+
+
+def receive_many(session, owner, content_ids, *, read=False):
+    ids = sorted(set(content_ids))
+    if not ids:
+        return
+    _lock_publication(session)
     # Every feed takes row locks in the same order, regardless of display order.
     contents = {c.id: c for c in session.scalars(
         select(Content).where(Content.id.in_(ids)).order_by(Content.id).with_for_update()
     )}
+    if contents:
+        _record_delivery(session, owner, contents, read=read)
+
+
+def _record_delivery(session, owner, contents, *, read):
+    ids = list(contents)
     read_at = now() if read else None
     statement = insert(DocumentReceipt).values([
         {"user_id": owner, "content_id": key, "read_at": read_at} for key in ids
@@ -292,13 +310,14 @@ def _reader_blocks(stored):
     return blocks
 
 
-def document_v11(session, article, owner):
+def document_v11(session, article, owner, *, revision=None):
     doc = summary_v11(article)
     actions = set(session.scalars(select(ReaderAction.action).where(
         ReaderAction.user_id == owner, ReaderAction.content_id == article.id)))
     doc.update(liked="likes" in actions, favorited="favorites" in actions)
     content = session.get(Content, article.id)
-    revision = session.get(ContentRevision, (article.id, article.revision))
+    if revision is None:
+        revision = session.get(ContentRevision, (article.id, article.revision))
     additions = revision.document_json or {}
     from .reader_metadata import public_metadata, social_blocks
 

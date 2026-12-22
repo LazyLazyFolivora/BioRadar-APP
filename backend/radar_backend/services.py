@@ -169,76 +169,76 @@ class ContentService:
     def __init__(self, db: Database, config: Configuration):
         self.db, self.config = db, config
 
+    def readable_content(self, session, content_id, owner, kind=None, *, include_withdrawn=False, lock=False):
+        query = select(Content).where(
+            Content.id == content_id,
+            visible(Content, owner),
+            Content.status.in_(["published", "withdrawn"] if include_withdrawn else ["published"]),
+            Content.published_at.is_not(None),
+        )
+        if kind:
+            query = query.where(Content.kind == kind)
+        if self.config.settings.environment == "production":
+            query = query.where(Content.is_demo.is_(False))
+        content = session.scalar(query.with_for_update() if lock else query)
+        if not content:
+            raise HTTPException(404, "内容不存在或无权访问")
+        return content
+
     def detail(
         self, content_id: str, owner: str, kind: str | None = None, *, include_withdrawn=False
     ) -> ArticleDetail:
+        with self.db.session() as session:
+            content = self.readable_content(session, content_id, owner, kind, include_withdrawn=include_withdrawn)
+            article, _ = self.load_detail(session, content)
+            return article
+
+    def load_detail(self, session, content) -> tuple[ArticleDetail, ContentRevision]:
         from .response_cache import cache_for
         from .storage import CacheEpoch
-        cache = cache_for(self.config.settings)
-        if not cache:
-            return self._detail(content_id, owner, kind, include_withdrawn=include_withdrawn)
-        with self.db.session() as session:
-            content = session.scalar(select(Content).where(Content.id == content_id, visible(Content, owner)))
-            if (not content or content.status not in (["published", "withdrawn"] if include_withdrawn else ["published"])
-                or content.published_at is None or (kind and content.kind != kind)
-                or (self.config.settings.environment == "production" and content.is_demo)):
-                raise HTTPException(404, "内容不存在或无权访问")
-            epoch = session.scalar(select(CacheEpoch.version).where(CacheEpoch.id == 1))
-            parts = ["detail-v1", self.config.settings.environment, epoch, content_id, content.current_revision,
-                     content.status, include_withdrawn, kind]
-        value = cache.remember(parts, self.config.settings.cache_ttl_seconds,
-            lambda: self._detail(content_id, owner, kind, include_withdrawn=include_withdrawn).model_dump(mode="json"))
-        return ArticleDetail.model_validate(value)
 
-    def _detail(
-        self, content_id: str, owner: str, kind: str | None = None, *, include_withdrawn=False
-    ) -> ArticleDetail:
-        with self.db.session() as session:
-            content = session.scalar(
-                select(Content).where(
-                    Content.id == content_id,
-                    visible(Content, owner),
-                    Content.status.in_(["published", "withdrawn"] if include_withdrawn else ["published"]),
-                    Content.published_at.is_not(None),
-                )
+        cache = cache_for(self.config.settings)
+        epoch = session.scalar(select(CacheEpoch.version).where(CacheEpoch.id == 1)) if cache else None
+        revision = session.get(ContentRevision, (content.id, content.current_revision))
+        if not cache:
+            return self._detail(session, content, revision), revision
+        parts = ["detail-v2", self.config.settings.environment, epoch, content.id, revision.revision, content.status]
+        value = cache.remember(parts, self.config.settings.cache_ttl_seconds,
+            lambda: self._detail(session, content, revision).model_dump(mode="json"))
+        return ArticleDetail.model_validate(value), revision
+
+    @staticmethod
+    def _detail(session, content, revision) -> ArticleDetail:
+        rows = session.scalars(
+            select(ContentCitation)
+            .where(
+                ContentCitation.content_id == content.id,
+                ContentCitation.revision == content.current_revision,
             )
-            if (
-                not content
-                or (kind and content.kind != kind)
-                or (self.config.settings.environment == "production" and content.is_demo)
-            ):
-                raise HTTPException(404, "内容不存在或无权访问")
-            revision = session.get(ContentRevision, (content.id, content.current_revision))
-            rows = session.scalars(
-                select(ContentCitation)
-                .where(
-                    ContentCitation.content_id == content.id,
-                    ContentCitation.revision == content.current_revision,
-                )
-                .order_by(ContentCitation.citation_no)
-            ).all()
-            source_groups = reader_source_groups([r.snapshot_json for r in rows])
-            citations = [
-                Citation(
-                    citation_no=r.citation_no,
-                    card_id=r.upstream_card_id,
-                    card_revision=r.upstream_card_revision,
-                    evidence_version_id=r.evidence_version_id,
-                    source_name=r.snapshot_json.get("source_name") or "",
-                    result_nature=r.result_nature,
-                    support_note=r.snapshot_json.get("support_note") or "",
-                    snapshot=r.snapshot_json,
-                    reader_sources=sources,
-                )
-                for r, sources in zip(rows, source_groups, strict=True)
-            ]
-            return ArticleDetail(
-                **article_summary(content, revision).model_dump(),
-                body=revision.body,
-                sections=revision.sections_json,
-                coverage=revision.coverage_json,
-                citations=citations,
+            .order_by(ContentCitation.citation_no)
+        ).all()
+        source_groups = reader_source_groups([r.snapshot_json for r in rows])
+        citations = [
+            Citation(
+                citation_no=r.citation_no,
+                card_id=r.upstream_card_id,
+                card_revision=r.upstream_card_revision,
+                evidence_version_id=r.evidence_version_id,
+                source_name=r.snapshot_json.get("source_name") or "",
+                result_nature=r.result_nature,
+                support_note=r.snapshot_json.get("support_note") or "",
+                snapshot=r.snapshot_json,
+                reader_sources=sources,
             )
+            for r, sources in zip(rows, source_groups, strict=True)
+        ]
+        return ArticleDetail(
+            **article_summary(content, revision).model_dump(),
+            body=revision.body,
+            sections=revision.sections_json,
+            coverage=revision.coverage_json,
+            citations=citations,
+        )
 
     def page(self, owner: str, **kwargs) -> ArticlePage:
         from .response_cache import cache_for

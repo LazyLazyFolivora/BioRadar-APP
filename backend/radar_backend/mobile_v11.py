@@ -15,7 +15,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from .auth import Auth
 from .card_contract import key_facts, source_excerpt
-from .documents import decorate_summaries, document_lines, document_v11, export_docx, local_time, receive_many
+from .documents import decorate_summaries, document_lines, export_docx, local_time, read_document, receive_many
 from .navigation import COLUMN_CODES, HOME_COLUMNS, local_official_topic
 from .profile_fields import normalize_affiliations
 from .schemas import Envelope
@@ -340,11 +340,9 @@ def mobile_router(db, config, contents, topics):
         )
 
     def document(content_id, owner, kind=None):
-        article = contents.detail(str(content_id), owner, kind, include_withdrawn=True)
         with db.session.begin() as session:
-            receive_many(session, owner, [article.id], read=True)
-            article = contents.detail(str(content_id), owner, kind, include_withdrawn=True)
-            return document_v11(session, article, owner)
+            _, doc = read_document(session, contents, content_id, owner, kind)
+            return doc
 
     @router.get("/reports/{report_id}/export")
     def export_report(report_id: UUID, owner: User, format: Literal["docx", "md"] = "docx"):
@@ -713,8 +711,8 @@ def mobile_router(db, config, contents, topics):
 
     @router.post("/docs/{doc_id}/feedback", response_model=Envelope[dict])
     def feedback(doc_id: UUID, payload: FeedbackRequest, owner: User):
-        contents.detail(str(doc_id), owner, include_withdrawn=True)
         with db.session.begin() as session:
+            contents.readable_content(session, str(doc_id), owner, include_withdrawn=True)
             from .card_feedback import queue_feedback
             previous=session.get(DocumentFeedback,(owner,str(doc_id)))
             delivery = queue_feedback(session, owner, str(doc_id), payload.mark, payload.card_id)
