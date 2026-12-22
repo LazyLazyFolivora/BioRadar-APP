@@ -55,6 +55,34 @@ class MediaAccessTests(unittest.TestCase):
     tearDown=test_library.LibraryTests.tearDown
     source=test_library.LibraryTests.source
 
+    def test_summary_combines_corrections_and_account_specific_read_times(self):
+        from datetime import timedelta
+        from sqlalchemy import event
+        from radar_backend.storage import DocumentChange, DocumentReceipt, now
+
+        source = self.source()
+        stamp = now()
+        with self.db.session.begin() as session:
+            revision = session.get(ContentRevision, (source.id, 1))
+            revision.document_json = {"commentary": [{"posted_at": stamp.isoformat()}]}
+            for owner, delta in [("A", -1), ("B", 1)]:
+                session.add(DocumentReceipt(content_id=source.id, user_id=owner,
+                                            read_at=stamp + timedelta(days=delta)))
+                session.add(DocumentChange(content_id=source.id, revision=1, kind="correction",
+                                           summary="更正", reason="补充"))
+        article = self.contents.detail(source.id, "A")
+        with self.db.session() as session:
+            calls = []
+            event.listen(session.connection(), "before_cursor_execute", lambda *args: calls.append(args[2]))
+            summary, = decorate_summaries(session, [article], "A")
+            self.assertTrue(summary["has_correction"])
+            self.assertEqual(summary["new_commentary_count"], 1)
+            self.assertEqual(len(calls), 3)
+            for owner in ("B", None):
+                summary, = decorate_summaries(session, [article], owner)
+                self.assertFalse(summary["has_new_commentary"])
+                self.assertTrue(summary["has_correction"])
+
     def test_registered_media_requires_editorial_selection_and_the_current_owner(self):
         source = self.source()
         with self.db.session.begin() as session:

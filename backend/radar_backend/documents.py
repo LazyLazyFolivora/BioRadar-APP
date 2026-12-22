@@ -69,35 +69,23 @@ def decorate_summaries(session, items, owner=None):
     if not result:
         return result
     ids = [item["doc_id"] for item in result]
+    corrected = select(DocumentChange.id).where(
+        DocumentChange.content_id == Content.id, DocumentChange.kind == "correction"
+    ).exists()
     documents = {
         row.id: row
         for row in session.execute(
-            select(Content.id, Content.status, ContentRevision.document_json)
+            select(Content.id, Content.status, ContentRevision.document_json,
+                   DocumentReceipt.read_at, corrected.label("has_correction"))
             .join(ContentRevision, and_(ContentRevision.content_id == Content.id,
                                         ContentRevision.revision == Content.current_revision))
+            .outerjoin(DocumentReceipt, and_(DocumentReceipt.content_id == Content.id,
+                                             DocumentReceipt.user_id == owner))
             .where(Content.id.in_(ids))
         )
     }
-    receipts = (
-        {
-            content_id: read_at
-            for content_id, read_at in session.execute(
-                select(DocumentReceipt.content_id, DocumentReceipt.read_at).where(
-                    DocumentReceipt.content_id.in_(ids), DocumentReceipt.user_id == owner
-                )
-            )
-        }
-        if owner
-        else {}
-    )
-    changed = set(
-        session.scalars(select(DocumentChange.content_id).where(
-            DocumentChange.content_id.in_(ids), DocumentChange.kind == "correction"))
-    )
     from .media import summary_covers
-    from .reader_metadata import public_metadata
-
-    from .reader_metadata import verification
+    from .reader_metadata import public_metadata, verification
 
     # Also cover articles written before the status was projected.
     statuses = {}
@@ -115,10 +103,10 @@ def decorate_summaries(session, items, owner=None):
         item["cover_media_sha256"] = cover["sha256"] if cover else None
         item["cover_media"] = cover
         document = documents[content_id]
-        item.update(public_metadata(document.document_json or {}, receipts.get(content_id)))
+        item.update(public_metadata(document.document_json or {}, document.read_at))
         item["verify_status"] = verification(statuses.get(content_id, []))
         item["withdrawn"] = document.status == "withdrawn"
-        item["has_correction"] = content_id in changed
+        item["has_correction"] = document.has_correction
     return result
 
 
