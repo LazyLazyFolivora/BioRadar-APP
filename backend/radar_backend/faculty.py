@@ -63,6 +63,10 @@ class FacultyQuery(BaseModel):
     selected: list[UUID] = Field(default_factory=list, max_length=2)
 
 
+def _display_values(values):
+    return {key: amount / 100_000_000 for key, amount in values.items()}
+
+
 def dashboard(session, query, *, portraits=False):
     table = FacultySummary
     statement = select(table.id, table.name, table.department, table.majors,
@@ -78,8 +82,8 @@ def dashboard(session, query, *, portraits=False):
         rows.append(dict(id=key, name=name, department=dept, majors=subjects, values=values))
     # Compare unrounded ledger scores before searching names or paginating.
     selected = [str(i) for i in query.selected]
-    chosen = {r["id"]: dict(r, percentiles={}, radar_scores={}) for r in rows if r["id"] in selected}
-    _radar_metrics(chosen, rows)
+    start = (query.page - 1) * 20
+    matches, items, chosen = 0, [], {}
     metric = query.metric
     rows.sort(key=lambda r: (metric not in r["values"], -r["values"].get(metric, 0), r["name"], r["id"]))
     previous, rank = None, None
@@ -93,12 +97,15 @@ def dashboard(session, query, *, portraits=False):
         for key, amount in values.items():
             totals[key] = totals.get(key, 0) + amount
             maxima[key] = max(maxima.get(key, amount), amount)
-        row["values"] = {k: v / 100_000_000 for k, v in values.items()}
-        if row["id"] in chosen:
-            chosen[row["id"]].update(row)
-    matches = [row for row in rows if query.search in row["name"]]
-    start = (query.page - 1) * 20
-    items = matches[start:start + 20]
+        if row["id"] in selected:
+            chosen[row["id"]] = dict(row, percentiles={}, radar_scores={})
+        if query.search in row["name"]:
+            if start <= matches < start + 20:
+                items.append(row)
+            matches += 1
+    _radar_metrics(chosen, rows)
+    for row in [*items, *chosen.values()]:
+        row["values"] = _display_values(row["values"])
     targets = [*chosen.values(), *(items if portraits else [])]
     if targets:
         ids = {row["id"] for row in targets}
@@ -106,9 +113,8 @@ def dashboard(session, query, *, portraits=False):
         for row in targets:
             row["portrait"] = photos.get(row["id"])
     return dict(departments=sorted(departments), majors=sorted(majors), count=len(rows),
-                totals={k: v / 100_000_000 for k, v in totals.items()},
-                maxima={k: v / 100_000_000 for k, v in maxima.items()},
-                items=items, matches=len(matches),
+                totals=_display_values(totals), maxima=_display_values(maxima),
+                items=items, matches=matches,
                 selected=[chosen[i] for i in selected if i in chosen])
 
 

@@ -150,13 +150,22 @@ class FacultyTests(unittest.TestCase):
                 self.assertEqual(data["totals"]["achievement"], 231)
                 self.assertEqual(data["maxima"]["achievement"], 21)
             key = data["items"][0]["id"]
+            overlap = client.post(path, json={"selected": [key]}).json()["data"]
+            self.assertEqual(overlap["selected"][0]["rank"], 1)
+            self.assertEqual(overlap["selected"][0]["values"], {"achievement": 21})
+            self.assertEqual(overlap["items"], data["items"])
+            self.assertEqual(overlap["selected"][0]["portrait"], "photo")
             result = client.post(path, json={"selected": [key], "search": "教师01"}).json()["data"]
             self.assertEqual(result["selected"][0]["portrait"], "photo")
             self.assertEqual(result["items"][0]["rank"], 21)
             self.assertEqual(result["matches"], 1)
             self.assertEqual(client.post(path, json={"period": "2026"}).json()["data"]["count"], 0)
             self.assertEqual(client.post(path, json={"department": "其他"}).json()["data"]["count"], 0)
-            self.assertEqual(len(client.post(path, json={"page": 2}).json()["data"]["items"]), 2)
+            page = client.post(path, json={"page": 2, "selected": [key]}).json()["data"]
+            self.assertEqual([item["rank"] for item in page["items"]], [21, 22])
+            self.assertEqual(page["matches"], 22)
+            self.assertEqual(page["totals"], data["totals"])
+            self.assertEqual(page["selected"], overlap["selected"])
 
     def test_dismiss_one_notification_only_for_its_recipient(self):
         settings = self.settings.model_copy(update={"campus_login_enabled": True})
