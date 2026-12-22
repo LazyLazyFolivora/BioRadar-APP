@@ -714,6 +714,29 @@ function renderPulseHighlights(items) {
   $('pulseHighlightsCard').hidden = !!generatedFeed.column || !highlights.childElementCount;
 }
 
+// The native bridge downloads protected images before an <img> can use loading="lazy".
+const coverObserver = new IntersectionObserver(entries => {
+  for (const {target, isIntersecting} of entries) {
+    if (!isIntersecting || !target.isConnected || target.controller) continue;
+    coverObserver.unobserve(target);
+    target.controller = new AbortController();
+    void loadMedia(target, target.handle, target.caption, {
+      hideOnError: true, chartProof: target.chartProof, signal: target.controller.signal
+    });
+  }
+}, {rootMargin:'180px'});
+
+customElements.define('article-cover', class extends HTMLElement {
+  connectedCallback() {
+    if (!this.firstChild) coverObserver.observe(this);
+  }
+  disconnectedCallback() {
+    coverObserver.unobserve(this);
+    this.controller?.abort();
+    this.controller = null;
+  }
+});
+
 function generatedArticleCard(item, {column, searchPosition = 0} = {}) {
   const category = readerColumns[item.column_code];
   const selected = readerColumns[column];
@@ -721,9 +744,9 @@ function generatedArticleCard(item, {column, searchPosition = 0} = {}) {
   const chart = image?.kind === 'data_chart' && image.image_proof &&
     /^\/custom-topics\/charts\/[0-9a-f]{64}\.png$/.test(image.image_url);
   const handle = chart ? image.image_url : image?.handle || item.cover_media_sha256;
-  const cover = handle ? node('span', 'article-cover') : null;
-  if (cover) loadMedia(cover, handle, image?.caption || '来源配图',
-    { hideOnError: true, chartProof: chart && image.image_proof });
+  const cover = handle ? Object.assign(node('article-cover', 'article-cover'), {
+    handle, caption: image?.caption || '来源配图', chartProof: chart && image.image_proof
+  }) : null;
   const open = button('', () => {
     if (searchPosition) closeSearch();
     openGeneratedArticle(item.doc_id || item.id, item.doc_type === 'report' || item.kind === 'topic_report');
@@ -802,6 +825,7 @@ function closeContentPanel() {
   stopContentRefresh();
   nextSerial('content');
   closeLayer('contentOverlay');
+  $('contentBody').replaceChildren();
   if (wasOpen && mobileApi.contentBackend) {
     if (state.tab === 'pulse' && !readBrief) void renderGeneratedFeed();
     if (state.tab === 'topics') void renderReports();

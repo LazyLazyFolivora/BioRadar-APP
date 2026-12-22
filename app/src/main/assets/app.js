@@ -1756,7 +1756,7 @@ function renderObjectLayer(layer, coverage = null) {
   $('objPageBody').replaceChildren(...[head, coverage, ...[section].flat(), objectGraph(data.one_hop_graph)].filter(Boolean));
 }
 
-async function loadMedia(target, key, title, { hideOnError = false, chartProof = null } = {}) {
+async function loadMedia(target, key, title, { hideOnError = false, chartProof = null, signal } = {}) {
   function unavailable() {
     if (hideOnError) (target.closest('figure') || target).remove();
     else target.replaceChildren(node('div', 'inline-status', '原图暂不可用。'));
@@ -1764,8 +1764,9 @@ async function loadMedia(target, key, title, { hideOnError = false, chartProof =
   try {
     const link = !chartProof && mobileApi.linkedImageUrl(key);
     const src = link || (chartProof
-      ? await mobileApi.request(key,{params:{proof:chartProof}})
-      : await mobileApi.request('/media/' + encodeURIComponent(key)));
+      ? await mobileApi.request(key,{params:{proof:chartProof}, signal})
+      : await mobileApi.request('/media/' + encodeURIComponent(key), {signal}));
+    if (signal?.aborted) return;
     if (!link && (typeof src !== 'string' || !src.startsWith('data:image/'))) return unavailable();
     const image = node('img', 'source-image');
     image.loading = 'lazy';
@@ -1774,7 +1775,7 @@ async function loadMedia(target, key, title, { hideOnError = false, chartProof =
     image.addEventListener('error', unavailable);
     image.src = src;
     target.replaceChildren(image);
-  } catch { unavailable(); }
+  } catch { if (!signal?.aborted) unavailable(); }
 }
 async function openProvenance(id, proof, calendarRecord) {
   if (!id) return;

@@ -430,7 +430,8 @@ def verify_pinned_topic(page):
         result:{answer_blocks:[]}, main_card_seqs:seqs, related_articles:{
           items:seqs.map((seq,i)=>({id:'card-'+seq, title:'关联文章 '+seq, upstream_seq:seq,
             cover_media:i===0 ? {kind:'data_chart',image_url:'/custom-topics/charts/'+'a'.repeat(64)+'.png',
-              image_proof:'signed'} : i===1 ? {kind:'original_media',handle:'m-12'} : null})),
+              image_proof:'signed'} : i===1 ? {kind:'original_media',handle:'m-12'} :
+              i===35 ? {kind:'original_media',handle:'m-36'} : null})),
           next_offset:null}};
       window.topicImages=[];
       mobileApi.linkedImageUrl=()=>null;
@@ -446,6 +447,10 @@ def verify_pinned_topic(page):
           ]}});
         });
         if (path==='/custom-topics/multi_target' && options.params.article_offset===0) return Promise.resolve({data:multi});
+        if (path==='/media/m-36') {
+          window.lastCoverSignal=options.signal;
+          return new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>reject(Error('cancelled'))));
+        }
         if (path==='/media/m-12' || (path.startsWith('/custom-topics/charts/') && options.params.proof==='signed')) {
           window.topicImages.push(path);
           return Promise.resolve('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
@@ -464,10 +469,15 @@ def verify_pinned_topic(page):
     cards.first.wait_for()
     assert cards.count() == 36
     assert cards.first.get_attribute('aria-label') == '关联文章 9649'
+    page.locator('#contentBody .article-cover img').nth(1).wait_for()
     assert page.locator('#contentBody .article-cover img').count() == 2
     assert page.evaluate('topicImages.length') == 2
     assert not page.get_by_text('查看已发布的关联文章', exact=True).count()
+    assert page.evaluate("!window.lastCoverSignal")
+    cards.last.scroll_into_view_if_needed()
+    page.wait_for_function("() => !!window.lastCoverSignal")
     page.evaluate('closeContentPanel()')
+    assert page.evaluate("lastCoverSignal.aborted")
     page.evaluate('showOfficial()')
     assert directory.all_text_contents() == ['多靶标前沿追踪', '罕见病监管动态']
     assert pinned.bounding_box()['y'] == top
