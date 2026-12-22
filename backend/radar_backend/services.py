@@ -70,6 +70,14 @@ def job_history_views(session, owner, limit, kind=None, include_result=False):
         for row in session.execute(summary).mappings()]
 
 
+def summary_columns():
+    return load_only(
+        ContentRevision.content_id, ContentRevision.revision, ContentRevision.title,
+        ContentRevision.summary, ContentRevision.subject_tags, ContentRevision.as_of_date,
+        raiseload=True,
+    )
+
+
 def article_summary(content: Content, revision: ContentRevision) -> ArticleSummary:
     return ArticleSummary(
         id=content.id,
@@ -400,8 +408,7 @@ class ContentService:
         ).subquery()
         query = (
             select(Content, ContentRevision, ranked.c.score)
-            .options(load_only(ContentRevision.content_id, ContentRevision.revision, ContentRevision.title,
-                               ContentRevision.summary, ContentRevision.subject_tags, ContentRevision.as_of_date))
+            .options(summary_columns())
             .join(
                 ContentRevision,
                 and_(

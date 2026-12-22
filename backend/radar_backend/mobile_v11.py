@@ -19,7 +19,7 @@ from .documents import decorate_summaries, document_lines, export_docx, local_ti
 from .navigation import COLUMN_CODES, HOME_COLUMNS, local_official_topic
 from .profile_fields import normalize_affiliations
 from .schemas import Envelope
-from .services import article_summary, visible
+from .services import article_summary, summary_columns, visible
 from .storage import (
     CalendarFollow,
     Content,
@@ -510,7 +510,7 @@ def mobile_router(db, config, contents, topics):
                 return Envelope(data={"items": [], "has_more": False})
             query = (public_briefs(owner).where(Content.id != str(doc_id), column == original[0])
                      .order_by(Content.published_at.desc(), Content.id.desc()))
-            rows = session.execute(query.offset((page - 1) * 5).limit(6)).all()
+            rows = session.execute(query.options(summary_columns()).offset((page - 1) * 5).limit(6)).all()
             items = decorate_summaries(session, [article_summary(c, rev) for c, rev in rows[:5]], owner)
             return Envelope(data={"items": items, "has_more": len(rows) > 5, "reason": "同栏目"})
 
@@ -529,13 +529,14 @@ def mobile_router(db, config, contents, topics):
                       .group_by(ReaderAction.content_id).subquery())
             rows = session.execute(
                 week.outerjoin(scores, scores.c.content_id == Content.id)
+                .options(summary_columns())
                 .order_by(scores.c.likes.desc().nullslast(), Content.published_at.desc(), Content.id.desc())
                 .limit(10)
             ).all()
-            items = decorate_summaries(session, [article_summary(c, rev) for c, rev in rows], owner)
+            items = decorate_summaries(session, [article_summary(c, rev) for c, rev in rows[:5]], owner)
             terms = list(dict.fromkeys(tag for _, rev in rows for tag in rev.subject_tags
                                        if isinstance(tag, str) and 1 < len(tag) <= 24))
-        return Envelope(data={"items": items[:5], "terms": terms[:12],
+        return Envelope(data={"items": items, "terms": terms[:12],
                               "weekly_counts": {k: v for k, v in counts.items() if k},
                               "updated_at": end.isoformat(), "ranking": "近七天公开快讯按点赞数、发布时间排序"})
 

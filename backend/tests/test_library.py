@@ -877,6 +877,40 @@ class LibraryTests(unittest.TestCase):
                 session.get(Content, article.id).status = "withdrawn"
             self.assertEqual(client.get(link).status_code, 410)
 
+    def test_discovery_and_related_use_summaries_but_keep_all_terms(self):
+        from test_hosted_v134 import token
+
+        with self.db.session.begin() as session:
+            for i in range(7):
+                article = Content(kind="brief", source="platform", requested_at=now(),
+                                  published_at=now() - timedelta(minutes=i+1), dedupe_key=f"news-{i}")
+                session.add(article)
+                session.flush()
+                session.add(ContentRevision(content_id=article.id, revision=1, title=f"标题{i}", summary="摘要",
+                                            body="正文", subject_tags=[f"标签{i}"], sections_json=[],
+                                            document_json={"column_code": "clinical"}))
+        queries = []
+
+        def capture(conn, cursor, statement, *args):
+            if "content_revisions.body" in statement:
+                queries.append(statement)
+
+        with TestClient(create_app(self.settings, self.db), base_url="https://testserver") as client:
+            client.headers["Authorization"] = token(self.settings, "A")
+            sa.event.listen(self.db.engine, "before_cursor_execute", capture)
+            try:
+                data = client.get("/api/v1/mobile/discovery").json()["data"]
+                self.assertEqual([item["title"] for item in data["items"]], [f"标题{i}" for i in range(5)])
+                self.assertEqual(data["terms"], [f"标签{i}" for i in range(7)])
+                path = "/api/v1/mobile/docs/" + data["items"][0]["doc_id"] + "/related"
+                related = client.get(path).json()["data"]
+                self.assertTrue(related["has_more"])
+                self.assertEqual([item["title"] for item in related["items"]], [f"标题{i}" for i in range(1, 6)])
+                self.assertEqual(client.get(path + "?page=2").json()["data"]["items"][0]["title"], "标题6")
+            finally:
+                sa.event.remove(self.db.engine, "before_cursor_execute", capture)
+        self.assertFalse(queries)
+
     def test_reader_actions(self):
         article = self.source()
         base = "/api/v1/mobile"

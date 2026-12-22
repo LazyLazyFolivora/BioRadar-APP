@@ -371,7 +371,7 @@ def public_topic_articles(db, config, owner, seqs, offset):
     """Resolve the public topic's reading order against current platform articles."""
     from .documents import decorate_summaries, receive_many
     from .media import visual_images
-    from .services import article_summary
+    from .services import article_summary, summary_columns
     from .storage import Content, ContentCitation, ContentRevision, now
     from .sync import upstream_namespace
 
@@ -405,17 +405,18 @@ def public_topic_articles(db, config, owner, seqs, offset):
         ids = list(selected)[offset:offset + 100]
         receive_many(session, owner, ids)
         rows = session.execute(
-            query.add_columns(Content, ContentRevision, snapshot["app_blocks"])
+            query.add_columns(Content, ContentRevision, snapshot["app_blocks"], ContentRevision.document_json["direct_card"])
+            .options(summary_columns())
             .join_from(Content, ContentRevision, (ContentRevision.content_id == Content.id)
                        & (ContentRevision.revision == Content.current_revision))
             .where(Content.id.in_(ids))
         )
         summaries, covers = {}, {}
-        for number, doc_id, content, revision, blocks in rows:
+        for number, doc_id, content, revision, blocks, direct_card in rows:
             if int(number) != selected[doc_id]:
                 continue
             summaries[doc_id] = article_summary(content, revision)
-            if (revision.document_json or {}).get("direct_card"):
+            if direct_card:
                 image = next(visual_images({"app_blocks": blocks}), None)
                 if image:
                     covers[doc_id] = image

@@ -3,7 +3,7 @@ from sqlalchemy import and_, or_, select, text
 from sqlalchemy.orm import load_only
 
 from .documents import decorate_summaries
-from .services import article_summary, readable_platform_content, topic_view, visible
+from .services import article_summary, readable_platform_content, summary_columns, topic_view, visible
 from .storage import Content, ContentReuse, ContentRevision, GenerationJob, Topic, UserContentReview, now
 
 
@@ -14,9 +14,7 @@ def latest_reports(session, ids, readable):
     query = (select(Content, ContentRevision)
         .join(ContentRevision, and_(Content.id == ContentRevision.content_id,
                                     Content.current_revision == ContentRevision.revision))
-        .options(load_only(ContentRevision.content_id, ContentRevision.revision, ContentRevision.title,
-                           ContentRevision.summary, ContentRevision.as_of_date, ContentRevision.subject_tags,
-                           raiseload=True))
+        .options(summary_columns())
         .where(Content.topic_id.in_(ids), *readable)
         .distinct(Content.topic_id)
         .order_by(Content.topic_id, Content.requested_at.desc(), Content.id.desc()))
