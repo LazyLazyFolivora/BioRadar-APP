@@ -285,6 +285,50 @@ def verify_keyword_search(page, output):
         page.evaluate('window.openGeneratedArticle = window.originalOpen; delete window.originalOpen; delete window.openedResult; closeSearch()')
 
 
+def verify_search_retry_and_pagination(page):
+    result = page.evaluate("""async () => {
+      const original = mobileApi.request;
+      const calls = {objects:0, local:0, offsets:[]};
+      let finishPage;
+      const duplicate = {id:'same', kind:'card', title:'重复卡片'};
+      mobileApi.request = async (path, options={}) => {
+        if (path==='/objects/search') {
+          if (++calls.objects===1) throw Error('offline');
+          return {data:{items:[]}};
+        }
+        if (path!=='/search') return original(path,options);
+        if (options.params.scope==='local') {
+          if (++calls.local===1) throw Error('offline');
+          return {data:{items:[duplicate]}};
+        }
+        calls.offsets.push(options.params.offset);
+        if (!options.params.offset) return {data:{items:[duplicate], has_more:true}};
+        return new Promise(resolve => {
+          finishPage = () => resolve({data:{items:[duplicate,{id:'other',title:'第二页'}]}});
+        });
+      };
+      try {
+        openSearch();
+        $('searchInput').value='ADC';
+        await submitSearch(null, 'cards');
+        const target=$('searchResults'), tail=target.querySelector('list-tail');
+        const loading=tail.load();
+        const retries=target.querySelectorAll('.notice button');
+        retries.forEach(button=>button.click());
+        await Promise.resolve();
+        const preserved=tail.isConnected;
+        finishPage();
+        await loading;
+        return {calls, preserved, titles:[...target.querySelectorAll('.search-entry .content-title')].map(el=>el.textContent)};
+      } finally {
+        mobileApi.request=original;
+        closeSearch();
+      }
+    }""")
+    assert result["calls"] == {"objects": 2, "local": 2, "offsets": [0, 20]}, result
+    assert result["preserved"] and result["titles"] == ["重复卡片", "第二页"], result
+
+
 def verify_home_evidence(page):
     page.evaluate("""async () => {
       switchTab('pulse');
@@ -2293,6 +2337,7 @@ def main():
             verify_citation_folding(page)
             verify_ask_reconnect(page)
             verify_keyword_search(page, output)
+            verify_search_retry_and_pagination(page)
             verify_notifications(page)
             verify_notification_paging(page)
             verify_schedule(page)

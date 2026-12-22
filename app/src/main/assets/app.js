@@ -1568,10 +1568,12 @@ function submitSearch(event, scope = $('searchScopes').querySelector('.active')?
   }, 'text-button search-ask');
   const contentBackend = mobileApi.contentBackend;
   target.replaceChildren(...(contentBackend ? [objects, local, remote, ask] : [objects]));
-  if (scope === 'cards' || !contentBackend) {
-    objects.append(notice('正在搜索对象…'));
-    mobileApi.request('/objects/search', {params: {...state.scope, q, limit: 5}}).then(response => {
-      if (!current('search', serial)) return;
+  const active = () => current('search', serial);
+  async function loadObjects() {
+    objects.replaceChildren(notice('正在搜索对象…'));
+    try {
+      const response = await mobileApi.request('/objects/search', {params: {...state.scope, q, limit: 5}});
+      if (!active()) return;
       const rows = list(response.data?.items || response.data?.candidates).map(item => {
         const detail = button(item.name || item.object_id, () => {
           if (item.tag_id) return openTagPage(item.tag_id);
@@ -1582,64 +1584,66 @@ function submitSearch(event, scope = $('searchScopes').querySelector('.active')?
       });
       objects.replaceChildren(...(rows.length ? [node('h2', '', '直达对象'), ...rows]
         : contentBackend ? [] : [overlapStatus(response) || notice('没有匹配的对象。')]));
-    }).catch(error => {
-      if (current('search', serial)) objects.replaceChildren(
-        notice(contentBackend ? '对象直达暂不可用。' : message(error), '', () => submitSearch(null, scope)));
-    });
+    } catch (error) {
+      if (active()) objects.replaceChildren(
+        notice(contentBackend ? '对象直达暂不可用。' : message(error), '', loadObjects));
+    }
   }
+  if (scope === 'cards' || !contentBackend) void loadObjects();
   if (!contentBackend) return;
 
-  const upstreamRows = new Map();
   const localCards = new Set();
+  const remoteEntries = new Map();
   const remoteTitle = scope === 'archive' ? '历史原件' : '上游卡片';
   const remoteBody = node('div');
   remote.append(node('h2', '', remoteTitle), remoteBody);
-  let hasMore = false;
-  let nextOffset = 0;
-  let remoteFailure = false;
-  function renderRemote() {
-    const rows = [...upstreamRows.values()].filter(item => !localCards.has(item.id)).map(searchEntry);
-    remoteBody.replaceChildren(...rows);
-    if (remoteFailure) remoteBody.append(notice('上游搜索暂不可用。', '', () => loadRemote(nextOffset)));
-    else if (hasMore) remoteBody.append(listTail(nextOffset, async offset => {
-      const {data} = await mobileApi.request('/search', {params:{q,scope,offset,limit:20}});
-      const items = list(data.items).filter(item => !upstreamRows.has(item.id));
-      items.forEach(item => upstreamRows.set(item.id,item));
-      nextOffset = offset+20;
-      hasMore = data.has_more && items.length > 0;
-      return {items, next:hasMore ? nextOffset : null};
-    }, item => localCards.has(item.id) ? null : searchEntry(item), () => current('search',serial)));
-    else if (!rows.length) remoteBody.append(notice('没有更多匹配结果。'));
-  }
-  async function loadRemote(offset) {
-    remoteBody.querySelectorAll('button').forEach(control => { control.disabled = true; });
-    remoteBody.append(notice('正在搜索' + remoteTitle + '…'));
-    try {
-      const response = await mobileApi.request('/search', {params:{q, scope, offset, limit:20}});
-      if (!current('search', serial)) return;
-      list(response.data?.items).forEach(item => upstreamRows.set(item.id, item));
-      hasMore = response.data?.has_more === true;
-      nextOffset = offset + 20;
-      remoteFailure = false;
-    } catch {
-      if (!current('search', serial)) return;
-      remoteFailure = true;
-    }
-    renderRemote();
-  }
 
-  const remoteWork = loadRemote(0);
-  if (scope === 'archive') return remoteWork;
-  local.append(node('h2', '', '应用内内容'), notice('正在搜索应用内内容…'));
-  mobileApi.request('/search', {params:{q, scope:'local', limit:20}}).then(response => {
-    if (!current('search', serial)) return;
-    const items = list(response.data?.items);
-    items.filter(item => item.kind === 'card').forEach(item => localCards.add(item.id));
-    local.replaceChildren(node('h2', '', '应用内内容'), ...(items.length ? items.map(searchEntry) : [notice('应用内没有匹配内容。')]));
-    if (upstreamRows.size) renderRemote();
-  }).catch(() => {
-    if (current('search', serial)) local.replaceChildren(notice('应用内搜索暂不可用。', '', () => submitSearch(null, scope)));
-  });
+  async function fetchRemote(offset) {
+    const {data} = await mobileApi.request('/search', {params:{q, scope, offset, limit:20}});
+    const items = list(data.items).filter(item => !remoteEntries.has(item.id));
+    return {items, next: data.has_more && items.length ? offset + 20 : null};
+  }
+  function remoteEntry(item) {
+    if (remoteEntries.has(item.id)) return null;
+    const entry = localCards.has(item.id) ? null : searchEntry(item);
+    remoteEntries.set(item.id, entry);
+    return entry;
+  }
+  function showRemoteEmpty() {
+    if (!remoteBody.hasChildNodes()) remoteBody.append(notice('没有更多匹配结果。'));
+  }
+  async function loadRemote() {
+    remoteBody.replaceChildren(notice('正在搜索' + remoteTitle + '…'));
+    try {
+      const {items, next} = await fetchRemote(0);
+      if (!active()) return;
+      const tail = listTail(next, fetchRemote, remoteEntry, active);
+      remoteBody.replaceChildren(...[...items.map(remoteEntry), tail].filter(Boolean));
+      showRemoteEmpty();
+    } catch {
+      if (active()) remoteBody.replaceChildren(notice('上游搜索暂不可用。', '', loadRemote));
+    }
+  }
+  async function loadLocal() {
+    local.replaceChildren(node('h2', '', '应用内内容'), notice('正在搜索应用内内容…'));
+    try {
+      const {data} = await mobileApi.request('/search', {params:{q, scope:'local', limit:20}});
+      if (!active()) return;
+      const items = list(data.items);
+      local.replaceChildren(node('h2', '', '应用内内容'), ...(items.length ? items.map(searchEntry) : [notice('应用内没有匹配内容。')]));
+      // Keep the existing pagination observer and any in-flight page request.
+      for (const item of items) {
+        if (item.kind !== 'card') continue;
+        localCards.add(item.id);
+        remoteEntries.get(item.id)?.remove();
+      }
+      showRemoteEmpty();
+    } catch {
+      if (active()) local.replaceChildren(notice('应用内搜索暂不可用。', '', loadLocal));
+    }
+  }
+  if (scope !== 'archive') void loadLocal();
+  return loadRemote();
 }
 async function openObjectPage(id) {
   if (!id) return;
