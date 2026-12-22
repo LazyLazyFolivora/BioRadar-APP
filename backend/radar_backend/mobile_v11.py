@@ -561,7 +561,8 @@ def mobile_router(db, config, contents, topics):
         key = {"user_id": owner, "action": action_type, "content_id": str(doc_id)}
         with db.session.begin() as session:
             if payload.enabled:
-                if not session.scalar(readable(owner).where(Content.id == str(doc_id)).with_for_update(read=True)):
+                if not session.scalar(readable(owner).with_only_columns(Content.id)
+                                      .where(Content.id == str(doc_id)).with_for_update(read=True)):
                     raise HTTPException(404, "内容不存在或无权访问")
                 changed = session.scalar(insert(ReaderAction).values(**key).on_conflict_do_nothing().returning(ReaderAction.content_id))
             else:
@@ -575,6 +576,7 @@ def mobile_router(db, config, contents, topics):
     def reading(kind: Literal["favorites", "likes", "history"], owner: User,
                 page: int = Query(1, ge=1, le=10000), limit: int = Query(20, ge=1, le=50)):
         query = (readable(owner).add_columns(ContentRevision, ReaderAction.updated_at)
+                 .options(summary_columns())
                  .join(ReaderAction, ReaderAction.content_id == Content.id)
                  .join(ContentRevision, (ContentRevision.content_id == Content.id)
                        & (ContentRevision.revision == Content.current_revision))

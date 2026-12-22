@@ -15,7 +15,8 @@ def local_search(db, settings, owner, query, column, topic, limit):
     def text(field):
         return field.icontains(query, autoescape=True)
     articles = (
-        select(Content, ContentRevision)
+        select(Content.kind, Content.id, ContentRevision.title, ContentRevision.summary, Content.published_at)
+        .select_from(Content)
         .join(ContentRevision, (ContentRevision.content_id == Content.id)
               & (ContentRevision.revision == Content.current_revision))
         .where(
@@ -54,12 +55,9 @@ def local_search(db, settings, owner, query, column, topic, limit):
     if topic:
         cards = cards.where(payload["topic_id"].as_string() == topic)
     with db.session() as session:
-        results = [{
-            "kind": row.kind, "id": row.id, "title": revision.title, "summary": revision.summary,
-            "published_at": row.published_at,
-        } for row, revision in session.execute(
+        results = [dict(row) for row in session.execute(
             articles.order_by(Content.published_at.desc().nullslast(), Content.id).limit(limit)
-        )]
+        ).mappings()]
         results.extend(card_result(card) for card in session.scalars(
             cards.order_by(UpstreamCardState.event_time.desc().nullslast(), UpstreamCardState.card_id).limit(limit)
         ))

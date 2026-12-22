@@ -911,6 +911,32 @@ class LibraryTests(unittest.TestCase):
                 sa.event.remove(self.db.engine, "before_cursor_execute", capture)
         self.assertFalse(queries)
 
+    def test_search_and_saved_lists_match_body_without_loading_it(self):
+        from radar_backend.storage import ReaderAction
+        from test_hosted_v134 import token
+
+        article = self.source()
+        kinds = ("favorites", "likes", "history")
+        with self.db.session.begin() as session:
+            for kind in kinds:
+                session.add(ReaderAction(user_id="A", content_id=article.id, action=kind))
+
+        def check_projection(conn, cursor, statement, *args):
+            self.assertNotIn("content_revisions.body", statement.partition("FROM")[0])
+
+        with TestClient(create_app(self.settings, self.db), base_url="https://testserver") as client:
+            client.headers["Authorization"] = token(self.settings, "A")
+            sa.event.listen(self.db.engine, "before_cursor_execute", check_projection)
+            try:
+                for kind in kinds:
+                    data = client.get("/api/v1/mobile/me/reading/" + kind).json()["data"]
+                    self.assertEqual([item["doc_id"] for item in data["items"]], [article.id])
+                    self.assertTrue(data["items"][0]["saved_at"])
+                result = client.get("/api/v1/mobile/search", params={"q": "正文", "scope": "local"})
+                self.assertEqual(result.json()["data"]["items"][0]["id"], article.id)
+            finally:
+                sa.event.remove(self.db.engine, "before_cursor_execute", check_projection)
+
     def test_reader_actions(self):
         article = self.source()
         base = "/api/v1/mobile"
