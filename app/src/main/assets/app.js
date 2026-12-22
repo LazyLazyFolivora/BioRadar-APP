@@ -183,6 +183,7 @@ function fallbackEmpty(envelope, label = '暂无数据。') { return envelope.st
 
 function switchTab(tab, board) {
   if (!$('tab-' + tab)) return;
+  if (state.tab === 'pulse' && tab !== 'pulse') stopGeneratedFeed();
   if (state.tab === 'topics' && tab !== 'topics') {
     nextSerial('topics');
     stopTopicRefresh();
@@ -1959,7 +1960,7 @@ function refreshConnection(targetTab = 'pulse') {
   loadDiscovery();
   if (mobileApi.readerActions) syncReaderProfile().catch(() => toast('个人资料同步失败，暂时显示本机记录'));
   resetInAppNotifications();
-  for (const channel of ['scope', 'pulse', 'generated-feed', 'topics', 'calendar', 'radar', 'search', 'object', 'provenance', 'recipe']) {
+  for (const channel of ['scope', 'pulse', 'topics', 'calendar', 'radar', 'search', 'object', 'provenance', 'recipe']) {
     nextSerial(channel);
   }
   state.scopeOptions = null;
@@ -1985,7 +1986,7 @@ function refreshConnection(targetTab = 'pulse') {
   if (mobileApi.backendDemo) $('environmentBadge').textContent += ' · 合成测试数据';
   document.body.classList.toggle('content-backend', mobileApi.contentBackend);
   nextSerial('content');
-  nextSerial('generated-feed');
+  stopGeneratedFeed();
   if ($('contentOverlay')) closeContentPanel();
   selectFeedColumn();
   $('pulseSubTabs').hidden = false;

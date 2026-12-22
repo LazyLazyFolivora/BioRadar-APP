@@ -562,10 +562,15 @@ setInterval(refreshInAppNotifications, 15000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshInAppNotifications(); });
 
 let homeViews, readingTimer;
-function sendActivity(doc_id,kind,dwell_ms) {
-  if (!mobileApi.connected || mobileApi.demo || !doc_id) return;
-  const event={event_id:requestUuid(),doc_id,kind,dwell_ms};
-  void mobileApi.request('/me/events',{body:{events:[event]}}).catch(()=>console.warn('未能记录阅读行为'));
+function sendActivities(ids, kind, dwell_ms) {
+  if (!mobileApi.connected || mobileApi.demo) return;
+  for (let i = 0; i < ids.length; i += 50) {
+    const events = ids.slice(i, i + 50).map(doc_id => ({event_id:requestUuid(), doc_id, kind, dwell_ms}));
+    void mobileApi.request('/me/events', {body:{events}}).catch(() => console.warn('未能记录阅读行为'));
+  }
+}
+function sendActivity(id, kind, dwell_ms) {
+  if (id) sendActivities([id], kind, dwell_ms);
 }
 function finishReading() {
   if (!readingTimer) return;
@@ -577,14 +582,18 @@ function finishReading() {
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden) finishReading();
   else if ($('contentOverlay').classList.contains('open')) {
-    const id=$('contentBody').querySelector('[data-document-id]')?.dataset.documentId;
+    const id=$('contentBody').querySelector('[data-document-id]:not(.withdrawn-document)')?.dataset.documentId;
     if (id) readingTimer={id,start:performance.now(),account:mobileApi.accountId};
   }
 });
-async function renderGeneratedFeed() {
+function stopGeneratedFeed() {
   homeViews?.disconnect();
   homeViews = null;
-  const serial = nextSerial('generated-feed');
+  return nextSerial('generated-feed');
+}
+async function renderGeneratedFeed() {
+  if (state.tab !== 'pulse') return;
+  const serial = stopGeneratedFeed();
   const target = $('pulseSignalList');
   const columns = Object.entries(readerColumns).map(([column_code, label]) => ({
     column_code, label, labels: mobileApi.homeColumns?.find(item => item.column_code === column_code)?.labels
@@ -647,11 +656,15 @@ async function renderGeneratedFeed() {
       return row;
     }
     if (window.IntersectionObserver && mobileApi.connected && !mobileApi.demo) {
-      homeViews = new IntersectionObserver((entries,observer)=>{
-        for(const entry of entries) if(entry.intersectionRatio>=0.5 && !document.hidden && current('generated-feed',serial)) {
+      homeViews = new IntersectionObserver((entries, observer) => {
+        if (document.hidden || !current('generated-feed', serial)) return;
+        const ids = [];
+        for (const entry of entries) {
+          if (entry.intersectionRatio < 0.5) continue;
           observer.unobserve(entry.target);
-          sendActivity(entry.target.dataset.impressionId,'impression');
+          ids.push(entry.target.dataset.impressionId);
         }
+        sendActivities(ids, 'impression');
       },{threshold:0.5});
     }
     const tail = listTail(feed.data?.next_cursor, async cursor => {
@@ -772,12 +785,14 @@ function openContentPanel(title) {
 function closeContentPanel() {
   finishReading();
   const wasOpen = $('contentOverlay').classList.contains('open');
+  const readBrief = $('contentOverlay').classList.contains('brief-detail') &&
+    $('contentBody').querySelector('.reader-article:not(.withdrawn-document)');
   readerTrail = []; readerRoutePending = false;
   stopContentRefresh();
   nextSerial('content');
   closeLayer('contentOverlay');
   if (wasOpen && mobileApi.contentBackend) {
-    if (state.tab === 'pulse') void renderGeneratedFeed();
+    if (state.tab === 'pulse' && !readBrief) void renderGeneratedFeed();
     if (state.tab === 'topics') void renderReports();
   }
 }

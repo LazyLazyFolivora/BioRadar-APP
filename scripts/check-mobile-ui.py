@@ -299,6 +299,7 @@ def verify_home_evidence(page):
     assert page.evaluate("lastFeedParams.cursor==='opaque' && lastFeedParams.column==='pharmacy' && !('page' in lastFeedParams)")
     assert rows.count() == 21 and page.evaluate("appBody.scrollTop>0 && moreCalls===2")
     assert page.locator('#pulseSignalList list-tail').inner_text() == '已全部加载'
+    feed_scroll = page.locator('#appBody').evaluate('el => el.scrollTop')
     page.evaluate("openGeneratedArticle('evidence')")
     assert page.locator('#contentBody .content-paragraph').first.inner_text()=='纯净正文。'
     prose = page.locator('.reader-article .content-paragraph')
@@ -331,6 +332,9 @@ def verify_home_evidence(page):
     assert evidence.evaluate('el => el.scrollTop === 0')
     evidence.evaluate('el => el.scrollTop = el.scrollHeight')
     assert page.evaluate('window.bioBack()') and not evidence.count() and trigger.is_visible()
+    assert page.evaluate('window.bioBack()')
+    assert rows.count() == 21 and page.evaluate("lastFeedParams.cursor==='opaque'")
+    assert page.locator('#appBody').evaluate('el => el.scrollTop') == feed_scroll
     page.evaluate("Object.defineProperty(mobileApi,'readerActions',{get:()=>true,configurable:true});void 0")
     page.evaluate("openGeneratedArticle('another')")
     related = page.locator('#contentBody .article-related')
@@ -1583,9 +1587,49 @@ def verify_article_images(page, output):
     page.evaluate('closeContentPanel()')
 
 
+def verify_feed_events(page):
+    page.evaluate(FIXTURES)
+    result = page.evaluate("""async () => {
+      switchTab('pulse');
+      const original=mobileApi.request, Observer=window.IntersectionObserver, batches=[];
+      Object.defineProperty(mobileApi,'demo',{get:()=>false, configurable:true});
+      let stopped=false;
+      window.IntersectionObserver=class {
+        constructor(callback) { this.fire=entries=>callback(entries,this); }
+        observe() {}
+        unobserve() {}
+        disconnect() { stopped=true; }
+      };
+      try {
+        mobileApi.request=async(path,opts={})=>{
+          if(path==='/feed')return {data:{items:[{id:'test',title:'阅读测试'}]}};
+          if(path==='/me/events'){batches.push(opts.body.events);return {data:{}};}
+          return original(path,opts);
+        };
+        await renderGeneratedFeed();
+        const observer=homeViews;
+        const entries=Array.from({length:52},(_,i)=>({
+          target:{dataset:{impressionId:'item-'+i}},intersectionRatio:i===0?0.4:0.5
+        }));
+        observer.fire(entries);
+        switchTab('profile');
+        observer.fire(entries);
+        return {stopped, sizes:batches.map(b=>b.length), ids:batches.flat().map(e=>e.doc_id),
+          valid:batches.flat().every(e=>e.kind==='impression' && e.event_id)};
+      } finally {
+        window.IntersectionObserver=Observer;
+        mobileApi.request=original;
+      }
+    }""")
+    assert result["stopped"] and result["valid"] and result["sizes"] == [50, 1]
+    assert result["ids"] == [f"item-{i}" for i in range(1, 52)]
+    page.reload()
+
+
 def verify_late_root_response(page):
     page.evaluate(FIXTURES)
     page.evaluate("""() => {
+      switchTab('pulse');
       window.rootJobCalls=0;window.releaseFeed=null;
       const original=mobileApi.request;
       mobileApi.request=async(path,options={})=>{
@@ -1594,11 +1638,12 @@ def verify_late_root_response(page):
           latest_job:{job_id:'pending-report',status:rootJobCalls>=3?'failed':'queued'}}]}};}
         return original(path,options);
       };
-      void renderGeneratedFeed();
+      window.pendingFeed = renderGeneratedFeed();
       state.topicView='mine';switchTab('topics');
     }""")
     page.wait_for_function('() => rootJobCalls>=2 && releaseFeed!==null')
-    page.evaluate('releaseFeed()')
+    page.evaluate('async () => { releaseFeed(); await pendingFeed; }')
+    assert page.evaluate("homeViews === null && $('pulseSignalList').innerText.includes('加载快讯')")
     page.wait_for_function('() => rootJobCalls>=3', timeout=12000)
     page.get_by_role('button', name='重试生成', exact=True).wait_for()
 
@@ -2231,6 +2276,7 @@ def main():
             verify_schedule(page)
             verify_anonymous_navigation(page)
             verify_article_images(page, output)
+            verify_feed_events(page)
             verify_late_root_response(page)
             verify_processing(page, output)
             verify_account_reading(page, output)
