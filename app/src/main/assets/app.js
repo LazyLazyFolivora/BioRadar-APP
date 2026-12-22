@@ -183,6 +183,10 @@ function fallbackEmpty(envelope, label = '暂无数据。') { return envelope.st
 
 function switchTab(tab, board) {
   if (!$('tab-' + tab)) return;
+  if (state.tab === 'topics' && tab !== 'topics') {
+    nextSerial('topics');
+    stopTopicRefresh();
+  }
   closeScopePanel();
   if (tab === 'pulse' && state.tab !== 'pulse') selectFeedColumn();
   state.tab = tab;

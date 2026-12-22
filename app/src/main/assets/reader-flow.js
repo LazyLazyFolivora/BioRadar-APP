@@ -170,6 +170,10 @@ async function openMySubscriptions(kind='brief', offset=0){
 }
 
 let rootProgressCleanup=null;
+function stopTopicRefresh() {
+  rootProgressCleanup?.();
+  rootProgressCleanup = null;
+}
 function hostedJobKey() {
   return 'hostedTopicJobs:' + mobileApi.serverOrigin + ':' + mobileApi.accountId;
 }
@@ -463,7 +467,6 @@ function mountHostedTopics(target, serial) {
       if (!active()) return;
       const own = list(topics.data?.items).filter(topic =>
         topic.visibility === 'private' && topic.owner_user_id === mobileApi.accountId);
-      const ownIds = new Set(own.map(topic => topic.topic_id));
       const linked = new Map();
       const finished = new Set(own.map(topic => topic.topic_id));
       const known = [...new Set([...list(topics.data?.job_ids), ...list(mobileApi.readLocal(key, []))].map(String))];
@@ -483,7 +486,7 @@ function mountHostedTopics(target, serial) {
         if (data.status === 'succeeded' && data.topic_id) {
           // Newer upstream jobs return topic_id on success. Link to its detail view even if
           // /custom-topics has not listed the new topic yet; that detail loads report and charts.
-          if (!ownIds.has(data.topic_id)) linked.set(data.topic_id, {
+          linked.set(data.topic_id, {
             ...data, topic_id:data.topic_id, title, visibility:'private', owner_user_id:mobileApi.accountId
           });
           complete.set(jobId, {data:{job_id:data.job_id,status:data.status,topic_id:data.topic_id,title,
@@ -495,7 +498,10 @@ function mountHostedTopics(target, serial) {
           // Keep only a summary for this account and view. Reopen with fresh citation proofs.
           complete.set(jobId, {data:{job_id:data.job_id,status:data.status,
             result:{title,preview,as_of_date:asOf}}});
-        } else if (data.status !== 'cancelled') working.push(job);
+        } else if (data.status !== 'cancelled') {
+          if (data.status === 'failed') complete.set(jobId, job);
+          working.push(job);
+        }
       }
       polling = jobs.some(job => !job)
         || working.some(job => ['queued','running','pending'].includes(job.data.status));
@@ -571,7 +577,7 @@ function mountHostedTopics(target, serial) {
       if (active()) target.replaceChildren(notice(message(error), '', refresh));
     }
   };
-  return refreshWhileVisible(() => polling && active(), refresh, 5000);
+  return refreshWhileVisible(() => polling && active(), refresh, {interval:5000});
 }
 
 const pinnedMultiTarget = {topic_id:'multi_target', title:'多靶标前沿追踪'};
@@ -642,7 +648,7 @@ async function loadPublicTopics(target, serial, official) {
 async function renderReaderTopics(background = false, loaded = null){
   const serial=nextSerial('topics'),body=$('reportList'),id=state.topic;
   const view=state.topicView||'recommended';
-  rootProgressCleanup?.(); rootProgressCleanup = null;
+  stopTopicRefresh();
   const showDirectory = !id && view === 'recommended';
   const tabs = label => readerTabs(view,key=>{state.topicView=key;renderReports();},label);
   let shared = showDirectory && mobileApi.hostedTopics ? node('section','official-list') : null;
@@ -696,7 +702,7 @@ async function renderReaderTopics(background = false, loaded = null){
             const fresh=await mobileApi.request('/topics',{params});
             if(active()&&JSON.stringify(fresh.data)!==signature) renderReaderTopics(true,fresh);
           } catch (_) { /* Preserve the last known cards and retry on the next tick. */ }
-        },5000);
+        }, {interval:5000, immediate:false});
       }
       rootProgressCleanup=()=>{stopHosted?.();stopLocal?.();};
       return;

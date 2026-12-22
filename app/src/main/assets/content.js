@@ -733,7 +733,7 @@ function stopContentRefresh() {
 }
 
 // One visible screen owns one refresh loop; never overlap requests or keep polling a closed screen.
-function refreshWhileVisible(active, refresh, interval = 3000) {
+function refreshWhileVisible(active, refresh, {interval = 3000, immediate = true} = {}) {
   let disposed = false, busy = false, timer;
   const tick = async () => {
     clearTimeout(timer);
@@ -742,12 +742,13 @@ function refreshWhileVisible(active, refresh, interval = 3000) {
     try { await refresh(); }
     finally {
       busy = false;
-      if (!disposed && active() && !document.hidden) timer = setTimeout(tick, typeof interval === 'function' ? interval() : interval);
+      if (!disposed && active() && !document.hidden) timer = setTimeout(tick, interval);
     }
   };
   const resume = () => { if (document.hidden) clearTimeout(timer); else void tick(); };
   document.addEventListener('visibilitychange', resume);
-  void tick();
+  if (immediate) void tick();
+  else if (!document.hidden) timer = setTimeout(tick, interval);
   return () => { disposed = true; clearTimeout(timer); document.removeEventListener('visibilitychange', resume); };
 }
 
@@ -1386,14 +1387,13 @@ async function openContentJobs() {
   const container = node('div', 'job-list');
   const cache = new Map();
   let stopped = false;
-  let hasPending = true;
   target.replaceChildren(status, container);
   contentRefreshCleanup = refreshWhileVisible(() => current('content', serial) && !stopped, async () => {
     try {
       const response = await mobileApi.request('/jobs');
       if (!current('content', serial)) return;
       const jobs = list(response.data), keep = new Set();
-      hasPending = jobs.some(job => job.status === 'queued' || job.status === 'running');
+      const hasPending = jobs.some(job => job.status === 'queued' || job.status === 'running');
       jobs.forEach((job, index) => {
         keep.add(job.job_id);
         const snapshot = JSON.stringify([job.kind, job.status, job.window, job.error_message, job.created_at, job.result_id]);
@@ -1428,7 +1428,7 @@ async function openContentJobs() {
         status.replaceChildren(notice(message(error), '', openContentJobs));
       } else status.textContent = '暂时无法更新任务，正在重新连接；任务不会因此取消。';
     }
-  }, () => hasPending ? 5000 : 30000);
+  }, {interval:5000});
 }
 
 async function resumeCompiledTopic(id) {

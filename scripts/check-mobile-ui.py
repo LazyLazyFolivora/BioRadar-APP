@@ -432,6 +432,44 @@ def verify_pinned_topic(page):
     page.evaluate("closeContentPanel()")
 
 
+def verify_topic_polling(page):
+    page.reload()
+    page.evaluate(FIXTURES)
+    page.evaluate("""() => {
+      Object.defineProperties(mobileApi, {hostedTopics:{get:()=>true},accountId:{get:()=>'poll'}});
+      const request = mobileApi.request;
+      window.topicCalls = {directory:0, hosted:0, failed:0, running:0};
+      mobileApi.request = async (path, options) => {
+        if (path === '/topics') {
+          topicCalls.directory++;
+          return {data:{live_topics:[{topic_id:'topic-a',title:'本地专题',latest_job:{status:'queued'}}]}};
+        }
+        if (path === '/custom-topics') {
+          topicCalls.hosted++;
+          return {data:{items:[],job_ids:['51','52']}};
+        }
+        if (path === '/custom-topics/jobs/51') {
+          topicCalls.failed++;
+          return {data:{job_id:'51',status:'failed',title:'已失败'}};
+        }
+        if (path === '/custom-topics/jobs/52') {
+          topicCalls.running++;
+          return {data:{job_id:'52',status:'running',title:'进行中'}};
+        }
+        return request(path, options);
+      };
+      state.topicView='mine'; state.topic=''; switchTab('topics');
+    }""")
+    page.locator('#reportList [data-job-id="52"]').wait_for(timeout=3000)
+    assert page.evaluate("topicCalls") == dict(directory=1, hosted=1, failed=1, running=1)
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    page.wait_for_function("topicCalls.running === 2", timeout=2000)
+    expected = dict(directory=2, hosted=2, failed=1, running=2)
+    assert page.evaluate("topicCalls") == expected
+    page.evaluate("switchTab('pulse'); document.dispatchEvent(new Event('visibilitychange'))")
+    assert page.evaluate("topicCalls") == expected
+
+
 def verify_hosted_topics(page, output):
     page.reload()
     page.evaluate(FIXTURES)
@@ -2181,6 +2219,7 @@ def main():
                 verify_reader_topics(page, width, output)
             verify_home_evidence(page)
             verify_pinned_topic(page)
+            verify_topic_polling(page)
             verify_hosted_topics(page, output)
             verify_ask_indicator(page, output)
             verify_hosted_ask(page)
