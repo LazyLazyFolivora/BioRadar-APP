@@ -911,6 +911,57 @@ class LibraryTests(unittest.TestCase):
                 sa.event.remove(self.db.engine, "before_cursor_execute", capture)
         self.assertFalse(queries)
 
+    def test_judgments_page_and_lookup_only_visible_current_revisions(self):
+        from test_hosted_v134 import token
+
+        with self.db.session.begin() as session:
+            topic = Topic(source="platform", kind="topic_report", title="专题", prompt="跟踪")
+            session.add(topic)
+            session.flush()
+            topic_id = topic.id
+            for i, state in enumerate(["open", "closed", "open", "private", None]):
+                content = Content(kind="topic_report" if i == 1 else "brief", topic_id=topic_id if i == 1 else None,
+                                  source="user" if i == 3 else "platform", owner_user_id="A" if i == 3 else None,
+                                  status="withdrawn" if i == 1 else "published", requested_at=now(),
+                                  published_at=now() - timedelta(minutes=i+1), dedupe_key=f"judgment-{i}")
+                session.add(content)
+                session.flush()
+                judgment = {"judgment_id": f"j{i}", "state": state} if state else []
+                session.add(ContentRevision(content_id=content.id, revision=1, title="标题", summary="摘要",
+                                            body="正文", sections_json=[], document_json={"judgment": judgment}))
+
+        queries = []
+
+        def capture(conn, cursor, statement, *args):
+            if "content_revisions" in statement:
+                queries.append(statement)
+
+        with TestClient(create_app(self.settings, self.db), base_url="https://testserver") as client:
+            base = "/api/v1/mobile/judgments"
+            client.headers["Authorization"] = token(self.settings, "B")
+            sa.event.listen(self.db.engine, "before_cursor_execute", capture)
+            try:
+                first = client.get(base, params={"page_size": 1}).json()
+                report = client.get(base + "/j1").json()["data"]
+            finally:
+                sa.event.remove(self.db.engine, "before_cursor_execute", capture)
+            self.assertEqual(len(queries), 2)
+            self.assertTrue(all("LIMIT" in query and "content_revisions.body" not in query for query in queries))
+            self.assertEqual(first["total"], 3)
+            self.assertEqual(first["data"]["next_page"], 2)
+            self.assertEqual(first["data"]["items"][0]["judgment_id"], "j0")
+            self.assertEqual(report["related_docs"], [{"doc_id": report["doc_id"], "doc_type": "report"}])
+            page = client.get(base, params={"state": "open", "page_size": 1, "page": 2}).json()
+            self.assertEqual(page["total"], 2)
+            self.assertEqual(page["data"]["items"][0]["judgment_id"], "j2")
+            self.assertIsNone(page["data"]["next_page"])
+            empty = client.get(base, params={"state": "open,closed", "topic_id": topic_id, "page": 2}).json()
+            self.assertEqual(empty["total"], 1)
+            self.assertEqual(empty["data"]["items"], [])
+            self.assertEqual(client.get(base + "/j3").status_code, 404)
+            client.headers["Authorization"] = token(self.settings, "A")
+            self.assertEqual(client.get(base + "/j3").json()["data"]["state"], "private")
+
     def test_tag_summary_counts_overlapping_columns_in_two_queries(self):
         from test_hosted_v134 import token
 

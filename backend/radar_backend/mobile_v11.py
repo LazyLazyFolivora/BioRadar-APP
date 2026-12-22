@@ -718,29 +718,24 @@ def mobile_router(db, config, contents, topics):
             )
         return Envelope(data={"doc_id": str(doc_id), "my_mark": payload.mark})
 
-    def judgment_rows(owner):
-        with db.session() as session:
-            query = (
-                select(Content, ContentRevision)
-                .join(
-                    ContentRevision,
-                    (ContentRevision.content_id == Content.id)
-                    & (ContentRevision.revision == Content.current_revision),
-                )
-                .where(
-                    visible(Content, owner),
-                    Content.status.in_(["published", "withdrawn"]),
-                    Content.published_at.is_not(None),
-                    ContentRevision.document_json.has_key("judgment"),
-                )
-            )  # noqa: E711
-            if config.settings.environment == "production":
-                query = query.where(Content.is_demo.is_(False))
-            return [
-                (c, r.document_json["judgment"])
-                for c, r in session.execute(query)
-                if isinstance(r.document_json.get("judgment"), dict)
-            ]
+    judgment_data = ContentRevision.document_json["judgment"]
+
+    def judgment_query(owner):
+        query = (
+            select(Content.id, Content.kind, judgment_data)
+            .join(ContentRevision, (ContentRevision.content_id == Content.id)
+                  & (ContentRevision.revision == Content.current_revision))
+            .where(
+                visible(Content, owner),
+                Content.status.in_(["published", "withdrawn"]),
+                Content.published_at.is_not(None),
+                ContentRevision.document_json.has_key("judgment"),
+                func.jsonb_typeof(judgment_data) == "object",
+            )
+        )
+        if config.settings.environment == "production":
+            query = query.where(Content.is_demo.is_(False))
+        return query
 
     @router.get("/judgments", response_model=Envelope[dict])
     def judgments(
@@ -750,17 +745,25 @@ def mobile_router(db, config, contents, topics):
         page: int = Query(1, ge=1, le=10000),
         page_size: int = Query(20, ge=1, le=100),
     ):
-        rows = [
-            {**j, "doc_id": c.id}
-            for c, j in judgment_rows(owner)
-            if (not state or j.get("state") in state.split(","))
-            and (not topic_id or c.topic_id == str(topic_id))
-        ]
-        total = len(rows)
+        query = judgment_query(owner)
+        if state:
+            query = query.where(judgment_data["state"].astext.in_(state.split(",")))
+        if topic_id:
+            query = query.where(Content.topic_id == str(topic_id))
+        offset = (page - 1) * page_size
+        with db.session() as session:
+            rows = session.execute(
+                query.add_columns(func.count().over().label("total"))
+                .order_by(Content.published_at.desc(), Content.id.desc()).offset(offset).limit(page_size)
+            ).all()
+            total = rows[0].total if rows else 0
+            if not rows and offset:
+                # An out-of-range page has no row carrying the window count.
+                total = session.scalar(query.with_only_columns(func.count()))
         return Envelope(
             total=total,
             data={
-                "items": rows[(page - 1) * page_size : page * page_size],
+                "items": [{**item, "doc_id": doc_id} for doc_id, _, item, _ in rows],
                 "next_page": page + 1 if page * page_size < total else None,
             },
             coverage_statement="仅展示已有明确依据和跟踪条件的研判；暂无记录不代表没有风险。",
@@ -768,21 +771,19 @@ def mobile_router(db, config, contents, topics):
 
     @router.get("/judgments/{judgment_id}", response_model=Envelope[dict])
     def judgment(judgment_id: str, owner: User):
-        for content, item in judgment_rows(owner):
-            if item.get("judgment_id") == judgment_id:
-                return Envelope(
-                    data={
-                        **item,
-                        "doc_id": content.id,
-                        "related_docs": [
-                            {
-                                "doc_id": content.id,
-                                "doc_type": "report" if content.kind == "topic_report" else "article",
-                            }
-                        ],
-                    }
-                )
-        raise HTTPException(404, "研判不存在或无权访问")
+        with db.session() as session:
+            row = session.execute(
+                judgment_query(owner).where(judgment_data["judgment_id"].astext == judgment_id)
+                .order_by(Content.published_at.desc(), Content.id.desc()).limit(1)
+            ).first()
+        if not row:
+            raise HTTPException(404, "研判不存在或无权访问")
+        doc_id, kind, item = row
+        return Envelope(data={
+            **item,
+            "doc_id": doc_id,
+            "related_docs": [{"doc_id": doc_id, "doc_type": "report" if kind == "topic_report" else "article"}],
+        })
 
     @router.get("/meta", response_model=Envelope[dict])
     async def meta(owner: User):
