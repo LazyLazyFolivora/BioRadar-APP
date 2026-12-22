@@ -911,6 +911,49 @@ class LibraryTests(unittest.TestCase):
                 sa.event.remove(self.db.engine, "before_cursor_execute", capture)
         self.assertFalse(queries)
 
+    def test_tag_summary_counts_overlapping_columns_in_two_queries(self):
+        from test_hosted_v134 import token
+
+        tag = {"tag_id": "drug:adc", "kind": "drug", "label": "ADC"}
+        with self.db.session.begin() as session:
+            for i, (owner, columns) in enumerate([(None, ["clinical", "research"]), ("A", ["clinical"])]):
+                content = Content(kind="brief", source="user" if owner else "platform", owner_user_id=owner,
+                                  status="withdrawn" if owner else "published", is_demo=bool(owner),
+                                  requested_at=now(), published_at=now(), dedupe_key=f"tag-{i}")
+                session.add(content)
+                session.flush()
+                session.add(ContentRevision(content_id=content.id, revision=1, title="标题", summary="摘要",
+                                            body="正文", sections_json=[], document_json={
+                                                "entity_tags": [tag], "columns": columns}))
+        statements = []
+
+        def capture(conn, cursor, statement, *args):
+            if "content_revisions" in statement:
+                statements.append(statement)
+
+        with TestClient(create_app(self.settings, self.db), base_url="https://testserver") as client:
+            path = "/api/v1/mobile/tags/drug:adc"
+            client.headers["Authorization"] = token(self.settings, "A")
+            sa.event.listen(self.db.engine, "before_cursor_execute", capture)
+            try:
+                summary = client.get(path + "/summary").json()
+            finally:
+                sa.event.remove(self.db.engine, "before_cursor_execute", capture)
+            self.assertEqual(len(statements), 2)
+            self.assertNotIn("content_revisions.body", "".join(statements))
+            self.assertTrue(summary["mock"])
+            self.assertIn("2 篇", summary["data"]["blocks"][0]["text"])
+            counts = summary["data"]["counts_by_column"]
+            self.assertEqual((counts["clinical"], counts["research"], counts["industry"]), (2, 1, 0))
+            self.assertEqual(client.get(path + "/feed").json()["data"]["tag"], tag)
+            client.headers["Authorization"] = token(self.settings, "B")
+            public = client.get(path + "/summary").json()
+            self.assertFalse(public["mock"])
+            self.assertEqual(public["data"]["counts_by_column"]["clinical"], 1)
+            empty = client.get("/api/v1/mobile/tags/absent/summary").json()
+            self.assertEqual(empty["status"], "summary_unavailable")
+            self.assertFalse(any(empty["data"]["counts_by_column"].values()))
+
     def test_search_and_saved_lists_match_body_without_loading_it(self):
         from radar_backend.storage import ReaderAction
         from test_hosted_v134 import token

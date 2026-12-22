@@ -227,7 +227,8 @@ def mobile_router(db, config, contents, topics):
 
     def tag_query(tag_id, owner):
         query = (
-            select(Content, ContentRevision)
+            select(ContentRevision.document_json["entity_tags"])
+            .select_from(Content)
             .join(
                 ContentRevision,
                 (ContentRevision.content_id == Content.id)
@@ -244,6 +245,10 @@ def mobile_router(db, config, contents, topics):
         if config.settings.environment == "production":
             query = query.where(Content.is_demo.is_(False))
         return query
+
+    def latest_tag(session, query, tag_id):
+        tags = session.scalar(query.order_by(Content.published_at.desc(), Content.id).limit(1))
+        return next((t for t in tags or [] if isinstance(t, dict) and t.get("tag_id") == tag_id), None)
 
     @router.get("/tags/{tag_id:path}/feed", response_model=Envelope[dict])
     def tag_feed(
@@ -265,14 +270,7 @@ def mobile_router(db, config, contents, topics):
             brief_only=True,
         )
         with db.session.begin() as session:
-            row = session.execute(
-                tag_query(tag_id, owner).order_by(Content.published_at.desc(), Content.id).limit(1)
-            ).first()
-            tag = (
-                next((t for t in row[1].document_json.get("entity_tags", []) if t["tag_id"] == tag_id), None)
-                if row
-                else None
-            )
+            tag = latest_tag(session, tag_query(tag_id, owner), tag_id)
             receive_many(session, owner, [item.id for item in selected.items])
             items = decorate_summaries(session, selected.items, owner)
             unread = unread_count(session, owner, config.settings)
@@ -294,31 +292,19 @@ def mobile_router(db, config, contents, topics):
 
         with db.session() as session:
             query = tag_query(tag_id, owner)
-            row = session.execute(query.order_by(Content.published_at.desc(), Content.id).limit(1)).first()
-            tag = (
-                next((t for t in row[1].document_json.get("entity_tags", []) if t["tag_id"] == tag_id), None)
-                if row
-                else None
-            )
-            total = session.scalar(select(func.count()).select_from(query.subquery()))
-            counts = {
-                column: session.scalar(
-                    select(func.count()).select_from(
-                        query.where(ContentRevision.document_json.contains({"columns": [column]})).subquery()
-                    )
-                )
+            tag = latest_tag(session, query, tag_id)
+            column_counts = [
+                func.count().filter(ContentRevision.document_json.contains({"columns": [column]}))
                 for column in COLUMN_CODES
-            }
-            demo = (
-                session.scalar(
-                    select(func.count()).select_from(query.where(Content.is_demo.is_(True)).subquery())
-                )
-                > 0
-            )
-        available = tag and tag["kind"] in {"org", "drug", "target"}
+            ]
+            total, demo, *values = session.execute(query.with_only_columns(
+                func.count(), func.count().filter(Content.is_demo.is_(True)), *column_counts
+            )).one()
+            counts = dict(zip(COLUMN_CODES, values, strict=True))
+        available = tag and tag.get("kind") in {"org", "drug", "target"} and tag.get("label")
         return Envelope(
             status="normal" if available else "summary_unavailable",
-            mock=demo,
+            mock=demo > 0,
             coverage_statement="仅统计你可访问的本地已生成文章，包含撤回记录；不代表行业总量。"
             if available
             else "该标签暂无概况，可继续查看下方同类内容。",

@@ -57,36 +57,47 @@ function commentaryTime(value) {
   return time ? time + '（北京时间）' : '';
 }
 
-async function openTagPage(tagId, page = 1, column = '') {
+async function openTagPage(tagId, column = '', overview) {
   const serial = openContentPanel('相关内容');
   const target = $('contentBody');
+  const base = '/tags/' + encodeURIComponent(tagId);
+  const params = {page_size: 20, ...(column ? {column} : {})};
+  let filters, feed;
   target.replaceChildren(notice('加载标签内容…'));
   try {
-    const [feed, summary] = await Promise.all([
-      mobileApi.request('/tags/' + encodeURIComponent(tagId) + '/feed', { params: { page, page_size: 20, ...(column ? { column } : {}) } }),
-      mobileApi.request('/tags/' + encodeURIComponent(tagId) + '/summary')
-    ]);
+    feed = await mobileApi.request(base + '/feed', {params: {...params, page: 1}});
     if (!current('content', serial)) return;
-    const filters = node('div', 'entity-tags', ...Object.entries(readerColumns).map(([code, label]) => {
-      const control = button(label, () => openTagPage(tagId, 1, column === code ? '' : code), 'entity-tag');
+    filters = node('div', 'entity-tags', ...Object.entries(readerColumns).map(([code, label]) => {
+      const control = button(label, () => openTagPage(tagId, column === code ? '' : code, overview), 'entity-tag');
       control.setAttribute('aria-pressed', String(code === column)); return control;
     }));
-    const controls = pageTail(serial, '/tags/' + encodeURIComponent(tagId) + '/feed',
-      {page_size:20, ...(column ? {column} : {})}, feed.data.next_page, item => generatedArticleCard(item, {column}));
+    const controls = pageTail(serial, base + '/feed', params, feed.data.next_page, item => generatedArticleCard(item, {column}));
     const heading = node('h2', '', feed.data.tag?.label || '相关内容');
     const items = list(feed.data.items);
     if (!items.length) {
       target.replaceChildren(heading, filters, notice('该标签下暂无可见内容。'), ...[controls].filter(Boolean));
       return;
     }
-    target.replaceChildren(...[heading,
-      (feed.mock || summary.mock) && notice('演示数据', 'coverage'),
+    target.replaceChildren(...[heading, feed.mock && notice('演示数据', 'coverage'), filters,
+      ...items.map(item => generatedArticleCard(item, {column})), controls].filter(Boolean));
+  } catch (error) {
+    if (current('content', serial)) target.replaceChildren(notice(message(error), '', () => openTagPage(tagId, column, overview)));
+    return;
+  }
+  // The overview covers all columns and lives only while this tag is open.
+  try {
+    overview ??= mobileApi.request(base + '/summary');
+    const summary = await overview;
+    if (!current('content', serial)) return;
+    filters.before(...[
+      !feed.mock && summary.mock && notice('演示数据', 'coverage'),
       summary.status === 'summary_unavailable' ? notice('暂无概况。' + (summary.coverage_statement || ''), 'coverage') : overlapStatus(summary),
       ...renderDocumentBlocks({ blocks: summary.data.blocks }),
       summary.status === 'normal' && summary.coverage_statement && node('p', 'article-limitation', summary.coverage_statement),
-      filters, ...items.map(item => generatedArticleCard(item, {column})), controls].filter(Boolean));
-  } catch (error) {
-    if (current('content', serial)) target.replaceChildren(notice(message(error), '', () => openTagPage(tagId, page, column)));
+    ].filter(Boolean));
+  } catch {
+    overview = null;
+    console.warn('标签概况加载失败');
   }
 }
 

@@ -158,6 +158,28 @@ def verify(page, width, output):
     panel.get_by_text('该标签下暂无可见内容。', exact=True).wait_for()
     assert '无匹配时不应显示概况' not in panel.inner_text()
     assert '一线' in panel.inner_text()
+    page.evaluate("""() => {
+      window.tagCalls=0;
+      window.beforeTagRequest=mobileApi.request;
+      mobileApi.request=async(path,options)=>{
+        if(path==='/tags/test/feed')return {data:{items:[{id:'test',title:options.params.column || '全部文章'}]}};
+        if(path==='/tags/test/summary'){
+          tagCalls++;
+          if(tagCalls===1)throw Error('offline');
+          return {status:'normal',data:{blocks:[{type:'paragraph',text:'合成标签概况'}]}};
+        }
+        return beforeTagRequest(path,options);
+      };
+      return openTagPage('test');
+    }""")
+    panel.get_by_text('全部文章', exact=True).wait_for()
+    panel.get_by_role('button', name='临床', exact=True).click()
+    panel.get_by_text('合成标签概况', exact=True).wait_for()
+    panel.get_by_role('button', name='科研', exact=True).click()
+    panel.get_by_text('research', exact=True).wait_for()
+    panel.get_by_text('合成标签概况', exact=True).wait_for()
+    assert page.evaluate("tagCalls") == 2
+    page.evaluate("mobileApi.request=beforeTagRequest; void 0")
     page.evaluate('closeContentPanel()')
 
     page.locator('#nav-profile').click()
