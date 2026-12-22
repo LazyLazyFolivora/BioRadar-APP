@@ -799,8 +799,11 @@ class LibraryTests(unittest.TestCase):
                 def selected():
                     return client.get(base, params=params).json()["data"]["milestones"][0]["is_reminded"]
 
-                for _ in range(2):
-                    self.assertEqual(client.post(base + "/follow", json=payload).status_code, 200)
+                with patch("radar_backend.calendar.mobile_calendar", side_effect=AssertionError("rebuilt calendar")):
+                    for _ in range(2):
+                        self.assertEqual(client.post(base + "/follow", json=payload).status_code, 200)
+                    wrong_month = {**payload, "month": "2026-11"}
+                    self.assertEqual(client.post(base + "/follow", json=wrong_month).status_code, 404)
                 self.assertTrue(selected())
                 self.assertNotIn("is_reminded", item)
                 from radar_backend.calendar import send_due_notices
@@ -813,7 +816,8 @@ class LibraryTests(unittest.TestCase):
                 auth.return_value = "B"
                 self.assertFalse(selected())
                 auth.return_value = "A"
-                client.post(base + "/follow", json={**payload, "enabled": False})
+                with patch("radar_backend.calendar.read_month", side_effect=AssertionError("unexpected lookup")):
+                    client.post(base + "/follow", json={**payload, "enabled": False})
                 self.assertFalse(selected())
                 invalid = {**payload, "milestone_id": "schedule:" + "b" * 64}
                 self.assertEqual(client.post(base + "/follow", json=invalid).status_code, 404)

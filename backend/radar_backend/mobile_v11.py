@@ -169,7 +169,7 @@ def mobile_router(db, config, contents, topics):
 
     @router.post("/calendar/follow", response_model=Envelope[dict])
     def follow_calendar(payload: CalendarSelection, owner: User):
-        from .calendar import mobile_calendar, month_dates
+        from .calendar import month_dates, month_entries
 
         try:
             month_dates(payload.month)
@@ -177,8 +177,8 @@ def mobile_router(db, config, contents, topics):
             raise HTTPException(422, "月份无效") from exc
         key = dict(user_id=owner, month=payload.month, milestone_id=payload.milestone_id)
         if payload.enabled:
-            snapshot = mobile_calendar(db, config.settings, payload.month, "all")
-            if not any(item["milestone_id"] == payload.milestone_id for item in snapshot.data["milestones"]):
+            entries = month_entries(db, config.settings, payload.month)
+            if not any(item.get("milestone_id") == payload.milestone_id for item in entries):
                 raise HTTPException(404, "该节点已变更，请刷新日历")
         with db.session.begin() as session:
             if payload.enabled:

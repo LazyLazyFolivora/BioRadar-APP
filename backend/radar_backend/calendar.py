@@ -293,17 +293,24 @@ def read_month(db, settings, month):
     return snapshot
 
 
-def _calendar_versions(db, settings, month, versions):
+def month_entries(db, settings, month):
+    """Scan the requested month's source rows without building a display calendar."""
     if month < settings.calendar_earliest_month:
         raise HTTPException(404, "日历记录已过期")
     snapshot = read_month(db, settings, month)
-    allowed = {
-        row.get("version_id") for kind in SOURCES
-        for row in snapshot.get(kind, {}).get("entries", [])
-        if row.get("date", "").startswith(month + "-")
-    }
-    if not allowed.issuperset(versions):
-        raise HTTPException(404, "日历记录已更新，请刷新日历")
+    for kind in SOURCES:
+        for row in snapshot.get(kind, {}).get("entries", []):
+            if row.get("date", "").startswith(month + "-"):
+                yield row
+
+
+def _calendar_versions(db, settings, month, versions):
+    missing = set(versions)
+    for row in month_entries(db, settings, month):
+        missing.discard(row.get("version_id"))
+        if not missing:
+            return
+    raise HTTPException(404, "日历记录已更新，请刷新日历")
 
 
 def _calendar_originals(raw, versions, production):
