@@ -184,6 +184,7 @@ function fallbackEmpty(envelope, label = '暂无数据。') { return envelope.st
 function switchTab(tab, board) {
   if (!$('tab-' + tab)) return;
   if (state.tab === 'pulse' && tab !== 'pulse') stopGeneratedFeed();
+  if (state.tab === 'calendar' && tab !== 'calendar') stopCalendar();
   if (state.tab === 'topics' && tab !== 'topics') {
     nextSerial('topics');
     stopTopicRefresh();
@@ -946,10 +947,22 @@ function filterCal(category) {
   state.calendarDay = 'all';
   loadCalendar();
 }
-async function loadCalendar() {
-  const serial = nextSerial('calendar');
+let calendarController;
+function stopCalendar() {
+  calendarController?.abort();
+  calendarController = null;
+  clearTimeout(originalScrollTimer);
+  inspectingOriginals = false;
+  visibleOriginals.clear();
   state.calendarEntries = [];
+  state.calendarNotice = null;
   calendarOriginals.clear();
+  $('calList').replaceChildren();
+}
+async function loadCalendar() {
+  stopCalendar();
+  calendarController = new AbortController();
+  const {signal} = calendarController;
   const month = state.month;
   $('calendarMonth').textContent = month.replace('-', '年') + '月';
   $('weekStrip').replaceChildren();
@@ -957,11 +970,11 @@ async function loadCalendar() {
   target.replaceChildren(notice('加载日历…'));
   try {
     const category = state.calendarType;
-    const response = await mobileApi.request('/calendar', { params: {
+    const response = await mobileApi.request('/calendar', { signal, params: {
       ...state.scope, month, type: category, include_follows: mobileApi.calendarFollows,
       space_code: category === 'js' ? '320000' : state.scope.space_code
     } });
-    if (!current('calendar', serial)) return;
+    if (signal.aborted) return;
     state.calendarNotice = response;
     const earliest = response.data?.earliest_month;
     $('calendarPrevious').disabled = Boolean(earliest && month <= earliest);
@@ -969,7 +982,7 @@ async function loadCalendar() {
       && item.date.startsWith(month + '-'));
     renderCalendar();
   } catch (error) {
-    if (current('calendar', serial)) target.replaceChildren(notice(message(error), '', loadCalendar));
+    if (!signal.aborted) target.replaceChildren(notice(message(error), '', loadCalendar));
   }
 }
 function renderCalendar() {
@@ -1029,8 +1042,8 @@ const originalObserver = new IntersectionObserver(changes => {
 }, {rootMargin:'120px'});
 
 async function inspectCalendarOriginals() {
-  if (inspectingOriginals || !mobileApi.connected || !state.calendarEntries.length) return;
-  const entries = state.calendarEntries;
+  if (!calendarController || inspectingOriginals || !mobileApi.connected || !state.calendarEntries.length) return;
+  const {signal} = calendarController;
   const ids = new Set();
   for (const slot of visibleOriginals) {
     if (!calendarOriginals.has(slot.version)) ids.add(slot.version);
@@ -1040,21 +1053,23 @@ async function inspectCalendarOriginals() {
   inspectingOriginals = true;
   try {
     const {data} = await mobileApi.request('/calendar/originals', {
-      body:{month:state.month, version_ids:[...ids]}
+      signal, body:{month:state.month, version_ids:[...ids]}
     });
-    if (entries !== state.calendarEntries) return;
+    if (signal.aborted) return;
     for (const id of ids) {
       const record = list(data?.items).find(row => row.version_id === id);
       calendarOriginals.set(id, record || (list(data?.missing).includes(id) ? null : 'retry'));
     }
   } catch {
-    if (entries === state.calendarEntries) {
+    if (!signal.aborted) {
       for (const id of ids) calendarOriginals.set(id, 'retry');
     }
   } finally {
-    inspectingOriginals = false;
-    for (const slot of visibleOriginals) slot.render();
-    inspectCalendarOriginals();
+    if (!signal.aborted) {
+      inspectingOriginals = false;
+      for (const slot of visibleOriginals) slot.render();
+      inspectCalendarOriginals();
+    }
   }
 }
 
@@ -1093,29 +1108,41 @@ function calendarOriginal(item, label) {
 function milestoneCard(item) {
   const key = profileKey('milestones');
   const local = () => list(mobileApi.readLocal(key, []));
-  const reminder = mobileApi.calendarFollows ? item.is_reminded : local().includes(item.milestone_id);
-  const watch = button(reminder ? '✓ 已关注' : '关注此节点', async () => {
+  let reminder = mobileApi.calendarFollows ? item.is_reminded : local().includes(item.milestone_id);
+  const watch = button('', async () => {
+    const account = mobileApi.accountId;
     watch.disabled = true;
     try {
       if (mobileApi.calendarFollows) {
         const {data} = await mobileApi.request('/calendar/follow', {body:{
           month:state.month, milestone_id:item.milestone_id, enabled:!reminder
         }});
-        item.is_reminded = data.is_reminded;
-        if (state.calendarEntries.includes(item) && item.date_precision === 'exact') {
-          window.AndroidMobile?.setCalendarAlert?.(item.milestone_id, item.date, item.is_reminded);
+        if (account !== mobileApi.accountId) return;
+        reminder = item.is_reminded = data.is_reminded;
+        if (item.date_precision === 'exact') {
+          window.AndroidMobile?.setCalendarAlert?.(item.milestone_id, item.date, reminder);
         }
       } else {
         const ids = local().filter(id => id !== item.milestone_id);
         mobileApi.writeLocal(key, reminder ? ids : [...ids, item.milestone_id]);
+        reminder = !reminder;
       }
       if (state.calendarEntries.includes(item)) {
-        renderCalendar();
-        toast((mobileApi.calendarFollows ? '' : '本机') + (reminder ? '已取消关注' : '已关注'));
+        if (watch.isConnected) updateWatch();
+        else renderCalendar();
+        toast((mobileApi.calendarFollows ? '' : '本机') + (reminder ? '已关注' : '已取消关注'));
       }
-    } catch (error) { toast(message(error)); }
+    } catch (error) {
+      if (watch.isConnected) toast(message(error));
+    }
     finally { watch.disabled = false; }
-  }, 'remind-btn' + (reminder ? ' on' : ''));
+  }, 'remind-btn');
+  function updateWatch() {
+    watch.textContent = reminder ? '✓ 已关注' : '关注此节点';
+    watch.classList.toggle('on', Boolean(reminder));
+    watch.setAttribute('aria-pressed', String(Boolean(reminder)));
+  }
+  updateWatch();
   const displayDate = item.date_precision === 'estimated_month' ? item.date.slice(0, 7) + '（预计月份）' : item.date;
   return node('article', 'card cal-card', node('div', 'cal-top',
     pill(item.badge_label || '关键节点', item.type === 'patent' ? 'indigo' : 'teal'), watch),
@@ -1964,7 +1991,7 @@ function refreshConnection(targetTab = 'pulse') {
   loadDiscovery();
   if (mobileApi.readerActions) syncReaderProfile().catch(() => toast('个人资料同步失败，暂时显示本机记录'));
   resetInAppNotifications();
-  for (const channel of ['scope', 'pulse', 'topics', 'calendar', 'radar', 'search', 'object', 'provenance', 'recipe']) {
+  for (const channel of ['scope', 'pulse', 'topics', 'radar', 'search', 'object', 'provenance', 'recipe']) {
     nextSerial(channel);
   }
   state.scopeOptions = null;
@@ -1974,8 +2001,7 @@ function refreshConnection(targetTab = 'pulse') {
   generatedFeed.recent = [];
   $('pulseColumns').replaceChildren();
   renderPulseHighlights([]);
-  state.calendarEntries = [];
-  calendarOriginals.clear();
+  stopCalendar();
   const lastAccount = mobileApi.readLocal('alertOwner','');
   if (mobileApi.accountId && lastAccount !== mobileApi.accountId) {
     window.AndroidMobile?.clearCalendarAlerts?.();

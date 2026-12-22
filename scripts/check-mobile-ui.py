@@ -1406,8 +1406,14 @@ def verify_calendar_originals(page, output):
     page.evaluate(FIXTURES)
     page.evaluate(r"""() => {
       window.inspections = [];
+      window.followChanges = [];
+      Object.defineProperty(mobileApi, 'calendarFollows', {get:()=>true, configurable:true});
       const old = mobileApi.request;
       mobileApi.request = async (path, opts={}) => {
+        if(path==='/calendar/follow'){
+          followChanges.push([opts.body.milestone_id,opts.body.enabled]);
+          return {data:{is_reminded:opts.body.enabled}};
+        }
         if (path==='/calendar') return {status:'normal',data:{milestones:
           Array.from({length:40}, (_,i)=>({date:opts.params.month+'-12',date_precision:'exact',
             milestone_id:'id'+i,title:'日历测试 '+i,version_id:i===2 ? null : 'v'+i}))}};
@@ -1458,13 +1464,24 @@ def verify_calendar_originals(page, output):
     assert 'v25' in sheet.inner_text()
     assert page.evaluate('bioBack()')
     assert page.evaluate('inspections.every(batch=>batch.length<=5)')
+    page.locator('#calList list-tail').scroll_into_view_if_needed()
+    last_watch = rows.nth(35).locator('.remind-btn')
+    last_watch.scroll_into_view_if_needed()
+    before = page.evaluate('appBody.scrollTop')
+    last_watch.click()
+    assert last_watch.get_attribute('aria-pressed') == 'true'
+    last_watch.click()
+    assert last_watch.get_attribute('aria-pressed') == 'false'
+    assert page.evaluate('followChanges') == [['id35', True], ['id35', False]]
+    assert rows.count() == 40 and page.evaluate('appBody.scrollTop') == before
+    page.evaluate("appBody.scrollTop=0")
     page.evaluate("""() => {
       const old=mobileApi.request;
       let count=0;
       mobileApi.request=async(path,opts)=>{
         if(path!=='/calendar/originals') return old(path,opts);
         count++;
-        if(count===1) return new Promise(resolve=>{window.finishOldMonth=()=>resolve({
+        if(count===1) return new Promise(resolve=>{window.oldMonthSignal=opts.signal; window.finishOldMonth=()=>resolve({
           data:{items:[{version_id:'v0',quoted_excerpt:'旧月摘录'}]}
         })});
         if(count===2) throw Error('timeout');
@@ -1473,11 +1490,28 @@ def verify_calendar_originals(page, output):
       switchTab('calendar');
     }""")
     page.wait_for_function("() => typeof finishOldMonth==='function'")
-    page.evaluate("async () => {moveMonth(-1); await Promise.resolve(); finishOldMonth()}")
+    page.evaluate("moveMonth(-1)")
+    assert page.evaluate("oldMonthSignal.aborted")
+    rows.first.get_by_text('重试原件').wait_for()
+    page.evaluate("finishOldMonth()")
     rows.first.get_by_text('重试原件').click()
     rows.first.get_by_text('原件 ›').click()
     assert '新月摘录' in sheet.inner_text() and '旧月摘录' not in sheet.inner_text()
     assert page.evaluate('bioBack()')
+    page.evaluate("""() => {
+      const original=mobileApi.request;
+      mobileApi.request=async(path,opts)=>{
+        if(path!=='/calendar')return original(path,opts);
+        window.calendarSignal=opts.signal;
+        return new Promise(resolve=>{window.finishCalendar=()=>resolve({status:'normal',data:{milestones:[]}});});
+      };
+      window.lateCalendar=loadCalendar();
+      switchTab('profile');
+      mobileApi.request=original;
+    }""")
+    assert page.evaluate("calendarSignal.aborted")
+    page.evaluate("async () => {finishCalendar(); await lateCalendar;}")
+    assert page.locator('#calList').inner_text() == ''
 
 
 def verify_reader_topics(page, width, output):
