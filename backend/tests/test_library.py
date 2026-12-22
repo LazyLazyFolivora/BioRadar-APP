@@ -339,17 +339,32 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(mine[0]["publication_status"], "pending")
         self.assertEqual(directory(view="recommended")["live_topics"], [])
         with self.db.session.begin() as session:
+            session.add(UserContentReview(content_id=private.id, content_revision=1, status="rejected", actor="editor"))
+        self.assertEqual(directory()["live_topics"][0]["publication_status"], "rejected")
+        with self.db.session.begin() as session:
             copy = Content(kind="topic_report", source="platform", topic_id=public.id,
                 requested_at=now(), published_at=now(), dedupe_key="copy")
             session.add(copy); session.flush()
             session.add(ContentRevision(content_id=copy.id, revision=1, title="公开报告", summary="摘要", body="正文", sections_json=[]))
             session.flush()
             session.add(ContentReuse(content_id=copy.id, source_content_id=private.id, source_revision=1, approved_by="editor"))
-            session.add(UserContentReview(content_id=private.id, content_revision=1, status="approved", actor="editor"))
+            session.get(UserContentReview, (private.id, 1)).status = "approved"
         recommendations = directory("B", view="recommended")["live_topics"]
         self.assertEqual([r["latest_report"]["doc_id"] for r in recommendations], [copy.id])
         self.assertIsNone(recommendations[0]["latest_job"])
-        self.assertEqual(directory()["live_topics"][0]["publication_status"], "published")
+        status_queries = []
+
+        def capture(conn, cursor, statement, *args):
+            if "user_content_reviews" in statement or "content_reuses" in statement:
+                status_queries.append(statement)
+
+        sa.event.listen(self.db.engine, "before_cursor_execute", capture)
+        try:
+            self.assertEqual(directory()["live_topics"][0]["publication_status"], "published")
+        finally:
+            sa.event.remove(self.db.engine, "before_cursor_execute", capture)
+        self.assertEqual(len(status_queries), 1)
+        self.assertNotIn("user_content_reviews.reason", status_queries[0])
         with self.db.session.begin() as session:
             session.get(Content, copy.id).status = "withdrawn"
         self.assertEqual(directory("B", view="recommended")["live_topics"], [])

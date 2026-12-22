@@ -1,5 +1,5 @@
 """Reader cards: one topic, its latest readable report and its own task state."""
-from sqlalchemy import and_, or_, select, text
+from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.orm import load_only
 
 from .documents import decorate_summaries
@@ -14,7 +14,9 @@ def latest_reports(session, ids, readable):
     query = (select(Content, ContentRevision)
         .join(ContentRevision, and_(Content.id == ContentRevision.content_id,
                                     Content.current_revision == ContentRevision.revision))
-        .options(summary_columns())
+        .options(summary_columns(), load_only(
+            Content.id, Content.kind, Content.topic_id, Content.source, Content.owner_user_id,
+            Content.published_at, Content.is_demo, raiseload=True))
         .where(Content.topic_id.in_(ids), *readable)
         .distinct(Content.topic_id)
         .order_by(Content.topic_id, Content.requested_at.desc(), Content.id.desc()))
@@ -32,6 +34,24 @@ def topic_previews(db, settings, owner, ids):
         for item in items:
             item.recommendation_reasons = ["近期平台内容"]
         return items
+
+
+def publication_states(session, owner, ids):
+    if not ids:
+        return {}
+    # A public copy's actual state takes precedence over its original approval.
+    public_copy = Content.__table__.alias("directory_public_copy")
+    query = (
+        select(Content.id, func.coalesce(public_copy.c.status, UserContentReview.status, "pending"))
+        .select_from(Content)
+        .outerjoin(UserContentReview, and_(Content.id == UserContentReview.content_id,
+                                           Content.current_revision == UserContentReview.content_revision))
+        .outerjoin(ContentReuse, and_(Content.id == ContentReuse.source_content_id,
+                                     Content.current_revision == ContentReuse.source_revision))
+        .outerjoin(public_copy, public_copy.c.id == ContentReuse.content_id)
+        .where(Content.id.in_(ids), Content.owner_user_id == owner)
+    )
+    return dict(session.execute(query).all())
 
 
 def reader_directory(db, config, owner, *, view, scope=None, limit=8, offset=0, pinned_only=False, excluded=()):
@@ -79,21 +99,13 @@ def reader_directory(db, config, owner, *, view, scope=None, limit=8, offset=0, 
             GenerationJob.kind == "topic_report").distinct(GenerationJob.topic_id)
             .order_by(GenerationJob.topic_id, GenerationJob.created_at.desc(), GenerationJob.id.desc()))} if own_ids else {}
         own_report_ids = [report.id for report, _ in reports if report.owner_user_id == owner]
-        reviews = {r.content_id: r.status for r in session.scalars(select(UserContentReview).join(Content,
-            and_(Content.id == UserContentReview.content_id, Content.current_revision == UserContentReview.content_revision))
-            .where(Content.id.in_(own_report_ids), Content.owner_user_id == owner))} if own_report_ids else {}
-        public_copy = Content.__table__.alias("directory_public_copy")
-        public_states = dict(session.execute(select(ContentReuse.source_content_id, public_copy.c.status)
-            .join(Content, and_(Content.id == ContentReuse.source_content_id,
-                Content.current_revision == ContentReuse.source_revision))
-            .join(public_copy, public_copy.c.id == ContentReuse.content_id)
-            .where(Content.id.in_(own_report_ids), Content.owner_user_id == owner)).all()) if own_report_ids else {}
+        states = publication_states(session, owner, own_report_ids)
         entries = []
         for topic in rows:
             report, job = summaries.get(topic.id), jobs.get(topic.id)
             publication = None
             if report and topic.owner_user_id == owner:
-                publication = public_states.get(report["doc_id"], reviews.get(report["doc_id"], "pending"))
+                publication = states.get(report["doc_id"], "pending")
             entries.append({**topic_view(topic), "latest_report": report,
                 "latest_job": ({"job_id": job.id, "status": job.status, "created_at": job.created_at,
                     "finished_at": job.finished_at, "result_id": job.result_content_id} if job else None),
