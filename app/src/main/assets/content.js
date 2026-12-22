@@ -799,7 +799,9 @@ function refreshWhileVisible(active, refresh, {interval = 3000, immediate = true
   return () => { disposed = true; clearTimeout(timer); document.removeEventListener('visibilitychange', resume); };
 }
 
-function openContentPanel(title) {
+let refreshListOnClose = true;
+function openContentPanel(title, {refreshOnClose = true} = {}) {
+  refreshListOnClose = refreshOnClose;
   finishReading();
   if (!readerRoutePending) readerTrail = [];
   readerRoutePending = false;
@@ -826,7 +828,7 @@ function closeContentPanel() {
   nextSerial('content');
   closeLayer('contentOverlay');
   $('contentBody').replaceChildren();
-  if (wasOpen && mobileApi.contentBackend) {
+  if (wasOpen && refreshListOnClose && mobileApi.contentBackend) {
     if (state.tab === 'pulse' && !readBrief) void renderGeneratedFeed();
     if (state.tab === 'topics') void renderReports();
   }

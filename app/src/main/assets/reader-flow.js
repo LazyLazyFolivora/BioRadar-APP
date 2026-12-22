@@ -344,7 +344,7 @@ async function showTopicArticles(id, serial, target, page) {
 
 async function openHostedTopic(id, title, once = false) {
   readerRoute((once ? 'brief:' : 'hosted:') + id, () => openHostedTopic(id, title, once));
-  const serial = openContentPanel(title);
+  const serial = openContentPanel(title, {refreshOnClose:false});
   const body = $('contentBody');
   body.replaceChildren(notice('正在加载专题…'));
   try {
@@ -387,7 +387,7 @@ async function openHostedTopic(id, title, once = false) {
 }
 
 async function openOfficialTopic(topic, label = '', page = 1) {
-  const serial = openContentPanel(topic.label);
+  const serial = openContentPanel(topic.label, {refreshOnClose:false});
   const body = $('contentBody');
   body.replaceChildren(notice('正在加载专题内容…'));
   try {
@@ -438,7 +438,7 @@ function hostedReportCard(meta, read) {
   return card;
 }
 
-function mountHostedTopics(target, serial) {
+function mountHostedTopics(target, serial, signal) {
   const key = hostedJobKey();
   const complete = new Map();
   let polling = true;
@@ -463,7 +463,7 @@ function mountHostedTopics(target, serial) {
   };
   const refresh = async () => {
     try {
-      const topics = await mobileApi.request('/custom-topics');
+      const topics = await mobileApi.request('/custom-topics', {signal});
       if (!active()) return;
       const own = list(topics.data?.items).filter(topic =>
         topic.visibility === 'private' && topic.owner_user_id === mobileApi.accountId);
@@ -472,7 +472,7 @@ function mountHostedTopics(target, serial) {
       const known = [...new Set([...list(topics.data?.job_ids), ...list(mobileApi.readLocal(key, []))].map(String))];
       const pending = known.filter(id => !finished.has('app-' + id));
       const jobs = await Promise.all(pending.map(id => complete.get(id) ||
-        mobileApi.request('/custom-topics/jobs/' + encodeURIComponent(id)).catch(error =>
+        mobileApi.request('/custom-topics/jobs/' + encodeURIComponent(id), {signal}).catch(error =>
           error.httpStatus === 404 ? {data:{job_id:id,status:'cancelled'}} : null)));
       if (!active()) return;
       const reports = [], working = [];
@@ -633,18 +633,6 @@ function renderDirectory(target, official, hosted, status) {
   }
 }
 
-async function loadPublicTopics(target, serial, official) {
-  const active = () => target.isConnected && current('topics',serial);
-  try {
-    const {data} = await mobileApi.request('/custom-topics');
-    if (!active()) return;
-    const topics = list(data.items).filter(item => item.visibility === 'public' && item.owner_user_id == null);
-    renderDirectory(target, official, topics);
-  } catch (error) {
-    if (active()) renderDirectory(target, official, [], notice('雷达追踪暂不可用','',()=>loadPublicTopics(target,serial,official)));
-  }
-}
-
 async function renderReaderTopics(background = false, loaded = null){
   const serial=nextSerial('topics'),body=$('reportList'),id=state.topic;
   const view=state.topicView||'recommended';
@@ -654,29 +642,48 @@ async function renderReaderTopics(background = false, loaded = null){
   let shared = showDirectory && mobileApi.hostedTopics ? node('section','official-list') : null;
   if (!background) {
     if (shared) {
-      renderDirectory(shared, [], [], notice('加载专题…'));
       libraryBody(body, tabs(), shared);
     } else body.replaceChildren(notice('加载专题…'));
   }
   try{
     if(!id){
       const params = {directory:true,view,limit:8,offset:0};
+      const controller = new AbortController();
+      const {signal} = controller;
+      let stopHosted, stopLocal;
+      rootProgressCleanup = () => {controller.abort(); stopHosted?.(); stopLocal?.();};
+      let official = [], tracked = [], trackingStatus;
+      async function loadPublicTopics() {
+        trackingStatus = notice('加载雷达追踪…');
+        renderDirectory(shared, official, tracked, trackingStatus);
+        try {
+          const {data} = await mobileApi.request('/custom-topics', {signal});
+          if (signal.aborted) return;
+          tracked = list(data.items).filter(item => item.visibility === 'public' && item.owner_user_id == null);
+          trackingStatus = null;
+        } catch {
+          if (signal.aborted) return;
+          trackingStatus = notice('雷达追踪暂不可用', '', loadPublicTopics);
+        }
+        renderDirectory(shared, official, tracked, trackingStatus);
+      }
+      if (shared) void loadPublicTopics();
       let response = loaded;
       if (!response) {
-        try { response = await mobileApi.request('/topics',{params}); }
+        try { response = await mobileApi.request('/topics',{params, signal}); }
         catch (error) {
           if (!mobileApi.hostedTopics) throw error;
           response = {data:{}, directoryError:true};
         }
       }
       if(!current('topics',serial))return;
-      const visibleItems = items => list(items).filter(t => {
+      const visibleItem = t => {
         if (view !== 'recommended') return true;
         const role = directoryRole(t);
         return role !== 'feed' && !(showDirectory && mobileApi.hostedTopics && role === 'first');
-      });
-      const items = visibleItems(response.data.live_topics);
-      const official = [response.data.judgment_banner, ...list(response.data.official_topics)].filter(Boolean);
+      };
+      const items = list(response.data.live_topics).filter(visibleItem);
+      official = [response.data.judgment_banner, ...list(response.data.official_topics)].filter(Boolean);
       if (!shared && showDirectory && official.length) shared = node('section','official-list');
       const hosted = view === 'mine' && mobileApi.hostedTopics ? node('section', '', notice('正在加载定制专题…')) : null;
       libraryBody(body,tabs(response.data.personal_topics_label),
@@ -685,26 +692,21 @@ async function renderReaderTopics(background = false, loaded = null){
         ...items.map(item=>readerTopicCard(item,view==='mine')),
         !shared&&!hosted&&!items.length&&notice(view==='mine'?'还没有定制专题。点击右上角“定制专题”，告诉我们你想研究什么。':'暂无可阅读的推荐专题。'),
         listTail(response.data.next_offset, async offset => {
-          const {data} = await mobileApi.request('/topics',{params:{...params,offset}});
-          return {items:visibleItems(data.live_topics), next:data.next_offset};
-        }, item => readerTopicCard(item, view==='mine'), () => current('topics',serial)));
-      if (shared) {
-        renderDirectory(shared, official, [], mobileApi.hostedTopics && notice('加载雷达追踪…'));
-        if (mobileApi.hostedTopics) void loadPublicTopics(shared, serial, official);
-      }
-      const stopHosted = hosted ? mountHostedTopics(hosted, serial) : null;
-      let stopLocal = null;
+          const {data} = await mobileApi.request('/topics',{params:{...params,offset}, signal});
+          return {items:list(data.live_topics), next:data.next_offset};
+        }, item => visibleItem(item) ? readerTopicCard(item, view==='mine') : null, () => current('topics',serial)));
+      if (shared) renderDirectory(shared, official, tracked, trackingStatus);
+      if (hosted) stopHosted = mountHostedTopics(hosted, serial, signal);
       if(items.some(item=>['queued','running'].includes(item.latest_job?.status))) {
         const active=()=>current('topics',serial)&&state.tab==='topics'&&!state.topic;
         const signature=JSON.stringify(response.data);
         stopLocal=refreshWhileVisible(active,async()=>{
           try {
-            const fresh=await mobileApi.request('/topics',{params});
+            const fresh=await mobileApi.request('/topics',{params, signal});
             if(active()&&JSON.stringify(fresh.data)!==signature) renderReaderTopics(true,fresh);
           } catch (_) { /* Preserve the last known cards and retry on the next tick. */ }
         }, {interval:5000, immediate:false});
       }
-      rootProgressCleanup=()=>{stopHosted?.();stopLocal?.();};
       return;
     }
     const response=await mobileApi.request('/topics/'+encodeURIComponent(id),{params:{limit:8}});
