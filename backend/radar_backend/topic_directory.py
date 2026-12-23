@@ -2,7 +2,9 @@
 from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.orm import load_only
 
+from . import featured
 from .documents import decorate_summaries
+from .navigation import OFFICIAL_BY_ID
 from .services import article_summary, readable_platform_content, summary_columns, topic_view, visible
 from .storage import Content, ContentReuse, ContentRevision, GenerationJob, Topic, UserContentReview, now
 
@@ -52,6 +54,49 @@ def publication_states(session, owner, ids):
         .where(Content.id.in_(ids), Content.owner_user_id == owner)
     )
     return dict(session.execute(query).all())
+
+
+def local_directory(db, config, owner, *, view, **paging):
+    selection, navigation = featured.navigation(db, production=config.settings.environment == "production")
+    if view == "recommended" and not selection.automatic:
+        return {**navigation, "live_topics": [], "next_offset": None, "recommended_report": None}
+    result = reader_directory(db, config, owner, view=view, excluded=selection.local_ids(), **paging)
+    return {**result, **navigation}
+
+
+def directory_key(item):
+    title = "".join((item.get("label") or item.get("title") or "").split())
+    return {"首页推送流": "news_home", "多靶标前沿追踪": "multi_target",
+            "江苏重点药企与区域对标": "jiangsu_pharma"}.get(title, item["topic_id"])
+
+
+def recommended_page(local, public, offset):
+    hidden = {"news_home", "multi_target"}
+    page = {"live_topics": [t for t in local["live_topics"] if directory_key(t) not in hidden],
+            "next_offset": local["next_offset"]}
+    if offset:
+        return page
+    official = [{"topic_id": "multi_target", "title": OFFICIAL_BY_ID["multi_target"]["label"], "hosted": True}]
+    tracking = []
+    regional = None
+    seen = hidden.copy()
+    for item in [local.get("judgment_banner"), *local.get("official_topics", []), *public]:
+        if not item:
+            continue
+        key = directory_key(item)
+        if key in seen or item["topic_id"] in seen:
+            continue
+        seen.update((key, item["topic_id"]))
+        if key == "jiangsu_pharma":
+            regional = item
+        elif item.get("hosted"):
+            tracking.append(item)
+        else:
+            official.append(item)
+    if regional:
+        tracking.insert(1, regional)
+    return {**page, "official_topics": official, "tracking_topics": tracking,
+            "personal_topics_label": local.get("personal_topics_label")}
 
 
 def reader_directory(db, config, owner, *, view, scope=None, limit=8, offset=0, pinned_only=False, excluded=()):

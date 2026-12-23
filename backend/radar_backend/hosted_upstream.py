@@ -19,6 +19,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import SQLAlchemyError
 
 from .ask_history import EXPIRED, History
 from .ask_runs import ACTIVE, Runs
@@ -653,6 +654,48 @@ def hosted_router(settings, db, config):
                 return saved
             return session.scalar(select(HostedResearch.title).where(
                 HostedResearch.user_id == owner, HostedResearch.job_id == job_id)) or title
+
+    async def public_titles(owner):
+        try:
+            data = await asyncio.wait_for(json_call(settings, owner, "GET", topics_path), timeout=3)
+        except (HTTPException, asyncio.TimeoutError) as exc:
+            if isinstance(exc, HTTPException) and exc.status_code in (401, 403):
+                raise
+            return None
+        if not isinstance(data.get("items"), list):
+            return None
+        titles = []
+        for item in data["items"]:
+            if not isinstance(item, dict) or item.get("visibility") != "public" or item.get("owner_user_id") is not None:
+                continue
+            key, title = item.get("topic_id"), item.get("title")
+            if not isinstance(key, str) or not RESOURCE_ID.fullmatch(key) or not isinstance(title, str) or not title.strip():
+                continue
+            row = {"topic_id": key, "title": title, "hosted": True}
+            trigger = item.get("trigger")
+            if isinstance(trigger, dict) and isinstance(trigger.get("period"), str):
+                row["trigger"] = {"period": trigger["period"]}
+            titles.append(row)
+        return titles
+
+    @router.get("/topic-directory", response_model=Envelope[dict])
+    async def recommended_topics(owner: User, limit: int = Query(8, ge=1, le=30), offset: int = Query(0, ge=0)):
+        from .topic_directory import local_directory, recommended_page
+
+        def local_page():
+            try:
+                return local_directory(db, config, owner, view="recommended", limit=limit, offset=offset)
+            except SQLAlchemyError:
+                if offset:
+                    raise
+                logger.exception("Unable to read local topic directory")
+                return None
+
+        if offset:
+            return Envelope(data=recommended_page(await asyncio.to_thread(local_page), [], offset))
+        local, public = await asyncio.gather(asyncio.to_thread(local_page), public_titles(owner))
+        page = recommended_page(local or {"live_topics": [], "next_offset": None}, public or [], offset)
+        return Envelope(data={**page, "directory_unavailable": local is None, "tracking_unavailable": public is None})
 
     @router.get("/custom-topics", response_model=Envelope[dict])
     async def list_topics(owner: User, preview: bool = False):

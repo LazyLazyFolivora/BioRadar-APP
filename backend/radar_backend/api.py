@@ -449,16 +449,14 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
         view: Literal["all", "recommended", "mine"] = "all",
     ):
         scope = scope_filter(space_code)
-        selection, navigation = featured.navigation(db, production=settings.environment == "production")
         if directory:
-            from .topic_directory import reader_directory
-            if view == "recommended" and not selection.automatic:
-                return Envelope(data={**navigation, "live_topics": [], "next_offset": None, "recommended_report": None})
-            result = reader_directory(db, config, owner, view=view, scope=scope, limit=limit,
-                                      offset=offset, pinned_only=pinned_only, excluded=selection.local_ids())
-            return Envelope(data={**result, **navigation}, mock=any(
+            from .topic_directory import local_directory
+            result = local_directory(db, config, owner, view=view, scope=scope, limit=limit,
+                                     offset=offset, pinned_only=pinned_only)
+            return Envelope(data=result, mock=any(
                 (item["latest_report"] or {}).get("is_demo") for item in result["live_topics"]))
 
+        selection, navigation = featured.navigation(db, production=settings.environment == "production")
         available = topics.list(owner, scope)
         if topic_id and topic_id != "all":
             _, canonical = featured.resolve(db, topic_id)
