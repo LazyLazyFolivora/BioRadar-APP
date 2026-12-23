@@ -441,6 +441,7 @@ function hostedReportCard(meta, read) {
 function mountHostedTopics(target, serial, signal) {
   const key = hostedJobKey();
   const complete = new Map();
+  const previewOptions = {signal, params:{preview:true}};
   let polling = true;
   const active = () => key === hostedJobKey() && current('topics', serial) && target.isConnected;
   const dismiss = id => {
@@ -463,7 +464,7 @@ function mountHostedTopics(target, serial, signal) {
   };
   const refresh = async () => {
     try {
-      const topics = await mobileApi.request('/custom-topics', {signal});
+      const topics = await mobileApi.request('/custom-topics', previewOptions);
       if (!active()) return;
       const own = list(topics.data?.items).filter(topic =>
         topic.visibility === 'private' && topic.owner_user_id === mobileApi.accountId);
@@ -471,54 +472,56 @@ function mountHostedTopics(target, serial, signal) {
       const finished = new Set(own.map(topic => topic.topic_id));
       const known = [...new Set([...list(topics.data?.job_ids), ...list(mobileApi.readLocal(key, []))].map(String))];
       const pending = known.filter(id => !finished.has('app-' + id));
-      const jobs = await Promise.all(pending.map(id => complete.get(id) ||
-        mobileApi.request('/custom-topics/jobs/' + encodeURIComponent(id), {signal}).catch(error =>
-          error.httpStatus === 404 ? {data:{job_id:id,status:'cancelled'}} : null)));
+      const jobs = await Promise.all(pending.map(async id => {
+        if (complete.has(id)) return complete.get(id);
+        try {
+          const {data} = await mobileApi.request('/custom-topics/jobs/' + encodeURIComponent(id), previewOptions);
+          return data;
+        } catch (error) {
+          return error.httpStatus === 404 ? {job_id:id,status:'cancelled'} : null;
+        }
+      }));
       if (!active()) return;
       const reports = [], working = [];
+      const resolved = new Set(known.filter(id => finished.has('app-' + id)));
       const savedMeta = new Map(list(mobileApi.readLocal(key + ':titles', [])).map(item => [String(item.id), item]));
-      for (const job of jobs) {
-        if (!job || finished.has(job.data.topic_id)) continue;
-        const data = job.data;
-        const jobId = String(data.job_id || job.id || '');
+      for (const data of jobs) {
+        if (!data) continue;
+        const jobId = String(data.job_id);
+        if (data.status === 'cancelled' || finished.has(data.topic_id)) {
+          resolved.add(jobId);
+          complete.set(jobId, {job_id:jobId,status:data.status,topic_id:data.topic_id,title:data.title});
+          continue;
+        }
         const saved = savedMeta.get(jobId) || {};
         const title = data.result?.title || data.title || saved.title || '定制专题';
-        if (data.status === 'succeeded' && data.topic_id) {
-          // Newer upstream jobs return topic_id on success. Link to its detail view even if
-          // /custom-topics has not listed the new topic yet; that detail loads report and charts.
-          linked.set(data.topic_id, {
-            ...data, topic_id:data.topic_id, title, visibility:'private', owner_user_id:mobileApi.accountId
-          });
-          complete.set(jobId, {data:{job_id:data.job_id,status:data.status,topic_id:data.topic_id,title,
-            ...(data.trigger ? {trigger:data.trigger} : {})}});
-        } else if (data.status === 'succeeded' && data.result) {
+        if (data.status === 'succeeded' && (data.topic_id || data.result)) {
           const preview = hostedResultPreview(data.result);
-          const asOf = String(data.result.as_of_date || data.result.as_of || '').slice(0, 10);
-          reports.push({jobId, title, preview, asOf});
-          // Keep only a summary for this account and view. Reopen with fresh citation proofs.
-          complete.set(jobId, {data:{job_id:data.job_id,status:data.status,
-            result:{title,preview,as_of_date:asOf}}});
-        } else if (data.status !== 'cancelled') {
-          if (data.status === 'failed') complete.set(jobId, job);
-          working.push(job);
+          const asOf = String(data.result?.as_of_date || data.result?.as_of || '').slice(0, 10);
+          // Keep only card fields even when talking to an older server returning full reports.
+          const card = {job_id:jobId, status:data.status, topic_id:data.topic_id, title,
+            trigger:data.trigger, result:{summary:preview, as_of_date:asOf}};
+          complete.set(jobId, card);
+          if (data.topic_id) linked.set(data.topic_id, card);
+          else reports.push({jobId, title, preview, asOf});
+        } else {
+          if (data.status === 'failed') complete.set(jobId, data);
+          working.push(data);
         }
       }
       polling = jobs.some(job => !job)
-        || working.some(job => ['queued','running','pending'].includes(job.data.status));
-      const resolved = new Set(known.filter(id=>finished.has('app-'+id)));
-      for (const job of jobs) {
-        if (job && (job.data.status === 'cancelled' || finished.has(job.data.topic_id))) {
-          resolved.add(String(job.data.job_id));
-        }
-      }
+        || working.some(job => ['queued','running','pending'].includes(job.status));
       if (resolved.size) {
-        try { saveHostedJobs(key, list(mobileApi.readLocal(key, [])).filter(id => !resolved.has(String(id)))); }
-        catch (_) { /* Keep the list readable even if browser storage is unavailable. */ }
+        try {
+          const local = list(mobileApi.readLocal(key, []));
+          const remaining = local.filter(id => !resolved.has(String(id)));
+          if (remaining.length !== local.length) saveHostedJobs(key, remaining);
+        } catch (_) { /* Keep the list readable even if browser storage is unavailable. */ }
       }
       const ownTopics = [...own, ...linked.values()];
       const reportCards = reports.map(meta => hostedReportCard(meta,
         () => openHostedTopic(meta.jobId, meta.title, true)));
-      const jobCards = working.map(({data}) => {
+      const jobCards = working.map(data => {
         const id = String(data.job_id);
         const saved = savedMeta.get(id) || {};
         const title = data.result?.title || data.title || saved.title || '定制专题';
@@ -526,7 +529,7 @@ function mountHostedTopics(target, serial, signal) {
         const failed = data.status === 'failed';
         const status = pending ? processingStatus(data.status === 'queued' ? '排队中' : '正在生成')
           : failed ? node('span', 'content-failure', '本次生成未完成')
-          : node('span', 'inline-status', data.status === 'succeeded' ? '可阅读' : '状态待更新');
+          : node('span', 'inline-status', '状态待更新');
         const card = node('article', 'card content-article topic-reader-card',
           hostedCardMeta('我的定制', status),
           node('h3', 'content-title research-title', title));
@@ -544,7 +547,7 @@ function mountHostedTopics(target, serial, signal) {
           if (/^[1-9][0-9]*$/.test(id)) actions.push(dismiss(id));
           card.append(node('div', 'form-row content-actions', ...actions));
         } else {
-          card.append(node('div', 'notice', '调研已完成，正在同步专题。'));
+          card.append(notice('专题暂未同步，请稍后重试。', '', () => renderReaderTopics()));
         }
         return card;
       });
@@ -657,7 +660,7 @@ async function renderReaderTopics(background = false, loaded = null){
         trackingStatus = notice('加载雷达追踪…');
         renderDirectory(shared, official, tracked, trackingStatus);
         try {
-          const {data} = await mobileApi.request('/custom-topics', {signal});
+          const {data} = await mobileApi.request('/custom-topics', {signal, params:{preview:true}});
           if (signal.aborted) return;
           tracked = list(data.items).filter(item => item.visibility === 'public' && item.owner_user_id == null);
           trackingStatus = null;

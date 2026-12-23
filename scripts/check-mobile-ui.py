@@ -550,15 +550,16 @@ def verify_topic_polling(page):
     page.evaluate("""() => {
       Object.defineProperties(mobileApi, {hostedTopics:{get:()=>true},accountId:{get:()=>'poll'}});
       const request = mobileApi.request;
-      window.topicCalls = {directory:0, hosted:0, failed:0, running:0};
+      window.topicCalls = {directory:0, hosted:0, failed:0, running:0, done:0, missing:0, linked:0};
       mobileApi.request = async (path, options) => {
+        if (path.startsWith('/custom-topics') && !options?.params?.preview) throw Error('应请求列表预览');
         if (path === '/topics') {
           topicCalls.directory++;
           return {data:{live_topics:[{topic_id:'topic-a',title:'本地专题',latest_job:{status:'queued'}}]}};
         }
         if (path === '/custom-topics') {
           topicCalls.hosted++;
-          return {data:{items:[],job_ids:['51','52']}};
+          return {data:{items:[],job_ids:['51','52','53','54','55']}};
         }
         if (path === '/custom-topics/jobs/51') {
           topicCalls.failed++;
@@ -566,17 +567,35 @@ def verify_topic_polling(page):
         }
         if (path === '/custom-topics/jobs/52') {
           topicCalls.running++;
-          return {data:{job_id:'52',status:'running',title:'进行中'}};
+          return {data:{job_id:'52',status:topicCalls.running === 1 ? 'queued' : 'running',title:'进行中'}};
+        }
+        if (path === '/custom-topics/jobs/53') {
+          topicCalls.done++;
+          return {data:{job_id:'53',status:'succeeded',result:{title:'已完成',summary:'一次性专报摘要'}}};
+        }
+        if (path === '/custom-topics/jobs/54') {
+          topicCalls.missing++;
+          throw Object.assign(Error('已移除'), {httpStatus:404});
+        }
+        if (path === '/custom-topics/jobs/55') {
+          topicCalls.linked++;
+          return {data:{job_id:'55',status:'succeeded',topic_id:'app-55',result:{summary:'周期专题摘要'}}};
         }
         return request(path, options);
       };
       state.topicView='mine'; state.topic=''; switchTab('topics');
     }""")
     page.locator('#reportList [data-job-id="52"]').wait_for(timeout=3000)
-    assert page.evaluate("topicCalls") == dict(directory=1, hosted=1, failed=1, running=1)
+    expected = dict(directory=1, hosted=1, failed=1, running=1, done=1, missing=1, linked=1)
+    assert page.evaluate("topicCalls") == expected
+    summaries = page.locator('#reportList .topic-reader-card .content-preview')
+    assert summaries.all_text_contents() == ['一次性专报摘要', '周期专题摘要']
+    task = page.locator('#reportList [data-job-id="52"]')
+    assert '排队中' in task.inner_text()
     page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-    page.wait_for_function("topicCalls.running === 2", timeout=2000)
-    expected = dict(directory=2, hosted=2, failed=1, running=2)
+    task.get_by_text('正在生成').wait_for(timeout=2000)
+    assert summaries.all_text_contents() == ['一次性专报摘要', '周期专题摘要']
+    expected.update(directory=2, hosted=2, running=2)
     assert page.evaluate("topicCalls") == expected
     page.evaluate("switchTab('pulse'); document.dispatchEvent(new Event('visibilitychange'))")
     assert page.evaluate("topicCalls") == expected
@@ -684,7 +703,12 @@ def verify_hosted_topics(page, output):
     box.get_by_text('生成失败', exact=True).wait_for()
     assert not box.locator('.research-wait').count()
     assert '中国药科大学参与的临床试验和新药进展' in box.inner_text()
-    page.evaluate("window.job39={status:'succeeded',result:{title:'中国药科大学新药进展专报'}};renderReports()")
+    page.evaluate("window.job39={status:'succeeded'};renderReports()")
+    waiting = box.locator('[data-job-id="39"]')
+    waiting.get_by_text('状态待更新').wait_for()
+    assert '可阅读' not in waiting.inner_text()
+    page.evaluate("window.job39.result={title:'中国药科大学新药进展专报'}")
+    waiting.get_by_role('button', name='重试', exact=True).click()
     box.get_by_text('中国药科大学新药进展专报',exact=True).wait_for()
     assert not box.locator('.research-wait').count()
     report_card = box.locator('[data-job-id="39"]')
@@ -895,6 +919,8 @@ def verify_hosted_ask(page):
       const original=mobileApi.request;
       mobileApi.request=async (path,opts)=>{
         if(path==='/custom-topics')return {data:{items:[],job_ids:['31']}};
+        if(path==='/custom-topics/jobs/31' && opts?.params?.preview)
+          return {data:{job_id:'31',status:'succeeded',result:{title:'调研样稿',summary:'列表预览'}}};
         if(path==='/custom-topics/jobs/31')return {data:{job_id:'31',status:'succeeded',
           result:{title:'调研样稿',as_of:'2026-12-15',answer_blocks:[
             {heading:'核心提要',text:'要点',cites:['F22.1','F22.1']},
@@ -908,6 +934,7 @@ def verify_hosted_ask(page):
       mountHostedTopics(target,nextSerial('topics'));
     }''')
     page.get_by_role('button',name='调研样稿').wait_for()
+    assert page.locator('#contentBody .content-preview').inner_text() == '列表预览'
     assert not page.locator('#contentBody .research-wait').count()
     page.get_by_role('button',name='调研样稿').click()
     page.locator('.radar-brief .brief-label').wait_for()
