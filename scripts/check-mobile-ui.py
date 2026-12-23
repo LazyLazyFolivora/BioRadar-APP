@@ -1301,6 +1301,10 @@ def verify_profile_navigation(page, width, output):
 
 def verify_legacy_lists(page):
     page.reload()
+    assert page.evaluate("""async () => {
+      const [feed, topics] = await Promise.all([mobileApi.request('/pulse'), mobileApi.request('/topics')]);
+      return mobileApi.demo && feed.data.important_signals.length > 0 && topics.data.live_topics.length > 0;
+    }""")
     requests = page.evaluate("""async () => {
       const pages = [];
       const topic = {topic_id:'demo', label:'示例专题', source:'platform'};

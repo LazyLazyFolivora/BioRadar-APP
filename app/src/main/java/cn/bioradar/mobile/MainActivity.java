@@ -60,7 +60,6 @@ public final class MainActivity extends Activity {
         Map.entry("/reader-flow.js", "application/javascript"),
         Map.entry("/faculty.js", "application/javascript"),
         Map.entry("/faculty.css", "text/css"),
-        Map.entry("/fixtures.json", "application/json"),
         Map.entry("/political-lexicon.txt", "text/plain"),
         Map.entry("/dashboard.html", "text/html"),
         Map.entry("/dashboard/dashboard.css", "text/css"),

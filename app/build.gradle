@@ -6,6 +6,10 @@ android {
     namespace 'cn.bioradar.mobile'
     compileSdk 35
 
+    androidResources {
+        ignoreAssetsPatterns.addAll(['demo-api.mjs', 'fixtures.json'])
+    }
+
     defaultConfig {
         applicationId 'cn.bioradar.mobile'
         minSdk 30
