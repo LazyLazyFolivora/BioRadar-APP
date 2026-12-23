@@ -1,6 +1,26 @@
 # BioRadar 网页前端
 
-这是正式前端的第一条纵向链路。页面继承交互图纸 S 的工作台、日报和证据抽屉样式。源码按页面结构、视觉基线、日报交互和接口适配拆分。
+工作台使用 Vue 3、Vue Router 4、Pinia 和 Vite。在 frontend 目录使用 Node.js 22.12+ 执行 npm ci 安装依赖，npm run dev 启动开发站，npm run build 生成 dist 静态站点。
+
+开发预览 http://127.0.0.1:5173/?demo=1#/app/calendar 。开发代理默认指向本机 18765 端口，可通过 BIORADAR_GATEWAY 配置。生产站仍需配置同源 /api/v1/mobile/ 反向代理。
+
+## Vue 迁移交接
+
+- `frontend/src/` 包含官网、登录、导航、资讯、问雷达、专题、收藏、报告、态势、关于及日历筛选组件。日历主体在 `web/calendar-view.mjs` 中用 Vue 渲染函数实现。
+- `src/framework.js` 导出组件并定义 Hash 路由和 Pinia 实例。`web/vue-shell.mjs` 挂载工作台，`web/public-pages.mjs` 协调登录与页面切换。`web/mobile-api.mjs` 继续负责会话、令牌更新和请求。
+- 目前采用渐进迁移。`web/workbench.mjs` 仍负责部分业务流程、研究任务、流式回答、弹窗和原件详情。通过 `asNodes` 保留旧 DOM 的事件处理。图表、Canvas 动效和报告滚动向导保留各自的原生实现。新增页面优先写 Vue 组件，卸载时释放观察器、请求和动画。
+- `npm run build` 先在 `.vite/framework/` 构建，再把许可声明和运行包写入 `web/framework.mjs`，同时复制静态预览到 `dist/`。不要手改运行包。组件或依赖变化后，提交源码、锁文件和更新的运行包。线上发布只读取提交中的 `frontend/web/`，不会运行 npm。
+
+### 回归验证
+
+在 `frontend/` 下执行。浏览器测试需要 Python Playwright 和 Chrome，使用本地数据或模拟网关，不访问生产库。
+
+```powershell
+npm run build
+python -B -m unittest discover -s tests -v
+```
+
+测试覆盖跨账号收藏隔离、报告跨日刷新与重试、月刊入口、权限、资讯筛选、搜索、跨页导航、图表切换和发布清单。真实校园认证、正式 PDF 和生产网关仍需在集成环境验收。
 
 ## 本地预览
 
