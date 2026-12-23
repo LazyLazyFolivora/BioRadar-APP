@@ -1305,6 +1305,23 @@ def verify_legacy_lists(page):
       const [feed, topics] = await Promise.all([mobileApi.request('/pulse'), mobileApi.request('/topics')]);
       return mobileApi.demo && feed.data.important_signals.length > 0 && topics.data.live_topics.length > 0;
     }""")
+    page.evaluate("""async () => {
+      const original = mobileApi.request;
+      mobileApi.request = async path => path === '/objects/old'
+        ? new Promise(resolve => { window.resolveObject = resolve; })
+        : {status:'normal',data:{header:{name_cn:'测试药物',object_id:'fresh'},layer2_pipelines:[{reg_no:'TEST-123'}]}};
+      window.oldObject = openObjectPage('old');
+      await openObjectPage('fresh');
+      mobileApi.request = original;
+    }""")
+    page.locator('#objPageBody .layer-tab').nth(1).click()
+    assert 'TEST-123' in page.locator('#objPageBody').inner_text()
+    page.evaluate("""async () => {
+      closeObjectPage();
+      resolveObject({status:'normal',data:{header:{name_cn:'旧档案',object_id:'old'}}});
+      await oldObject;
+    }""")
+    assert page.locator('#objPageBody').text_content() == ''
     requests = page.evaluate("""async () => {
       const pages = [];
       const topic = {topic_id:'demo', label:'示例专题', source:'platform'};
@@ -1973,7 +1990,14 @@ def verify_resume_topic(page):
           if (reads===2) throw Error('暂时离线');
           return recipeReply;
         }
-        if (path==='/topics/mcp-compile') return {status:'normal',data:{job_id:'sample'}};
+        if (path==='/topics/mcp-compile') {
+          window.previewSignal=options.signal;
+          return {status:'normal',data:{job_id:'sample'}};
+        }
+        if (path==='/topics/mcp-create') {
+          window.savedRecipe=options.body;
+          throw Error('保存暂不可用');
+        }
         if (path==='/jobs/sample/status') return new Promise(resolve=>{
           window.compileSignal=options.signal; window.finishCompile=resolve;
         });
@@ -1994,11 +2018,15 @@ def verify_resume_topic(page):
     assert page.locator('#topicName').input_value() == '专题样稿'
     assert page.locator('#mcpRecipeBox').inner_text() == '研究方向'
     assert page.locator('#createTopicButton').is_enabled()
+    page.locator('#createTopicButton').click()
+    assert page.evaluate('savedRecipe.recipe_id') == 'sample'
+    assert page.evaluate('savedRecipe.topic_name') == '专题样稿'
+    assert page.locator('#createTopicButton').is_enabled()
     page.locator('#compileButton').click()
     page.wait_for_function('!!window.compileSignal')
     page.locator('#mcpPromptInput').fill('改为新的研究方向')
     page.evaluate("finishCompile({data:{status:'succeeded'}})")
-    assert page.evaluate("compileSignal.aborted && !state.recipe && reads===3")
+    assert page.evaluate("previewSignal.aborted && compileSignal.aborted && !state.recipe && reads===3")
     assert page.locator('#createTopicButton').is_disabled()
     page.evaluate('closeMcpBuilder()')
 

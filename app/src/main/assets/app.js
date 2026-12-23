@@ -22,8 +22,6 @@ const state = {
   calendarEntries: [],
   calendarNotice: null,
   recipe: null,
-  recipePrompt: '',
-  object: null,
   serials: new Map()
 };
 const presetText = {
@@ -819,7 +817,6 @@ function resetRecipe() {
   recipeReads = null;
   nextSerial('recipe');
   state.recipe = null;
-  state.recipePrompt = '';
   $('topicName').value = '';
   $('topicCreateStatus').textContent = '';
   $('mcpRecipeBox').replaceChildren();
@@ -845,7 +842,7 @@ async function compileTopic() {
   $('mcpPreviewText').classList.add('is-working');
   $('mcpPreviewText').textContent = '正在生成预览…';
   try {
-    const response = await mobileApi.request('/topics/mcp-compile', { body: { prompt } });
+    const response = await mobileApi.request('/topics/mcp-compile', { body: { prompt }, signal });
     const recipe = response.data?.job_id
       ? (await waitForContentJob(response.data.job_id, signal, text => { $('mcpPreviewText').textContent = text; }))?.result
       : response.data;
@@ -864,8 +861,7 @@ async function compileTopic() {
   }
 }
 function renderRecipePreview(recipe, prompt, response) {
-  state.recipe = recipe;
-  state.recipePrompt = prompt;
+  state.recipe = {id:recipe.recipe_id, prompt};
   $('topicName').value = recipe.suggested_topic_name || '';
   const tools = mobileApi.contentBackend ? list(recipe.recipe?.questions).map(question =>
     node('div', 'recipe-item', question)) : list(recipe.mcp_tools).map(tool =>
@@ -882,7 +878,7 @@ function renderRecipePreview(recipe, prompt, response) {
 
 async function commitNewTopic() {
   const label = $('topicName').value.trim();
-  if (!state.recipe || state.recipePrompt !== $('mcpPromptInput').value.trim()) {
+  if (!state.recipe || state.recipe.prompt !== $('mcpPromptInput').value.trim()) {
     $('topicCreateStatus').textContent = '请为当前输入重新生成配方。'; return;
   }
   if (!label) { $('topicCreateStatus').textContent = '请输入专题名称。'; return; }
@@ -891,7 +887,7 @@ async function commitNewTopic() {
   $('topicCreateStatus').textContent = '正在保存…';
   try {
     const response = await mobileApi.request('/topics/mcp-create', { body: {
-      recipe_id: state.recipe.recipe_id, topic_name: label, pin_to_home: $('pinTopic').checked
+      recipe_id: state.recipe.id, topic_name: label, pin_to_home: $('pinTopic').checked
     } });
     if (!current('recipe', serial)) return;
     if (!response.data?.topic?.topic_id) throw new Error(response.message || '服务未返回已保存的专题。');
@@ -1679,7 +1675,6 @@ async function openObjectPage(id) {
   const serial = nextSerial('object');
   const target = $('objPageBody');
   $('objPageTitle').textContent = '对象档案';
-  state.object = null;
   openLayer('objectOverlay');
   target.replaceChildren(notice('加载对象档案…'));
   try {
@@ -1692,14 +1687,18 @@ async function openObjectPage(id) {
     } else if (!statusHasDetails(response) || data?.header?.object_id !== id) {
       target.replaceChildren(notice('暂未找到与该编号相符的对象档案。'));
     } else {
-      state.object = data;
-      renderObjectLayer(data.header.object_layer === 'L3' ? 'L3' : 'L1', overlapStatus(response));
+      renderObjectLayer(data, data.header.object_layer === 'L3' ? 'L3' : 'L1', overlapStatus(response));
     }
   } catch (error) {
     if (current('object', serial)) target.replaceChildren(notice(message(error), '', () => openObjectPage(id)));
   }
 }
-function closeObjectPage() { nextSerial('object'); closeLayer('objectOverlay'); }
+function closeObjectPage() {
+  nextSerial('object');
+  closeLayer('objectOverlay');
+  $('objPageBody').replaceChildren();
+  $('objPageTitle').textContent = '对象档案';
+}
 function kv(key, value) {
   return value == null || value === '' ? null
     : node('div', 'kv-row', node('span', 'kv-k', key), node('span', 'kv-v', value));
@@ -1717,12 +1716,10 @@ function objectGraph(graph) {
       node('span', 'graph-line'), node('div', '', node('strong', '', edge.target?.label || edge.target),
         node('div', 'inline-status', relations[edge.relation] || edge.relation || (clue ? '待核线索' : '事实'))))));
 }
-function renderObjectLayer(layer, coverage = null) {
-  const data = state.object;
-  if (!data) return;
+function renderObjectLayer(data, layer, coverage = null) {
   $('objPageTitle').textContent = data.header.name_cn || data.header.name_en || '对象档案';
   const tabs = node('div', 'layer-tabs', [['L1', '成分'], ['L2', '在研'], ['L3', '产品']].map(([key, name]) => {
-    const tab = button(key + ' ' + name, () => renderObjectLayer(key, coverage), 'layer-tab' + (key === layer ? ' active' : ''));
+    const tab = button(key + ' ' + name, () => renderObjectLayer(data, key, coverage), 'layer-tab' + (key === layer ? ' active' : ''));
     tab.setAttribute('aria-pressed', String(key === layer));
     return tab;
   }));
@@ -1994,9 +1991,8 @@ function refreshConnection(targetTab = 'pulse') {
   loadDiscovery();
   if (mobileApi.readerActions) syncReaderProfile().catch(() => toast('个人资料同步失败，暂时显示本机记录'));
   resetInAppNotifications();
-  for (const channel of ['scope', 'pulse', 'topics', 'radar', 'search', 'object', 'provenance', 'recipe']) {
-    nextSerial(channel);
-  }
+  nextSerial('pulse');
+  nextSerial('topics');
   state.scopeOptions = null;
   state.topic = '';
   state.topicView = 'recommended';
