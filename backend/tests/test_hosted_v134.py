@@ -97,6 +97,44 @@ class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
             with patch.object(hosted_upstream, "MAX_IMAGE_BYTES", 4):
                 assert client.get(url, headers=owner, params=params).status_code == 413
 
+    def test_topic_previews_skip_detail_and_keep_only_visible_card_content(self):
+        settings = Settings(_env_file=None, auth_secret="s" * 42,
+                            hosted_upstream_url="https://upstream.test", app_service_token="secret")
+        report = {"brief_html": "<h1>专报标题</h1>", "as_of_date": "2026-12-19",
+                  "answer_blocks": [{"type": "figure"}, {"text": "结论[F1]" + "文" * 500}],
+                  "citations": [{"id": "F1"}]}
+
+        def upstream(request):
+            assert dict(request.url.params) == {"user_id": "owner-a"}
+            if request.url.path.endswith("/custom-topics"):
+                return httpx.Response(200, json={"items": [
+                    {"topic_id": "app-1", "visibility": "private", "owner_user_id": owner, "result": report}
+                    for owner in ("owner-a", "owner-b")
+                ]})
+            assert "/jobs/" in request.url.path  # No follow-up topic detail request on success.
+            key = request.url.path.split("/")[-1]
+            job = {"job_id": key, "status": "succeeded", "owner_user_id": "owner-b" if key == "3" else "owner-a"}
+            if key == "1":
+                job["topic_id"] = "app-1"
+            else:
+                job["result"] = report
+            return httpx.Response(200, json=job)
+
+        app = FastAPI()
+        app.include_router(hosted_upstream.hosted_router(settings, None, None))
+        prefix = "/api/v1/mobile/custom-topics"
+        with patch.object(hosted_upstream, "upstream_client", lambda *_: httpx.AsyncClient(
+            base_url="https://upstream.test", transport=httpx.MockTransport(upstream),
+        )), patch.object(hosted_upstream, "sign_citations", side_effect=AssertionError), TestClient(app) as client:
+            client.headers["Authorization"] = token(settings, "owner-a")
+            linked = client.get(prefix + "/jobs/1?preview=true").json()["data"]
+            assert linked["topic_id"] == "app-1" and "result" not in linked
+            preview = client.get(prefix + "/jobs/2?preview=true").json()["data"]["result"]
+            assert preview == {"title": "专报标题", "as_of_date": "2026-12-19", "summary": "结论" + "文" * 178}
+            assert client.get(prefix + "/jobs/3?preview=true").status_code == 404
+            items = client.get(prefix + "?preview=true").json()["data"]["items"]
+            assert len(items) == 1 and items[0]["result"] == preview and items[0]["owner_user_id"] == "owner-a"
+
     def test_succeeded_job_hydrates_new_topic_detail_and_chart(self):
         settings = Settings(_env_file=None, auth_secret="s" * 42,
                             hosted_upstream_url="https://upstream.test", app_service_token="service-secret")

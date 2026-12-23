@@ -166,7 +166,7 @@ def sign_chart(settings, owner, figure):
         figure["image_proof"] = f"{expires}." + chart_signature(settings, owner, filename, expires)
 
 
-def prepare_report(settings, owner, result):
+def report_content(result):
     # Upstream results stay as forward-compatible dicts: unknown fields, top-level charts,
     # paragraph citation_ids and figure/table blocks without text must pass unchanged.
     result = dict(result)
@@ -175,6 +175,28 @@ def prepare_report(settings, owner, result):
         heading = re.search(r"<h1\b[^>]*>([^<>]{1,220})</h1>", markup, re.I)
         if heading:
             result["title"] = unescape(heading[1]).strip()
+    return result
+
+
+def topic_preview(data):
+    card = {key: data[key] for key in ("topic_id", "job_id", "owner_user_id", "visibility",
+            "title", "trigger", "status", "error", "message") if key in data}
+    if not isinstance(data.get("result"), dict):
+        return card
+    result = report_content(data["result"])
+    text = result.get("summary") or result.get("lead")
+    blocks = result.get("answer_blocks")
+    if not text and isinstance(blocks, list):
+        text = next((b["text"] for b in blocks if isinstance(b, dict)
+                     and isinstance(b.get("text"), str) and b["text"].strip()), None)
+    text = re.sub(r"\[[A-Z0-9]+(?:\.[0-9]+)*\]", "", str(text or result.get("coverage_statement") or ""))
+    card["result"] = {"title": result.get("title"), "summary": " ".join(text.split())[:180],
+                      "as_of_date": result.get("as_of_date") or result.get("as_of")}
+    return card
+
+
+def prepare_report(settings, owner, result):
+    result = report_content(result)
     blocks = result.get("answer_blocks")
     if isinstance(blocks, list):
         result["answer_blocks"] = list(blocks)
@@ -628,14 +650,14 @@ def hosted_router(settings, db, config):
                 HostedResearch.user_id == owner, HostedResearch.job_id == job_id)) or title
 
     @router.get("/custom-topics", response_model=Envelope[dict])
-    async def list_topics(owner: User):
+    async def list_topics(owner: User, preview: bool = False):
         data = await json_call(settings, owner, "GET", topics_path)
         items = data.get("items")
         if not isinstance(items, list):
             raise HTTPException(502, "托管专题列表格式有误")
         handles = await asyncio.to_thread(research_ids, owner) if db is not None else []
-        return Envelope(data={"items": [topic for topic in items if visible_topic(topic, owner)], "job_ids": handles},
-                        mock=bool(data.get("mock")))
+        visible = [topic_preview(t) if preview else t for t in items if visible_topic(t, owner)]
+        return Envelope(data={"items": visible, "job_ids": handles}, mock=bool(data.get("mock")))
 
     @router.post("/custom-topics", status_code=202, response_model=Envelope[dict])
     async def create_topic(payload: ResearchRequest, owner: User,
@@ -686,13 +708,18 @@ def hosted_router(settings, db, config):
         return Envelope(data={"job_id": key, "status": "dismissed"})
 
     @router.get("/custom-topics/jobs/{job_id}", response_model=Envelope[dict])
-    async def topic_job(job_id: str, owner: User):
+    async def topic_job(job_id: str, owner: User, preview: bool = False):
         if not RESOURCE_ID.fullmatch(job_id):
             raise HTTPException(404, "专题或任务不存在")
         data = await json_call(settings, owner, "GET", f"{topics_path}/jobs/{job_id}")
         if data.get("owner_user_id") not in (None, owner) or str(data.get("job_id")) != job_id:
             raise HTTPException(404, "专题或任务不存在")
-        if data.get("status") == "succeeded":
+        if preview:
+            # The list opens a topic or a one-off report separately, with fresh proofs.
+            data = topic_preview(data)
+            if data.get("result", {}).get("title"):
+                data["title"] = data["result"]["title"]
+        elif data.get("status") == "succeeded":
             topic_id = data.get("topic_id")
             if not isinstance(data.get("result"), dict) and isinstance(topic_id, str) and RESOURCE_ID.fullmatch(topic_id):
                 # Newer upstream jobs may expose only topic_id on success. Hydrate the report once
