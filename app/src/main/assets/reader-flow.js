@@ -169,10 +169,10 @@ async function openMySubscriptions(kind='brief', offset=0){
   }catch(error){if(current('content',serial))body.replaceChildren(notice(message(error),'',()=>openMySubscriptions(kind,offset)));}
 }
 
-let rootProgressCleanup=null;
+let topicRequest;
 function stopTopicRefresh() {
-  rootProgressCleanup?.();
-  rootProgressCleanup = null;
+  topicRequest?.abort();
+  topicRequest = null;
 }
 function hostedJobKey() {
   return 'hostedTopicJobs:' + mobileApi.serverOrigin + ':' + mobileApi.accountId;
@@ -583,40 +583,11 @@ function mountHostedTopics(target, serial, signal) {
   return refreshWhileVisible(() => polling && active(), refresh, {interval:5000});
 }
 
-const pinnedMultiTarget = {topic_id:'multi_target', title:'多靶标前沿追踪'};
+const pinnedMultiTarget = {topic_id:'multi_target', title:'多靶标前沿追踪', hosted:true};
 
-function directoryRole(topic) {
-  const title = (topic.label || topic.title || '').replace(/\s/g, '');
-  if (topic.topic_id === 'news_home' || title === '首页推送流') return 'feed';
-  if (topic.topic_id === pinnedMultiTarget.topic_id || title === pinnedMultiTarget.title) return 'first';
-  if (topic.topic_id === 'jiangsu_pharma' || title === '江苏重点药企与区域对标') return 'second';
-  return '';
-}
-
-function directoryRows(official, hosted) {
-  const seen = new Set(), featured = [], tracked = [];
-  let first, second;
-  for (const [items, publicTopic] of [[official, false], [hosted, true]]) {
-    for (const item of items) {
-      const role = directoryRole(item);
-      if (role === 'feed' || seen.has(item.topic_id)) continue;
-      seen.add(item.topic_id);
-      const entry = {item, publicTopic};
-      if (role === 'first') first = first || entry;
-      else if (role === 'second') second = second || entry;
-      else (publicTopic ? tracked : featured).push(entry);
-    }
-  }
-  // The public directory arrives later. Reserve the same working entry from the first paint.
-  if (!first && mobileApi.hostedTopics) first = {item:pinnedMultiTarget, publicTopic:true};
-  if (first) featured.unshift(first);
-  if (second) tracked.splice(1, 0, second);
-  return {featured, tracked};
-}
-
-function directoryRow({item, publicTopic}) {
-  if (!publicTopic) return officialTopicRow(item);
-  const lead = directoryRole(item) === 'first';
+function directoryRow(item) {
+  if (!item.hosted) return officialTopicRow(item);
+  const lead = item.topic_id === pinnedMultiTarget.topic_id;
   const row = button('',()=>openHostedTopic(item.topic_id,item.title),lead ? 'official-row' : 'official-row hosted-public');
   row.dataset.topic = item.topic_id;
   row.append(node('span','official-copy',node('strong','',item.title),
@@ -626,9 +597,8 @@ function directoryRow({item, publicTopic}) {
   return row;
 }
 
-function renderDirectory(target, official, hosted, status) {
-  const {featured, tracked} = directoryRows(official, hosted);
-  libraryBody(target, ...featured.map(directoryRow),
+function renderDirectory(target, official, tracked, status) {
+  libraryBody(target, ...official.map(directoryRow),
     tracked.length && node('h2','topic-directory-heading','雷达追踪'),
     ...tracked.map(directoryRow), status);
   if (!target.childElementCount && !target.parentElement?.querySelector('article')) {
@@ -642,78 +612,64 @@ async function renderReaderTopics(background = false, loaded = null){
   stopTopicRefresh();
   const showDirectory = !id && view === 'recommended';
   const tabs = label => readerTabs(view,key=>{state.topicView=key;renderReports();},label);
-  let shared = showDirectory && mobileApi.hostedTopics ? node('section','official-list') : null;
+  const unified = showDirectory && mobileApi.hostedTopics;
+  const path = unified ? '/topic-directory' : '/topics';
+  topicRequest = new AbortController();
+  const {signal} = topicRequest;
+  let shared = unified ? node('section','official-list') : null;
   if (!background) {
     if (shared) {
       libraryBody(body, tabs(), shared);
+      renderDirectory(shared, [pinnedMultiTarget], [], notice('加载专题…'));
     } else body.replaceChildren(notice('加载专题…'));
   }
   try{
     if(!id){
-      const params = {directory:true,view,limit:8,offset:0};
-      const controller = new AbortController();
-      const {signal} = controller;
-      let stopHosted, stopLocal;
-      rootProgressCleanup = () => {controller.abort(); stopHosted?.(); stopLocal?.();};
-      let official = [], tracked = [], trackingStatus;
-      async function loadPublicTopics() {
-        trackingStatus = notice('加载雷达追踪…');
-        renderDirectory(shared, official, tracked, trackingStatus);
-        try {
-          const {data} = await mobileApi.request('/custom-topics', {signal, params:{preview:true}});
-          if (signal.aborted) return;
-          tracked = list(data.items).filter(item => item.visibility === 'public' && item.owner_user_id == null);
-          trackingStatus = null;
-        } catch {
-          if (signal.aborted) return;
-          trackingStatus = notice('雷达追踪暂不可用', '', loadPublicTopics);
-        }
-        renderDirectory(shared, official, tracked, trackingStatus);
-      }
-      if (shared) void loadPublicTopics();
+      const params = unified ? {limit:8,offset:0} : {directory:true,view,limit:8,offset:0};
       let response = loaded;
       if (!response) {
-        try { response = await mobileApi.request('/topics',{params, signal}); }
+        try { response = await mobileApi.request(path,{params, signal}); }
         catch (error) {
+          if (signal.aborted) return;
           if (!mobileApi.hostedTopics) throw error;
-          response = {data:{}, directoryError:true};
+          response = {data:{directory_unavailable:true}};
         }
       }
-      if(!current('topics',serial))return;
-      const visibleItem = t => {
-        if (view !== 'recommended') return true;
-        const role = directoryRole(t);
-        return role !== 'feed' && !(showDirectory && mobileApi.hostedTopics && role === 'first');
-      };
-      const items = list(response.data.live_topics).filter(visibleItem);
-      official = [response.data.judgment_banner, ...list(response.data.official_topics)].filter(Boolean);
+      if(signal.aborted || !current('topics',serial))return;
+      const data = response.data;
+      const items = list(data.live_topics);
+      const official = [data.judgment_banner, ...list(data.official_topics)].filter(Boolean);
+      if (unified && !official.length) official.push(pinnedMultiTarget);
       if (!shared && showDirectory && official.length) shared = node('section','official-list');
       const hosted = view === 'mine' && mobileApi.hostedTopics ? node('section', '', notice('正在加载定制专题…')) : null;
       libraryBody(body,tabs(response.data.personal_topics_label),
         shared, hosted,
-        response.directoryError && notice('本地专题暂不可用','',()=>renderReports()),
+        data.directory_unavailable && notice('专题目录暂不可用','',()=>renderReports()),
         ...items.map(item=>readerTopicCard(item,view==='mine')),
         !shared&&!hosted&&!items.length&&notice(view==='mine'?'还没有定制专题。点击右上角“定制专题”，告诉我们你想研究什么。':'暂无可阅读的推荐专题。'),
         listTail(response.data.next_offset, async offset => {
-          const {data} = await mobileApi.request('/topics',{params:{...params,offset}, signal});
-          return {items:list(data.live_topics), next:data.next_offset};
-        }, item => visibleItem(item) ? readerTopicCard(item, view==='mine') : null, () => current('topics',serial)));
-      if (shared) renderDirectory(shared, official, tracked, trackingStatus);
-      if (hosted) stopHosted = mountHostedTopics(hosted, serial, signal);
+          const {data} = await mobileApi.request(path,{params:{...params,offset}, signal});
+          // A recommended page can contain only hidden or pinned entries.
+          return {items:list(data.live_topics), next:data.next_offset, filtered:unified && data.next_offset > offset};
+        }, item => readerTopicCard(item, view==='mine'), () => !signal.aborted && current('topics',serial)));
+      if (shared) renderDirectory(shared, official, list(data.tracking_topics),
+        data.tracking_unavailable && notice('雷达追踪暂不可用','',()=>renderReports()));
+      if (hosted) signal.addEventListener('abort', mountHostedTopics(hosted, serial, signal), {once:true});
       if(items.some(item=>['queued','running'].includes(item.latest_job?.status))) {
         const active=()=>current('topics',serial)&&state.tab==='topics'&&!state.topic;
         const signature=JSON.stringify(response.data);
-        stopLocal=refreshWhileVisible(active,async()=>{
+        const stopLocal=refreshWhileVisible(active,async()=>{
           try {
-            const fresh=await mobileApi.request('/topics',{params, signal});
-            if(active()&&JSON.stringify(fresh.data)!==signature) renderReaderTopics(true,fresh);
+            const fresh=await mobileApi.request(path,{params, signal});
+            if(!signal.aborted&&active()&&JSON.stringify(fresh.data)!==signature) renderReaderTopics(true,fresh);
           } catch (_) { /* Preserve the last known cards and retry on the next tick. */ }
         }, {interval:5000, immediate:false});
+        signal.addEventListener('abort', stopLocal, {once:true});
       }
       return;
     }
-    const response=await mobileApi.request('/topics/'+encodeURIComponent(id),{params:{limit:8}});
-    if(!current('topics',serial))return;
+    const response=await mobileApi.request('/topics/'+encodeURIComponent(id),{params:{limit:8}, signal});
+    if(signal.aborted || !current('topics',serial))return;
     const item=response.data, publicTopic=item.source==='platform';
     const follow=button(item.subscribed?'已关注 · 取消':'关注',async()=>{
       follow.disabled=true;
@@ -728,5 +684,5 @@ async function renderReaderTopics(background = false, loaded = null){
       node('p','inline-status',publicTopic?'关注后接收平台的新报告，不会重复生成。':topicScheduleLabel(item.schedule)),
       ...list(item.reports?.items).map(reportCard),!list(item.reports?.items).length&&notice(publicTopic?'暂未发布报告。可关注等待更新，或按自己的需求生成。':'报告生成后会出现在这里，进度可在“我的”或右上角任务记录查看。'),
       pageTail(serial, '/topics/'+encodeURIComponent(id), {limit:8}, item.reports?.next_cursor, reportCard, 'cursor', 'topics'));
-  }catch(error){if(current('topics',serial))body.replaceChildren(notice(message(error),'',renderReports));}
+  }catch(error){if(!signal.aborted && current('topics',serial))body.replaceChildren(notice(message(error),'',renderReports));}
 }

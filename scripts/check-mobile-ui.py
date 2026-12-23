@@ -437,19 +437,14 @@ def verify_pinned_topic(page):
       window.directoryCalls=[];
       mobileApi.linkedImageUrl=()=>null;
       mobileApi.request = (path, options) => {
-        if (path==='/topics' || path==='/custom-topics') {
-          directoryCalls.push(path);
+        if (['/topics','/custom-topics','/topic-directory'].includes(path)) directoryCalls.push(path);
+        if (path==='/topic-directory') return new Promise(resolve => {
           window.directorySignal=options.signal;
-        }
-        if (path==='/topics') return new Promise(resolve => {
-          window.showOfficial = () => resolve({data:{
-            official_topics:[{topic_id:'rare', label:'罕见病监管动态'}], live_topics:[multi]
+          window.showDirectory = (offline=false) => resolve({data:{
+            official_topics:[pinnedMultiTarget,{topic_id:'rare', label:'罕见病监管动态'}],
+            tracking_unavailable:offline,
+            tracking_topics:offline ? [] : [{topic_id:'adc_global',title:'ADC',hosted:true}]
           }});
-        });
-        if (path==='/custom-topics') return new Promise(resolve => {
-          window.showPublic = () => resolve({data:{items:[
-            {topic_id:'adc_global',title:'ADC',visibility:'public'},multi
-          ]}});
         });
         if (path==='/custom-topics/multi_target' && options.params.article_offset===0) return Promise.resolve({data:multi});
         if (path==='/media/m-36') {
@@ -467,7 +462,7 @@ def verify_pinned_topic(page):
     }""")
     directory = page.locator('#reportList .official-list strong')
     pinned = page.locator('#reportList [data-topic="multi_target"]')
-    assert page.evaluate('directoryCalls.slice().sort()') == ['/custom-topics', '/topics']
+    assert page.evaluate('directoryCalls') == ['/topic-directory']
     assert directory.all_text_contents() == ['多靶标前沿追踪']
     top = pinned.bounding_box()['y']
     pinned.click()
@@ -484,22 +479,20 @@ def verify_pinned_topic(page):
     page.wait_for_function("() => !!window.lastCoverSignal")
     page.evaluate('closeContentPanel()')
     assert page.evaluate("lastCoverSignal.aborted")
-    assert page.evaluate('directoryCalls.length') == 2
-    page.evaluate('showOfficial()')
+    assert page.evaluate('directoryCalls') == ['/topic-directory']
+    page.evaluate('showDirectory(true)')
     assert directory.all_text_contents() == ['多靶标前沿追踪', '罕见病监管动态']
     assert pinned.bounding_box()['y'] == top
-    page.evaluate('showPublic()')
+    page.locator('#reportList .notice').filter(has_text='雷达追踪暂不可用').locator('button').click()
+    page.evaluate('showDirectory()')
     assert directory.all_text_contents() == ['多靶标前沿追踪', '罕见病监管动态', 'ADC']
-    assert page.locator('#reportList').get_by_text('多靶标前沿追踪', exact=True).count() == 1
     assert pinned.bounding_box()['y'] == top
     page.evaluate("renderReports(); void 0")
-    page.evaluate('showPublic()')
-    assert directory.all_text_contents() == ['多靶标前沿追踪', 'ADC']
-    page.evaluate('showOfficial()')
-    assert directory.all_text_contents() == ['多靶标前沿追踪', '罕见病监管动态', 'ADC']
     page.evaluate("switchTab('pulse')")
     assert page.evaluate('directorySignal.aborted')
-    page.evaluate("switchTab('topics'); showOfficial(); showPublic()")
+    page.evaluate("showDirectory(); switchTab('topics')")
+    assert directory.all_text_contents() == ['多靶标前沿追踪']
+    page.evaluate("showDirectory()")
     page.evaluate("""() => {
       const request = mobileApi.request;
       mobileApi.request = async (path, options) => {
@@ -528,11 +521,11 @@ def verify_pinned_topic(page):
     page.evaluate("""async () => {
       window.directoryOffsets=[];
       mobileApi.request=async(path,options)=>{
-        if(path==='/custom-topics') return {data:{items:[]}};
+        if(path!=='/topic-directory') throw Error('unexpected '+path);
         const offset=options.params.offset;
         directoryOffsets.push(offset);
         if(offset===0) return {data:{live_topics:[],next_offset:8}};
-        if(offset===8) return {data:{live_topics:[{topic_id:'news_home'}],next_offset:16}};
+        if(offset===8) return {data:{live_topics:[],next_offset:16}};
         return {data:{live_topics:[{topic_id:'later', latest_report:{title:'后续推荐专题'}}]}};
       };
       await renderReports();
@@ -618,6 +611,7 @@ def verify_hosted_topics(page, output):
           sent.push(options.body);
           throw Error('网络中断');
         }
+        if(path==='/topic-directory')return {data:{official_topics:[pinnedMultiTarget],tracking_topics:[{...shared,hosted:true}]}};
         if(path==='/custom-topics')return {data:{items:[shared,...(cancelled.includes('app-16')?[]:[own]),
           {...own,title:'他人专题',topic_id:'app-17',owner_user_id:'b'}],job_ids:cancelled.includes('22')?[]:['22']}};
         if(path==='/custom-topics/adc_global')return {data:shared};
@@ -2399,9 +2393,8 @@ def verify_faculty_and_directory(page, output):
     assert page.locator('.faculty-dashboard').count() == 0
     titles = page.evaluate("""() => {
       const target = node('section');
-      renderDirectory(target,[{label:'罕见病监管动态',topic_id:'rare'}],
-        ['ADC','GLP-1','首页推送流','多靶标前沿追踪','江苏重点药企与区域对标']
-        .map((title,i)=>({title,topic_id:'host'+i})));
+      renderDirectory(target,[pinnedMultiTarget,{label:'罕见病监管动态',topic_id:'rare'}],
+        ['ADC','江苏重点药企与区域对标','GLP-1'].map((title,i)=>({title,topic_id:'host'+i,hosted:true})));
       return [...target.querySelectorAll('strong,h2')].map(e=>e.textContent);
     }""")
     assert titles == ['多靶标前沿追踪','罕见病监管动态','雷达追踪','ADC','江苏重点药企与区域对标','GLP-1'], titles

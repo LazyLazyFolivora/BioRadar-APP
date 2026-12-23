@@ -139,7 +139,7 @@ function listTail(next, fetchPage, render, active = () => true) {
       tail.before(...rows);
       visited.add(next);
       next = page.next;
-      if (next == null || next === '' || visited.has(next) || !page.items.length) {
+      if (next == null || next === '' || visited.has(next) || (!page.items.length && !page.filtered)) {
         tail.textContent = '已全部加载';
         return;
       }
