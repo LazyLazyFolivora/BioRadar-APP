@@ -14,7 +14,9 @@ Windows 可使用 `python` 替换 `python3`。真实联调打开 `http://127.0.0
 
 ## 2. 发布同仓静态文件
 
-网页端与后端一起从 BioRadar-APP 的 `dev` 发布。源码位于 `frontend/web/`，迁移基线为原网页仓库的 `0c23fb9`。网页源码随 BioRadar-APP 提交，不需要额外配置前端提交 SHA。
+网页端与后端一起从 BioRadar-APP 的 `dev` 发布。开发机在 `frontend/` 下使用 Node.js 22.12+ 执行 `npm ci` 和 `npm run build`。将 `src/`、依赖锁文件、构建脚本和 `web/` 变更一并提交。生产服务器只发布已提交的静态文件，不需要安装 Node.js。
+
+必须包含 `frontend/web/framework.mjs` 和 `frontend/web/vue-shell.mjs`。运行包放在根目录以适配现有 Nginx 的模块规则，包含 Vue、Vue Router 和 Pinia 的许可声明。`dist/` 是本地预览副本，包含演示数据，不用于生产发布。
 
 单仓发布和 Nginx 接入见[服务器部署说明](../../backend/deploy/native/README.md#发布同仓网页端)。发布脚本会保留 `situation/` 的目录层级。验收样例 `mobile-fixtures.json` 可用于本地演示，正式发布不包含此文件。
 

@@ -1,0 +1,18 @@
+{
+  "dependencies": {
+    "pinia": "3.0.4",
+    "vue": "3.5.27",
+    "vue-router": "4.6.5"
+  },
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node publish-static.mjs",
+    "preview": "vite preview --outDir ../dist"
+  },
+  "devDependencies": {
+    "vite": "7.3.8",
+    "@vitejs/plugin-vue": "6.1.2"
+  }
+}

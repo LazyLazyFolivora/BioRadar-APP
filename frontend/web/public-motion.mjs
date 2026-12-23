@@ -65,9 +65,14 @@ export function observeHomeAnimations() {
   }
   motion.addEventListener('change', configure);
   configure();
+  return () => {
+    observer.disconnect();
+    motion.removeEventListener('change', configure);
+    numbers.forEach(element => stopCount(element, Number(element.dataset.n)));
+  };
 }
 
-var setLoginSpaceActive = (function () {
+export function createLoginSpace() {
   var canvas = $('.login__space');
   var logo = $('.login__logo');
   var ctx = canvas && canvas.getContext('2d');
@@ -173,18 +178,19 @@ var setLoginSpaceActive = (function () {
     lastDraw = -Infinity;
     frame = requestAnimationFrame(tick);
   }
-  window.addEventListener('resize', function () { if (active && !motion.matches) layout(); });
-  document.addEventListener('visibilitychange',playback);
-  motion.addEventListener('change',function () {
+  const lifetime = new AbortController();
+  const options = { signal: lifetime.signal };
+  window.addEventListener('resize', function () { if (active && !motion.matches) layout(); }, options);
+  document.addEventListener('visibilitychange', playback, options);
+  motion.addEventListener('change', function () {
     if (motion.matches && geometry) ctx.clearRect(0,0,geometry.width,geometry.height);
     playback();
-  });
-  return function (enabled) {
+  }, options);
+  function play(enabled) {
     if (active === enabled) return;
     active = enabled;
     playback();
-  };
-})();
-
-
-export { setLoginSpaceActive };
+  }
+  play.dispose = () => { play(false); lifetime.abort(); };
+  return play;
+}

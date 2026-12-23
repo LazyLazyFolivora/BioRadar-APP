@@ -58,29 +58,16 @@ const radarData = Array.from({ length: 23 }, (_, index) => ({
   selected: [3, 10, 17].includes(index)
 }));
 
-export function createAboutFlow({ node, button, signal, drawer, onReport }) {
-  const canvas = node('canvas', 'evidence-flow-canvas');
-  canvas.setAttribute('aria-hidden', 'true');
-  const stage = node('div', 'evidence-flow-stage', canvas);
-  const tooltip = node('div', 'evidence-flow-tooltip');
-  tooltip.hidden = true;
+export { stages, mechanismStages, sources, sourceLevels, streamLabels, systems };
+
+export function mountFlow({ stage, canvas, tooltip, signal, drawer, state }) {
   let pointer;
   stage.addEventListener('pointermove', event => {
     const rect = stage.getBoundingClientRect();
     pointer = event.target === canvas ? [event.clientX - rect.left, event.clientY - rect.top] : undefined;
     draw();
-  });
-  stage.addEventListener('pointerleave', () => { pointer = undefined; draw(); });
-  const note = node('p', 'evidence-flow-note');
-  const noteText = node('span');
-  const noteTitle = node('strong');
-  note.append(noteTitle, noteText);
-  const sourceGroups = sources.map(([title], index) => node('details', '',
-      node('summary', '', title + ' · ' + streamLabels[index].length + ' 条'),
-      node('ul', '', ...streamLabels[index].map(label => node('li', '', label)))));
-  const sourceDirectory = node('details', 'evidence-source-list',
-    node('summary', '', '查看信息源'), ...sourceGroups);
-  const staticSteps = node('ol', 'evidence-flow-static');
+  }, { signal });
+  stage.addEventListener('pointerleave', () => { pointer = undefined; draw(); }, { signal });
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   const compact = window.matchMedia('(max-width: 640px)');
   let selectedSource = 0;
@@ -94,75 +81,20 @@ export function createAboutFlow({ node, button, signal, drawer, onReport }) {
   let height = 0;
   let mechanism = false;
 
-  const systemsMap = node('div', 'evidence-flow-systems', ...systems.map(([name, role]) =>
-    node('div', '', node('strong', '', name), node('span', '', role), node('small', 'about-system-status'))));
-  const inputs = sources.map(([title], value) => {
-    const source = button(title, 'evidence-flow-input', () => {
-      selectedSource = value; exploring = true; index = 0; elapsed = 0;
-      sourceDirectory.open = true;
-      sourceGroups.forEach((group, index) => { group.open = index === value; });
-      reflect(); syncPlayback(); draw();
-    });
-    source.style.top = (sourceLevels[value] * 100) + '%';
-    return source;
-  });
-  const atlasLabel = node('span', 'evidence-flow-atlas-label', '同一试验 · NCT07028268');
-  const changeTitle = node('strong', '', '发现变更');
-  const changeSummary = node('span', '', '预计完成 2025-12 → 2026-12');
-  const change = node('div', 'evidence-flow-change', changeTitle, changeSummary);
-  change.hidden = true;
-  const output = button('', 'evidence-flow-result', () => onReport(mechanism ? 'mechanism' : undefined));
-  output.setAttribute('aria-label', '查看资讯卡与证据卷宗');
-  const cardIcon = node('span', 'evidence-flow-card-icon', node('i'), node('i'), node('i'));
-  cardIcon.setAttribute('aria-hidden', 'true');
-  output.append(cardIcon, node('span', 'evidence-flow-result-label', '资讯卡'));
-  stage.append(...inputs, atlasLabel, change, output, tooltip);
-  const reportTitle = node('h2');
-  const reportSummary = node('p');
-  const reportActions = node('div', 'about-case-actions');
-  const reportPreview = node('article', 'about-case-report', reportTitle, reportSummary, reportActions);
-  const caseButtons = ['临床登记变更', '机制证据评估'].map((label, value) =>
-    button(label, '', () => {
-      if (mechanism === Boolean(value)) return;
-      mechanism = Boolean(value);
-      index = elapsed = 0;
-      exploring = false;
-      sourceDirectory.open = false;
-      updateCase(); reflect(); draw(); syncPlayback();
-    }));
-  const caseSelector = node('div', 'pilltab pilltab--slide about-case-selector', ...caseButtons);
-  caseSelector.setAttribute('role', 'group');
-  caseSelector.setAttribute('aria-label', '演示案例');
-
-  function updateCase() {
-    caseButtons.forEach((control, value) => control.setAttribute('aria-pressed', String(Boolean(value) === mechanism)));
-    atlasLabel.textContent = mechanism ? '同一机制声明 · 演示样例' : '同一试验 · NCT07028268';
-    changeTitle.textContent = mechanism ? '评估机制证据' : '发现变更';
-    changeSummary.textContent = mechanism ? '有相关性线索 · 因果待验证' : '预计完成 2025-12 → 2026-12';
-    staticSteps.replaceChildren(...(mechanism ? mechanismStages : stages).map(([title, description]) =>
-      node('li', '', node('strong', '', title), node('p', '', description))));
-    renderPreview();
-  }
-
-  function renderPreview() {
-    reportTitle.textContent = mechanism ? mechanismExample.title : 'NCT07028268 预计完成日期推迟';
-    reportSummary.textContent = mechanism ? '样例显示相关性线索，材料仍不足以验证因果。' :
-      '主要完成日期由 2025 年 12 月调整至 2026 年 12 月。登记未说明推迟原因。';
-    reportActions.replaceChildren(...(mechanism ? [
-      button('查看声明与证据缺口', 'btn btn--accent', () => onReport('mechanism'))
-    ] : [
-      button('查看证据卷宗', 'btn btn--accent', () => onReport()),
-      button('上一版原件摘录', 'btn', () => onReport('trial-07028268-prior')),
-      button('当前版原件摘录', 'btn', () => onReport('trial-07028268-current'))
-    ]));
-  }
-
   function reflect() {
-    stage.dataset.step = String(index);
-    stage.dataset.exploring = String(exploring);
-    inputs.forEach((input, value) => input.setAttribute('aria-pressed', String(exploring && value === selectedSource)));
-    [noteTitle.textContent, noteText.textContent] = exploring ? sources[selectedSource] : (mechanism ? mechanismStages : stages)[index];
-    if (exploring) noteText.textContent += ' 图中展示 ' + sourceStreams[selectedSource] + ' 条采集通道。';
+    state.step = index;
+    state.source = exploring ? selectedSource : -1;
+  }
+
+  function restart(useMechanism, source = -1) {
+    mechanism = useMechanism;
+    exploring = source >= 0;
+    selectedSource = exploring ? source : 0;
+    index = elapsed = 0;
+    pointer = undefined;
+    reflect();
+    draw();
+    syncPlayback();
   }
 
   const ctx = canvas.getContext('2d');
@@ -187,17 +119,15 @@ export function createAboutFlow({ node, button, signal, drawer, onReport }) {
     systems.forEach(([name, , step], value) => {
       const unused = name === 'MechEvidence' && !mechanism;
       const active = name === activeName;
-      const item = systemsMap.children[value];
       const finished = name === 'BioCheck' && mechanism && scanning && wave >= .57 ||
         index > Math.min(step, 2) && name !== 'BioRadar';
       const status = unused ? '本案例未使用' : active ? '进行中' :
         name === 'BioRadar' && hit ? '已识别' : finished ? '已完成' : '待执行';
-      if (item.dataset.active !== String(active)) item.dataset.active = String(active);
-      const label = item.lastElementChild;
-      if (label.textContent !== status) label.textContent = status;
+      state.systems[value].active = active;
+      state.systems[value].status = status;
     });
     stage.dataset.hit = String(hit);
-    change.hidden = !hit;
+    state.hit = hit;
     stage.dataset.atlasLabel = String(joining && joinTime >= 2260);
     const arrival = outputTravel + 17 * 24;
     stage.dataset.arrival = String(index === 3 && elapsed >= arrival && elapsed < arrival + 360);
@@ -404,10 +334,6 @@ export function createAboutFlow({ node, button, signal, drawer, onReport }) {
   signal.addEventListener('abort', () => {
     resize.disconnect(); intersection.disconnect(); drawerState.disconnect(); syncPlayback();
   }, { once: true });
-  updateCase();
   reflect();
-
-  return node('section', 'about-workflow-section',
-    node('div', 'about-flow', node('h1', '', '发现重要变化，把依据交给研究员'),
-      caseSelector, reportPreview, stage, systemsMap, note, staticSteps, sourceDirectory));
+  return { restart };
 }

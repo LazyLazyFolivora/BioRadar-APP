@@ -88,12 +88,11 @@ export function createReportWizard(host, header) {
     host.replaceChildren();
   }
 
-  function mount(sections, fields) {
+  function mount(viewport, fields) {
     clear();
     const lifetime = new AbortController();
     const { signal } = lifetime;
-    const viewport = create('article', 'card report-manuscript');
-    const panels = fields.map(field => sections.get(field.key));
+    const panels = [...viewport.querySelectorAll('.report-field')];
     const progress = fields.map(() => 0);
     const seen = fields.map(() => 0);
     const controls = [];
@@ -132,7 +131,6 @@ export function createReportWizard(host, header) {
       controls.push(control);
       item.append(control);
       list.append(item);
-      viewport.append(panel);
     });
 
     function paintSteps() {

@@ -40,7 +40,7 @@ function resolveLand(data) {
 
 function paintGlobeBase(ctx,x,y,r,closeView=0){
   const haloWidth=Math.max(13,Math.min(25+closeView*18,r*.11));
-  const halo=ctx.createRadialGradient(x,y,r-haloWidth*.32,x,y,r+haloWidth);
+  const halo=ctx.createRadialGradient(x,y,Math.max(0,r-haloWidth*.32),x,y,r+haloWidth);
   halo.addColorStop(0,"#b9d9ff00");
   halo.addColorStop(.24,"#b9d9ff48");
   halo.addColorStop(.54,"#92c1fa20");
@@ -192,51 +192,29 @@ export async function mountGlobePreview(canvas, signal, { gateway } = {}){
   },{once:true});
 }
 
-export async function createSituation(signal, { gateway, refresh, initialView = 0, onViewChange } = {}) {
+export async function loadSituation(signal, gateway) {
   const [snapshot, css, remote, gsap] = await Promise.all([
     readAsset('./data.json', signal, 'json'),
-    readAsset('./view.css?v=20261220-light', signal, 'text'),
+    readAsset('./view.css?direct&v=20261222-vue', signal, 'text'),
     gateway ? loadDashboard(gateway, signal) : null,
     loadGsap()
   ]);
   signal.throwIfAborted();
   const db = remote ? { world: snapshot.world, provinces: snapshot.provinces, ...remote } : snapshot;
 
-  const host = document.createElement('div');
-  const root = host.attachShadow({ mode: 'open' });
-  root.innerHTML = `
-    <section class="situation" aria-labelledby="situation-title">
-      <header class="page-head">
-        <h1 id="situation-title">态势总览</h1>
-        <div id="views"></div>
-      </header>
-      <div class="source-status" id="source-status"></div>
-      <div id="content"></div>
-      <footer class="coverage" id="coverage"></footer>
-      <dialog class="dialog" id="dialog" aria-labelledby="dialog-title">
-        <div class="panel-head">
-          <h2 id="dialog-title"></h2>
-          <form method="dialog"><button class="subtle">关闭</button></form>
-        </div>
-        <div id="dialog-content"></div>
-      </dialog>
-    </section>
-    <div id="chart-tip" class="chart-tip" role="tooltip" hidden></div>
-  `;
-  const style = document.createElement('style');
-  style.textContent = css;
-  root.prepend(style);
+  return { css, db, gsap };
+}
 
+// Only the chart surfaces are imperative. Vue owns the surrounding controls.
+export function mountCharts(root, { db, gsap }) {
   const { one, two, fda, graph, publication } = db;
   const main = root.querySelector("#content");
-  const viewNav = root.querySelector("#views");
   const footer = root.querySelector("#coverage");
   const dialog = root.querySelector("#dialog");
   const tooltip = root.querySelector("#chart-tip");
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const initialMap = () => matchMedia("(max-width: 680px)").matches ? "flat" : "globe";
   const palette = ["#527bb2","#87a9d4","#31527f","#c0d1e7","#a5bbdb","#496691","#6a8fbd","#203f68","#d5e1f1","#8295b4","#aac3d8","#5f7693","#bccbe2","#3d6498","#9caec7","#708fbc","#dde8f5"];
-  const names = ["1 类新药","2 类药品","FDA CDER","复方药物"];
   const years = [2021,2022,2023,2024,2025];
   const onePeriods = one.years.map(row => row[0]);
   const oneFullYears = fullApprovalYears(one);
@@ -251,7 +229,6 @@ export async function createSituation(signal, { gateway, refresh, initialView = 
     period === "all" ? oneFullYears.includes(record.y) : record.y === period;
   const geographicForeign = new Set(one.foreign ?? one.geo.slice(-9).map(r => r[0]));
   const svgNS = "http://www.w3.org/2000/svg";
-  let selectedView = 0;
   let cleanupScene = () => {};
   let cleanupReveal = () => {};
 
@@ -267,10 +244,6 @@ export async function createSituation(signal, { gateway, refresh, initialView = 
     button.addEventListener("click",handler);
     return button;
   }
-  const sourceStatus=root.querySelector("#source-status");
-  sourceStatus.append(el("span","quiet",publication ? "后台发布快照 · "+publication.date :
-    gateway ? "本地底表快照 · 当前网关未提供态势接口" : "本地底表快照"));
-  if(publication&&refresh) sourceStatus.append(control("刷新数据",refresh,"subtle"));
   function pills(options, current, onSelect, extra="", label="选择") {
     const group=el("div","pill "+extra);
     group.setAttribute("role","group");
@@ -700,6 +673,7 @@ export async function createSituation(signal, { gateway, refresh, initialView = 
       ctx.fillStyle=globe?"#172338":"#30486b";
       ctx.fillRect(0,0,w,h);
       const stageWidth=stage.clientWidth, stageHeight=stage.clientHeight, stageTop=stage.offsetTop;
+      if (!stageWidth || !stageHeight) return;
       const closeView=globe?focusProgress:0;
       const orbitRadius=Math.min(stageWidth*.36,stageHeight*.43)*zoom;
       const horizonRadius=Math.max(stageHeight*2.35,stageWidth*.85)*zoom/focusZoom;
@@ -1275,8 +1249,7 @@ export async function createSituation(signal, { gateway, refresh, initialView = 
     cleanupScene();
     cleanupReveal();
     cleanupScene=()=>{};
-    selectedView=view;
-    selection.select(view);
+    if (dialog.open) dialog.close();
     main.replaceChildren();
     [renderOne,renderTwo,renderFda,renderGraph][view]();
     cleanupReveal=revealCards();
@@ -1285,19 +1258,12 @@ export async function createSituation(signal, { gateway, refresh, initialView = 
       footer.textContent=["底表："+board.workbook,board.coverage_note,...(board.notes??[])].filter(Boolean).join(" · ");
     }
   }
-  const selection=pills(names.map((name,i)=>[i,name]),selectedView,view=>{
-    if(view===selectedView)return;
-    render(view);
-    onViewChange?.(view);
-  },"","数据视图");
-  viewNav.classList.remove("pill");
-  viewNav.replaceWith(selection);
-  render(names[initialView] ? initialView : 0);
-
-  signal.addEventListener('abort', () => {
-    cleanupScene();
-    cleanupReveal();
-    if (dialog.open) dialog.close();
-  }, { once: true });
-  return host;
+  return {
+    render,
+    dispose() {
+      cleanupScene();
+      cleanupReveal();
+      if (dialog.open) dialog.close();
+    }
+  };
 }
