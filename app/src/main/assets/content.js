@@ -781,22 +781,24 @@ function stopContentRefresh() {
 
 // One visible screen owns one refresh loop; never overlap requests or keep polling a closed screen.
 function refreshWhileVisible(active, refresh, {interval = 3000, immediate = true} = {}) {
-  let disposed = false, busy = false, timer;
+  const controller = new AbortController();
+  const {signal} = controller;
+  let busy = false, timer;
   const tick = async () => {
     clearTimeout(timer);
-    if (disposed || busy || !active() || document.hidden) return;
+    if (signal.aborted || busy || !active() || document.hidden) return;
     busy = true;
-    try { await refresh(); }
+    try { await refresh(signal); }
     finally {
       busy = false;
-      if (!disposed && active() && !document.hidden) timer = setTimeout(tick, interval);
+      if (!signal.aborted && active() && !document.hidden) timer = setTimeout(tick, interval);
     }
   };
   const resume = () => { if (document.hidden) clearTimeout(timer); else void tick(); };
   document.addEventListener('visibilitychange', resume);
   if (immediate) void tick();
   else if (!document.hidden) timer = setTimeout(tick, interval);
-  return () => { disposed = true; clearTimeout(timer); document.removeEventListener('visibilitychange', resume); };
+  return () => { controller.abort(); clearTimeout(timer); document.removeEventListener('visibilitychange', resume); };
 }
 
 let refreshListOnClose = true;
@@ -1267,11 +1269,15 @@ async function openGeneratedArticle(id, report = false) {
   }
 }
 
+function requestJobStage(id, signal) {
+  return mobileApi.request('/jobs/' + encodeURIComponent(id) + '/status', {signal, params:{stage_only:true}});
+}
+
 async function waitForContentJob(id, active, update) {
   while (active()) {
     if (document.hidden) { await new Promise(resolve => setTimeout(resolve, 2000)); continue; }
     let response;
-    try { response = await mobileApi.request('/jobs/' + encodeURIComponent(id) + '/status'); }
+    try { response = await requestJobStage(id); }
     catch (error) {
       if (!active()) return null;
       if (error.retryable === false) throw error;
@@ -1315,10 +1321,10 @@ function showTaskSubmitted(job = {}, kind = 'brief') {
     notice('任务已提交。你可以先浏览其他内容，生成成功后会在应用内通知你。'), actions);
   if (!job.job_id) return;
   let finished = false;
-  contentRefreshCleanup = refreshWhileVisible(() => current('content', serial) && !finished, async () => {
+  contentRefreshCleanup = refreshWhileVisible(() => current('content', serial) && !finished, async signal => {
     try {
-      const response = await mobileApi.request('/jobs/' + encodeURIComponent(job.job_id) + '/status');
-      if (!current('content', serial)) return;
+      const response = await requestJobStage(job.job_id, signal);
+      if (signal.aborted || !current('content', serial)) return;
       const latest = response.data;
       finished = ['succeeded', 'failed'].includes(latest.status);
       card.classList.toggle('processing-failed', latest.status === 'failed');
@@ -1341,7 +1347,7 @@ function showTaskSubmitted(job = {}, kind = 'brief') {
         hint.textContent = '正在自动更新进度，无需重复提交；你也可以先去浏览。';
       }
     } catch (error) {
-      if (!current('content', serial)) return;
+      if (signal.aborted || !current('content', serial)) return;
       if (error.retryable === false) {
         finished = true;
         card.replaceChildren(node('strong', 'processing-heading', '无法查询任务进度'), notice(message(error)));
@@ -1432,7 +1438,7 @@ async function openTopicSchedule(id) {
 }
 
 async function openContentJobs() {
-  const serial = openContentPanel('任务记录');
+  const serial = openContentPanel('任务记录', {refreshOnClose:false});
   const target = $('contentBody');
   const status = node('div', 'inline-status', '正在加载任务…');
   status.setAttribute('role', 'status');
@@ -1440,10 +1446,10 @@ async function openContentJobs() {
   const cache = new Map();
   let stopped = false;
   target.replaceChildren(status, container);
-  contentRefreshCleanup = refreshWhileVisible(() => current('content', serial) && !stopped, async () => {
+  contentRefreshCleanup = refreshWhileVisible(() => current('content', serial) && !stopped, async signal => {
     try {
-      const response = await mobileApi.request('/jobs');
-      if (!current('content', serial)) return;
+      const response = await mobileApi.request('/jobs', {signal});
+      if (signal.aborted || !current('content', serial)) return;
       const jobs = list(response.data), keep = new Set();
       const hasPending = jobs.some(job => job.status === 'queued' || job.status === 'running');
       jobs.forEach((job, index) => {
@@ -1458,7 +1464,7 @@ async function openContentJobs() {
             pending ? processingStatus(label) : node('p', '', label),
             job.window && node('p', 'job-window', '事件范围：' + eventWindowLabel(job.window)),
             node('div', 'inline-status', job.error_message || commentaryTime(job.created_at)),
-            pending && button('查看进度', () => { openContentPanel('任务进度'); showTaskSubmitted(job, job.kind); }),
+            pending && button('查看进度', () => { openContentPanel('任务进度', {refreshOnClose:false}); showTaskSubmitted(job, job.kind); }),
             job.result_id && button('查看内容', () => openGeneratedArticle(job.result_id, job.kind === 'topic_report')),
             job.kind === 'compile' && job.status === 'succeeded' && button('继续保存专题', () => resumeCompiledTopic(job.job_id)));
           if (entry) entry.row.replaceWith(row);
@@ -1473,7 +1479,7 @@ async function openContentJobs() {
       // instead of keeping a failed job on a background timer.
       if (!hasPending) stopped = true;
     } catch (error) {
-      if (!current('content', serial)) return;
+      if (signal.aborted || !current('content', serial)) return;
       if (error.retryable === false) {
         stopped = true;
         container.replaceChildren();

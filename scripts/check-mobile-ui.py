@@ -1827,6 +1827,7 @@ def verify_processing(page, output):
         if(path==='/jobs') { historyCalls++;return {data:[progressFixture]}; }
         if(path==='/jobs/progress-test/status') {
           progressCalls++;
+          window.stageOnly = options?.params?.stage_only;
           if(progressOffline) throw Error('offline');
           return {data:{...progressFixture}};
         }
@@ -1835,6 +1836,7 @@ def verify_processing(page, output):
       openContentPanel('任务进度');showTaskSubmitted(progressFixture,'brief');
     }""")
     page.get_by_text('正在排队，等待开始处理', exact=True).wait_for()
+    assert page.evaluate('stageOnly') is True
     assert page.locator('.processing-spinner').evaluate("e=>getComputedStyle(e).animationName") == 'none'
     page.emulate_media(reduced_motion='no-preference')
     assert page.locator('.processing-spinner').evaluate("e=>getComputedStyle(e).animationName") == 'processing-turn'
@@ -1893,14 +1895,25 @@ def verify_processing(page, output):
     page.wait_for_timeout(3200)
     assert page.evaluate('progressCalls') == calls
 
-    # A late response cannot overwrite another screen after navigating away.
+    # Cancel outstanding reads, even when the transport delivers a late response.
     page.evaluate("""()=>{
       const original=mobileApi.request;
-      mobileApi.request=(path,options)=>path==='/jobs/progress-test/status'
-        ? new Promise(resolve=>{window.finishOldProgress=resolve}) : original(path,options);
+      mobileApi.request=(path,options)=>{
+        if(path==='/jobs') return new Promise(resolve=>{
+          window.historySignal=options.signal; window.finishHistory=resolve;
+        });
+        if(path==='/jobs/progress-test/status') return new Promise(resolve=>{
+          window.stageSignal=options.signal; window.finishOldProgress=resolve;
+        });
+        return original(path,options);
+      };
+      openContentJobs();
       openContentPanel('任务进度');showTaskSubmitted(progressFixture);
+      finishHistory({data:[]});
       openSubscriptionManager();finishOldProgress({data:{status:'succeeded',result_id:'layout-test'}});
+      mobileApi.request=original;
     }""")
+    assert page.evaluate('historySignal.aborted && stageSignal.aborted')
     assert page.locator('#contentTitle').inner_text() == '订阅管理'
     assert page.locator('.processing-result').count() == 0
     page.evaluate('closeContentPanel()')
