@@ -72,7 +72,7 @@ class Runs(History):
                 )
             )
 
-    def read_run(self, owner, run_id=None, *, include_question=True):
+    def read_run(self, owner, run_id=None, *, include_question=True, decrypt_preview=None):
         with self.db.session() as session:
             query = select(AskRun).where(AskRun.user_id == owner)
             if not include_question:
@@ -104,7 +104,7 @@ class Runs(History):
             elif row.status == "failed":
                 result.update(error=row.error, message=ERRORS.get(row.error, "问答未完成，请重试"))
             elif row.preview:
-                result["preview"] = self.box.decrypt(row.preview).decode()
+                result["preview"] = (decrypt_preview or self.box.decrypt)(row.preview).decode()
             return result
 
     def stop(self, owner, run_id):
@@ -152,14 +152,15 @@ class Runs(History):
 
     def checkpoint(self, run_id, preview=None, error=None):
         with self.db.session.begin() as session:
-            row = session.get(AskRun, run_id, with_for_update=True)
-            if not row or row.status != "running":
-                return False
+            if not error and not preview:
+                return session.scalar(select(AskRun.status).where(AskRun.id == run_id)) == "running"
+            # A concurrent stop must win over both a late preview and a worker error.
+            change = update(AskRun).where(AskRun.id == run_id, AskRun.status == "running")
             if error:
-                row.status, row.error, row.preview = "failed", error, None
-            elif preview:
-                row.preview = self.box.encrypt(preview.encode())
-            return True
+                change = change.values(status="failed", error=error, preview=None)
+            else:
+                change = change.values(preview=self.box.encrypt(preview.encode()))
+            return session.execute(change).rowcount == 1
 
 
 async def execute(runs, settings, row):

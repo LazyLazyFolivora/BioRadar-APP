@@ -7,6 +7,7 @@ import logging
 import re
 import time
 from contextlib import suppress
+from functools import lru_cache
 from html import unescape
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -468,8 +469,8 @@ def hosted_router(settings, db, config):
     history = History(db, settings)
     runs = Runs(db, settings)
 
-    def result_for(owner, run_id=None, *, include_question=True):
-        result = runs.read_run(owner, run_id, include_question=include_question)
+    def result_for(owner, run_id=None, **options):
+        result = runs.read_run(owner, run_id, **options)
         if result and result.get("answer"):
             result["answer"] = sign_citations(settings, owner, result["answer"])
         return result
@@ -488,9 +489,12 @@ def hosted_router(settings, db, config):
 
     async def watch_run(owner, run_id):
         previous = None
+        # Cache only the last preview for this connection. Every poll still checks ownership and status.
+        decrypt_preview = lru_cache(maxsize=1)(runs.box.decrypt)
         while True:
             try:
-                item = await asyncio.to_thread(result_for, owner, run_id, include_question=False)
+                item = await asyncio.to_thread(result_for, owner, run_id, include_question=False,
+                                               decrypt_preview=decrypt_preview)
             except HTTPException as exc:
                 yield {"kind": "error", "status": exc.status_code, "message": exc.detail}
                 return
@@ -505,13 +509,14 @@ def hosted_router(settings, db, config):
                        "message": item.get("message", "问答已停止")}
                 return
             preview = item.get("preview") or ""
-            if preview != previous:
+            changed = preview != previous
+            if changed:
                 if not preview:
                     yield {"kind": "progress", "text": "服务端已接收，离开页面后仍会继续处理。"}
                 else:
                     yield {"kind": "delta", "text": preview[len(previous or ""):]}
                 previous = preview
-            await asyncio.sleep(0.6)
+            await asyncio.sleep(0.6 if changed else 1.2)
 
     @router.get("/ask/history", response_model=Envelope[dict])
     def questions(owner: User, offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=50)):

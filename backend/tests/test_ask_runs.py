@@ -24,6 +24,48 @@ def client_for(handler):
 
 
 class AskRunTests(unittest.TestCase):
+    def test_idle_stream_reuses_preview_and_stop_fences_late_writes(self):
+        from pydantic import SecretStr
+
+        with jobs() as service:
+            settings = service.config.settings
+            settings.app_service_token = SecretStr("test-service")
+            runs = Runs(service.db, settings)
+            identity = str(uuid4())
+            waits = []
+
+            async def advance(seconds):
+                waits.append(seconds)
+                if len(waits) == 1:
+                    runs.claim(1)
+                    assert runs.checkpoint(identity, "甲")
+                elif len(waits) == 3:
+                    assert runs.checkpoint(identity, "甲乙")
+                elif len(waits) == 4:
+                    runs.stop("owner", identity)
+                elif len(waits) > 4:
+                    self.fail("cancelled stream kept polling")
+
+            async def listen():
+                router = hosted.hosted_router(settings, service.db, service.config)
+                endpoint = next(r.endpoint for r in router.routes if r.path == "/api/v1/mobile/ask")
+                request = httpx.Request("POST", "https://local/ask", headers={"accept": "text/event-stream"})
+                stream = await endpoint(hosted.AskRequest(query="问题", request_id=identity), "owner", request)
+                return [json.loads(frame.removeprefix("data: ")) async for frame in stream.body_iterator]
+
+            with patch.object(hosted, "Runs", return_value=runs), \
+                    patch.object(hosted.asyncio, "sleep", advance), \
+                    patch.object(runs, "box", wraps=runs.box) as box:
+                frames = asyncio.run(listen())
+                self.assertEqual(box.decrypt.call_count, 2)
+            self.assertEqual([f["text"] for f in frames if f["kind"] == "delta"], ["甲", "乙"])
+            self.assertEqual(frames[-1]["status"], 409)
+            self.assertGreater(waits[2], waits[1])
+            self.assertEqual(waits[3], waits[1])
+            self.assertFalse(runs.checkpoint(identity, "late"))
+            self.assertFalse(runs.checkpoint(identity, error=502))
+            self.assertEqual(runs.read_run("owner", identity)["status"], "cancelled")
+
     def test_detach_reconnect_and_private_results(self):
         sent = []
 
