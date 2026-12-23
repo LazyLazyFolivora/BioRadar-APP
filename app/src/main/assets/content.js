@@ -1273,21 +1273,21 @@ function requestJobStage(id, signal) {
   return mobileApi.request('/jobs/' + encodeURIComponent(id) + '/status', {signal, params:{stage_only:true}});
 }
 
-async function waitForContentJob(id, active, update) {
-  while (active()) {
+async function waitForContentJob(id, signal, update) {
+  while (!signal.aborted) {
     if (document.hidden) { await new Promise(resolve => setTimeout(resolve, 2000)); continue; }
     let response;
-    try { response = await requestJobStage(id); }
+    try { response = await requestJobStage(id, signal); }
     catch (error) {
-      if (!active()) return null;
+      if (signal.aborted) return null;
       if (error.retryable === false) throw error;
       update('暂时无法更新进度，正在重新连接；任务不会因此取消。');
       await new Promise(resolve => setTimeout(resolve, 5000));
       continue;
     }
-    if (!active()) return null;
+    if (signal.aborted) return null;
     const job = response.data;
-    if (job.status === 'succeeded') return (await mobileApi.request('/jobs/' + encodeURIComponent(id))).data;
+    if (job.status === 'succeeded') return (await mobileApi.request('/jobs/' + encodeURIComponent(id), {signal})).data;
     if (job.status === 'failed') throw new Error(job.error_message || '生成失败，详见任务记录。');
     update(jobStageLabel(job));
     await new Promise(resolve => setTimeout(resolve, 2000));
@@ -1336,7 +1336,7 @@ function showTaskSubmitted(job = {}, kind = 'brief') {
           ? kind === 'brief' ? briefFailureText(latest) : latest.error_message || '请到任务记录查看原因。'
           : '结果已保存，也可稍后从通知或任务记录查看。';
         if (kind === 'compile' && latest.status === 'succeeded') actions.replaceChildren(
-          button('继续保存专题', () => resumeCompiledTopic(job.job_id), 'primary-btn'), button('先去浏览', closeContentPanel));
+          resumeTopicButton(job.job_id, signal, 'primary-btn'), button('先去浏览', closeContentPanel));
         else if (latest.result_id && latest.status === 'succeeded') actions.replaceChildren(
           button('查看内容', () => openGeneratedArticle(latest.result_id, kind === 'topic_report'), 'primary-btn'),
           button('先去浏览', closeContentPanel));
@@ -1466,7 +1466,7 @@ async function openContentJobs() {
             node('div', 'inline-status', job.error_message || commentaryTime(job.created_at)),
             pending && button('查看进度', () => { openContentPanel('任务进度', {refreshOnClose:false}); showTaskSubmitted(job, job.kind); }),
             job.result_id && button('查看内容', () => openGeneratedArticle(job.result_id, job.kind === 'topic_report')),
-            job.kind === 'compile' && job.status === 'succeeded' && button('继续保存专题', () => resumeCompiledTopic(job.job_id)));
+            job.kind === 'compile' && job.status === 'succeeded' && resumeTopicButton(job.job_id, signal));
           if (entry) entry.row.replaceWith(row);
           entry = { snapshot, row }; cache.set(job.job_id, entry);
         }
@@ -1489,17 +1489,23 @@ async function openContentJobs() {
   }, {interval:5000});
 }
 
-async function resumeCompiledTopic(id) {
-  const response = await mobileApi.request('/jobs/' + encodeURIComponent(id));
-  const recipe = response.data?.result;
-  if (!recipe?.recipe_id) return toast('配方尚未就绪');
-  closeContentPanel();
-  openMcpBuilder(recipe.recipe.objective);
-  state.recipe = recipe;
-  state.recipePrompt = $('mcpPromptInput').value.trim();
-  $('topicName').value = recipe.suggested_topic_name;
-  $('mcpRecipeBox').replaceChildren(...list(recipe.recipe.questions).map(question => node('div', 'recipe-item', question)));
-  $('mcpPreviewText').textContent = recipe.dry_run_preview.status === 'normal'
-    ? '已找到相关资料，可以保存专题并开始撰写。' : '已形成研究提纲，部分问题的资料仍需补充。';
-  $('createTopicButton').disabled = false;
+function resumeTopicButton(id, signal, css) {
+  const control = button('继续保存专题', async () => {
+    if (control.disabled || signal.aborted) return;
+    control.disabled = true;
+    try {
+      const response = await mobileApi.request('/jobs/' + encodeURIComponent(id), {signal});
+      if (signal.aborted || !control.isConnected) return;
+      const recipe = response.data?.result;
+      if (!recipe?.recipe_id || !recipe.recipe?.objective?.trim()) return toast('配方尚未就绪');
+      closeContentPanel();
+      openMcpBuilder(recipe.recipe.objective);
+      renderRecipePreview(recipe, $('mcpPromptInput').value.trim(), response);
+    } catch (error) {
+      if (!signal.aborted && control.isConnected) toast(message(error));
+    } finally {
+      control.disabled = false;
+    }
+  }, css);
+  return control;
 }

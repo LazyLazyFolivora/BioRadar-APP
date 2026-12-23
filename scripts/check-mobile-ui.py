@@ -1920,6 +1920,51 @@ def verify_processing(page, output):
     page.emulate_media(reduced_motion='reduce')
 
 
+def verify_resume_topic(page):
+    page.evaluate(FIXTURES)
+    page.evaluate("""()=>{
+      const request = mobileApi.request;
+      window.recipeReply = {status:'normal',data:{result:{recipe_id:'sample',suggested_topic_name:'专题样稿',
+        recipe:{objective:'跟踪研究进展',questions:['研究方向']},dry_run_preview:{status:'normal',matched_cards:3}}}};
+      window.reads = 0;
+      mobileApi.request = async (path, options) => {
+        if (path==='/jobs') return {data:[{job_id:'sample',kind:'compile',status:'succeeded'}]};
+        if (path==='/jobs/sample') {
+          reads++;
+          if (reads===1) return new Promise(resolve=>{window.resumeSignal=options.signal;window.finishResume=resolve});
+          if (reads===2) throw Error('暂时离线');
+          return recipeReply;
+        }
+        if (path==='/topics/mcp-compile') return {status:'normal',data:{job_id:'sample'}};
+        if (path==='/jobs/sample/status') return new Promise(resolve=>{
+          window.compileSignal=options.signal; window.finishCompile=resolve;
+        });
+        return request(path,options);
+      };
+      openContentJobs();
+    }""")
+    resume = page.get_by_role('button', name='继续保存专题', exact=True)
+    resume.evaluate("button=>{button.click();button.click()}")
+    assert resume.is_disabled() and page.evaluate('reads') == 1
+    page.evaluate("closeContentPanel();finishResume(recipeReply)")
+    assert page.evaluate("resumeSignal.aborted && !state.recipe")
+    page.evaluate("openContentJobs()")
+    resume.click()
+    assert resume.is_enabled() and page.evaluate('reads') == 2
+    resume.click()
+    page.locator('#mcpBuilderOverlay.open').wait_for()
+    assert page.locator('#topicName').input_value() == '专题样稿'
+    assert page.locator('#mcpRecipeBox').inner_text() == '研究方向'
+    assert page.locator('#createTopicButton').is_enabled()
+    page.locator('#compileButton').click()
+    page.wait_for_function('!!window.compileSignal')
+    page.locator('#mcpPromptInput').fill('改为新的研究方向')
+    page.evaluate("finishCompile({data:{status:'succeeded'}})")
+    assert page.evaluate("compileSignal.aborted && !state.recipe && reads===3")
+    assert page.locator('#createTopicButton').is_disabled()
+    page.evaluate('closeMcpBuilder()')
+
+
 def verify_legacy_webview_login(page, origin):
     page.add_init_script("""(() => {
       let loginAttempts = 0;
@@ -2462,6 +2507,7 @@ def main():
             verify_feed_events(page)
             verify_late_root_response(page)
             verify_processing(page, output)
+            verify_resume_topic(page)
             verify_account_reading(page, output)
             verify_calendar_originals(page, output)
             verify_brief_withdrawal(page)

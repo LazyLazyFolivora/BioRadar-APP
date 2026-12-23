@@ -821,7 +821,10 @@ function openMcpBuilder(prompt) {
   openLayer('mcpBuilderOverlay');
 }
 function closeMcpBuilder() { closeLayer('mcpBuilderOverlay'); resetRecipe(); }
+let recipeReads = null;
 function resetRecipe() {
+  recipeReads?.abort();
+  recipeReads = null;
   nextSerial('recipe');
   state.recipe = null;
   state.recipePrompt = '';
@@ -843,46 +846,48 @@ async function compileTopic() {
   const prompt = $('mcpPromptInput').value.trim();
   if (!prompt) { $('topicCreateStatus').textContent = '请先输入专题需求。'; return; }
   resetRecipe();
-  const serial = nextSerial('recipe');
+  recipeReads = new AbortController();
+  const {signal} = recipeReads;
   $('compileButton').disabled = true;
   $('compileButton').classList.add('is-working');
   $('mcpPreviewText').classList.add('is-working');
   $('mcpPreviewText').textContent = '正在生成预览…';
   try {
-    let response = await mobileApi.request('/topics/mcp-compile', { body: { prompt } });
-    if (response.data?.job_id) {
-      const job = await waitForContentJob(response.data.job_id, () => current('recipe', serial),
-        text => { $('mcpPreviewText').textContent = text; });
-      if (!job) return;
-      response = { ...response, data: job.result };
-    }
-    if (!current('recipe', serial)) return;
-    const recipe = response.data;
+    const response = await mobileApi.request('/topics/mcp-compile', { body: { prompt } });
+    const recipe = response.data?.job_id
+      ? (await waitForContentJob(response.data.job_id, signal, text => { $('mcpPreviewText').textContent = text; }))?.result
+      : response.data;
+    if (signal.aborted) return;
     if (!recipe?.recipe_id) throw new Error(response.message || '没有生成有效的配方。');
-    state.recipe = recipe;
-    state.recipePrompt = prompt;
-    $('topicName').value = recipe.suggested_topic_name || '';
-    const tools = mobileApi.contentBackend ? list(recipe.recipe?.questions).map(question =>
-      node('div', 'recipe-item', question)) : list(recipe.mcp_tools).map(tool =>
-      node('div', 'recipe-item', node('span', 'recipe-tag', tool.slot), node('span', '', tool.readable || tool.tool)));
-    $('mcpRecipeBox').replaceChildren(...tools);
-    const preview = recipe.dry_run_preview || {};
-    $('mcpPreviewText').textContent = preview.status === 'normal'
-      ? (preview.matched_cards != null ? '已找到相关资料，可以保存专题并开始撰写。'
-        : '匹配动态 ' + (preview.matched_events_90d ?? '—') + ' 条，原图 ' + (preview.matched_media_charts ?? '—') + ' 张。')
-      : mobileApi.contentBackend ? '已形成研究提纲，部分问题的资料仍需补充。'
-        : preview.coverage_statement || response.coverage_statement || '试跑结果暂不可用。';
-    $('createTopicButton').disabled = !statusHasDetails(response);
+    renderRecipePreview(recipe, prompt, response);
   } catch (error) {
-    if (current('recipe', serial)) $('mcpPreviewText').textContent = message(error);
+    if (!signal.aborted) $('mcpPreviewText').textContent = message(error);
   } finally {
-    if (current('recipe', serial)) {
+    if (!signal.aborted) {
+      recipeReads = null;
       $('compileButton').disabled = false;
       $('compileButton').classList.remove('is-working');
       $('mcpPreviewText').classList.remove('is-working');
     }
   }
 }
+function renderRecipePreview(recipe, prompt, response) {
+  state.recipe = recipe;
+  state.recipePrompt = prompt;
+  $('topicName').value = recipe.suggested_topic_name || '';
+  const tools = mobileApi.contentBackend ? list(recipe.recipe?.questions).map(question =>
+    node('div', 'recipe-item', question)) : list(recipe.mcp_tools).map(tool =>
+    node('div', 'recipe-item', node('span', 'recipe-tag', tool.slot), node('span', '', tool.readable || tool.tool)));
+  $('mcpRecipeBox').replaceChildren(...tools);
+  const preview = recipe.dry_run_preview || {};
+  $('mcpPreviewText').textContent = preview.status === 'normal'
+    ? (preview.matched_cards != null ? '已找到相关资料，可以保存专题并开始撰写。'
+      : '匹配动态 ' + (preview.matched_events_90d ?? '—') + ' 条，原图 ' + (preview.matched_media_charts ?? '—') + ' 张。')
+    : mobileApi.contentBackend ? '已形成研究提纲，部分问题的资料仍需补充。'
+      : preview.coverage_statement || response.coverage_statement || '试跑结果暂不可用。';
+  $('createTopicButton').disabled = !statusHasDetails(response);
+}
+
 async function commitNewTopic() {
   const label = $('topicName').value.trim();
   if (!state.recipe || state.recipePrompt !== $('mcpPromptInput').value.trim()) {
