@@ -313,6 +313,12 @@ function pendingNoticeIds(key) {
   return new Set(list(mobileApi.readLocal(key, [])));
 }
 
+async function deleteNotice(id) {
+  const response = await mobileApi.request('/notifications/' + encodeURIComponent(id) + '/dismiss', {body:{}});
+  if (response.code === 404 && response.status === 'unresolved') return;
+  if (response.data?.deleted !== true) throw new Error('未能确认删除，请重试。');
+}
+
 const syncingNoticeKeys = new Set();
 // An older server can mark notices read but cannot delete them. Keep only IDs
 // locally until the authenticated list advertises support for dismissal.
@@ -328,10 +334,8 @@ async function syncNoticeDeletes(key, ids, canDismiss, unread) {
     for (const id of [...ids].slice(0, 10)) {
       if (key !== noticeStorageKey()) return;
       if (!pendingNoticeIds(key).has(id)) continue;
-      const response = await mobileApi.request('/notifications/' + encodeURIComponent(id) + '/dismiss', {body:{}});
-      // Only the API's missing-notice response is final. Transport failures stay queued.
-      const missing = response.code === 404 && response.status === 'unresolved';
-      if (!missing && response.data?.deleted !== true) return;
+      await deleteNotice(id);
+      if (key !== noticeStorageKey()) return;
       const pending = pendingNoticeIds(key);
       pending.delete(id);
       mobileApi.writeLocal(key, [...pending]);
@@ -368,8 +372,8 @@ function closeNoticeDelete() {
   noticeDeleteFocus = null;
 }
 
-function showNoticeDelete(row, item, serial) {
-  if (!current('content',serial) || !row.isConnected || $('noticeDeleteSheet').classList.contains('open')) return;
+function showNoticeDelete(row, item, serial, canDismiss) {
+  if (!current('content',serial) || row.inert || !row.isConnected || $('noticeDeleteSheet').classList.contains('open')) return;
   const key = noticeStorageKey();
   noticeSheetPressed = false;
   noticeDeleteFocus = row.querySelector('button');
@@ -378,15 +382,27 @@ function showNoticeDelete(row, item, serial) {
   $('noticeDeleteSheet').onclick = event => {
     if (event.target === $('noticeDeleteSheet')) closeNoticeDelete();
   };
-  $('noticeRemove').onclick = () => {
+  $('noticeRemove').onclick = async () => {
     closeNoticeDelete();
     if (!current('content',serial) || key !== noticeStorageKey() || !row.isConnected) return;
+    row.inert = true;
     try {
-      const pending = pendingNoticeIds(key);
-      pending.add(item.notice_id);
-      mobileApi.writeLocal(key,[...pending]);
+      if (canDismiss) {
+        await deleteNotice(item.notice_id);
+      } else {
+        const pending = pendingNoticeIds(key);
+        pending.add(item.notice_id);
+        mobileApi.writeLocal(key,[...pending]);
+      }
     } catch (error) {
-      toast(message(error));
+      row.inert = false;
+      if (key === noticeStorageKey()) toast(message(error));
+      return;
+    }
+    if (key !== noticeStorageKey()) return;
+    resetInAppNotifications();
+    if (!current('content',serial)) {
+      if ($('contentOverlay').classList.contains('notifications-open')) void openNotifications();
       return;
     }
     row.remove();
@@ -395,21 +411,20 @@ function showNoticeDelete(row, item, serial) {
       body.replaceChildren(notice('暂无通知。'));
       if (body.dataset.moreNotices === 'yes') void openNotifications();
     }
-    resetInAppNotifications();
-    toast('已从本机删除');
+    toast('已删除');
   };
   openLayer('noticeDeleteSheet');
   $('noticeKeep').focus({preventScroll:true});
   $('contentOverlay').inert = true;
 }
 
-function dismissibleNotice(row, item, serial) {
+function dismissibleNotice(row, item, serial, canDismiss) {
   let origin, timer, held = false;
   function stop() {
     clearTimeout(timer);
     origin = null;
   }
-  const dismiss = () => showNoticeDelete(row, item, serial);
+  const dismiss = () => showNoticeDelete(row, item, serial, canDismiss);
   row.addEventListener('pointerdown', event => {
     stop();
     held = false;
@@ -441,6 +456,7 @@ async function openNotifications() {
   const serial = openContentPanel('通知');
   const target = $('contentBody');
   const key = noticeStorageKey();
+  let canDismiss = false;
   $('contentOverlay').classList.add('notifications-open');
   contentRefreshCleanup = () => {
     closeNoticeDelete();
@@ -454,6 +470,7 @@ async function openNotifications() {
       const position = typeof next === 'string' ? {after_id:next} : {page:next};
       const {data} = await mobileApi.request('/notifications', {params:{...position,page_size:20}});
       if (!current('content',serial) || key !== noticeStorageKey()) break;
+      canDismiss = data.can_dismiss === true;
       const hidden = pendingNoticeIds(key);
       const items = list(data.items).filter(item=>!hidden.has(item.notice_id));
       const following = data.next_after_id || data.next_page;
@@ -489,7 +506,7 @@ async function openNotifications() {
             switchTab('calendar');
           } else if (current('content', serial) && item.doc_id) openGeneratedArticle(item.doc_id, item.doc_type === 'report');
         } catch (error) { toast(message(error)); }
-      })), item, serial);
+      })), item, serial, canDismiss);
     const rows = response.items.map(notificationRow);
     const readAll = button('全部标为已读', async () => {
       readAll.disabled = true;

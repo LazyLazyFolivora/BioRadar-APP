@@ -2421,6 +2421,24 @@ def verify_faculty_and_directory(page, output):
     assert page.evaluate("deleteCalls") == 1
     page.evaluate("async () => {syncFailed=false; await refreshInAppNotifications()}")
     assert page.evaluate("deleteCalls === 2 && !messages.length && !pendingNoticeIds(noticeStorageKey()).size")
+    # Current servers delete directly. Failure leaves a retryable row, even without local storage.
+    page.evaluate("""async () => {
+      messages=[{notice_id:'one',title:'直接删除',read:false}];
+      window.originalWrite=mobileApi.writeLocal;
+      mobileApi.writeLocal=()=>{throw Error('本机存储不可用')};
+      syncFailed=true;
+      await openNotifications();
+    }""")
+    row.locator('button').press('Delete')
+    page.locator('#noticeRemove').click()
+    assert page.locator('#toast').inner_text() == '服务器未响应'
+    assert row.count() == 1 and page.evaluate("deleteCalls===3 && messages.length===1")
+    page.evaluate("syncFailed=false")
+    row.locator('button').press('Delete')
+    page.locator('#noticeRemove').click()
+    row.wait_for(state='detached', timeout=3000)
+    assert page.evaluate("deleteCalls===4 && !messages.length && !pendingNoticeIds(noticeStorageKey()).size")
+    page.evaluate("mobileApi.writeLocal=originalWrite")
     page.evaluate("""async () => {
       const key = noticeStorageKey(), original = mobileApi.request, calls = [];
       let release;
