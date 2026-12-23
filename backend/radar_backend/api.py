@@ -396,24 +396,33 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
             return Envelope(data=view)
 
     @app.get(PREFIX + "/jobs/{job_id}/status", response_model=Envelope[dict])
-    def get_job_status(job_id: UUID, owner: User):
-        from sqlalchemy.orm import defer
-
+    def get_job_status(job_id: UUID, owner: User, stage_only: bool = False):
         from .response_cache import cache_for
+
+        job = GenerationJob
+        progress = job.result_json["progress"]
+        if stage_only:
+            progress = progress["stage"].as_string()
         with db.session() as session:
-            job = session.scalar(select(GenerationJob).options(defer(GenerationJob.result_json),
-                                 defer(GenerationJob.input_json)).where(
-                                     GenerationJob.id == str(job_id), GenerationJob.owner_user_id == owner))
-            if not job:
-                raise HTTPException(404, "任务不存在或无权访问")
+            row = session.execute(select(
+                job.id, job.status, job.lease_token, job.result_content_id,
+                job.error_code, job.error_message, progress.label("progress"),
+            ).where(job.id == str(job_id), job.owner_user_id == owner)).one_or_none()
+        if row is None:
+            raise HTTPException(404, "任务不存在或无权访问")
+
+        # Release the database connection before checking for more recent worker progress.
+        saved = row.progress
+        if row.status == "running":
             cache = cache_for(config.settings)
-            progress = cache.get(cache.key(["progress", job.id, job.lease_token])) if cache and job.status == "running" else None
-            if progress is None:
-                progress = session.scalar(select(GenerationJob.result_json["progress"]).where(
-                    GenerationJob.id == job.id)) or {}
-            return Envelope(data={"job_id": job.id, "status": job.status, "progress": progress,
-                                  "result_id": job.result_content_id, "error_code": job.error_code,
-                                  "error_message": job.error_message})
+            latest = cache.get(cache.key(["progress", row.id, row.lease_token])) if cache else None
+            if isinstance(latest, dict):
+                saved = latest.get("stage", saved) if stage_only else latest
+        if stage_only and saved:
+            saved = {"stage": saved}
+        return Envelope(data={"job_id": row.id, "status": row.status, "progress": saved or {},
+                              "result_id": row.result_content_id, "error_code": row.error_code,
+                              "error_message": row.error_message})
 
     @app.post(PREFIX + "/topics/mcp-compile", status_code=202, response_model=Envelope[JobView])
     def compile_topic(payload: GenerateRequest, owner: User, key: Key):

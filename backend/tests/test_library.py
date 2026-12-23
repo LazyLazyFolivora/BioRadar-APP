@@ -1105,6 +1105,48 @@ class LibraryTests(unittest.TestCase):
                 auth.return_value = "B"
                 self.assertFalse(client.get(profile).json()["data"]["searches"])
 
+    def test_job_stage_uses_one_scoped_query_and_current_lease(self):
+        from test_hosted_v134 import token
+
+        job = self.start()
+        path = f"/api/v1/mobile/jobs/{job.id}/status"
+        lease = str(uuid4())
+        progress = {"stage": "research", "events": [{"message": "diagnostic"}]}
+        with self.db.session.begin() as session:
+            row = session.get(GenerationJob, job.id)
+            row.status, row.lease_token = "running", lease
+            row.result_json = {"progress": progress, "draft": "full result"}
+
+        queries = []
+        def capture(conn, cursor, statement, *args):
+            if "FROM generation_jobs" in statement:
+                queries.append(statement)
+
+        with TestClient(create_app(self.settings, self.db), base_url="https://testserver") as client, \
+                patch("radar_backend.response_cache.cache_for") as cache_for:
+            client.headers["Authorization"] = token(self.settings, "A")
+            cache = cache_for.return_value
+            cache.get.return_value = None
+            sa.event.listen(self.db.engine, "before_cursor_execute", capture)
+            try:
+                data = client.get(path + "?stage_only=true").json()["data"]
+            finally:
+                sa.event.remove(self.db.engine, "before_cursor_execute", capture)
+            self.assertEqual(len(queries), 1)
+            self.assertNotIn("input_json", queries[0])
+            self.assertEqual(data["progress"], {"stage": "research"})
+            cache.key.assert_called_once_with(["progress", job.id, lease])
+            self.assertEqual(client.get(path).json()["data"]["progress"], progress)
+            cache.get.return_value = {"stage": "draft", "events": [1, 2]}
+            self.assertEqual(client.get(path + "?stage_only=true").json()["data"]["progress"], {"stage": "draft"})
+            cache.get.reset_mock()
+            with self.db.session.begin() as session:
+                session.get(GenerationJob, job.id).status = "failed"
+            self.assertEqual(client.get(path).json()["data"]["status"], "failed")
+            client.headers["Authorization"] = token(self.settings, "B")
+            self.assertEqual(client.get(path + "?stage_only=true").status_code, 404)
+            cache.get.assert_not_called()
+
     def test_api_auth_kind_and_private_boundaries(self):
         import jwt
         import time
