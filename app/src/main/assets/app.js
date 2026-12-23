@@ -1322,7 +1322,8 @@ async function stopTracked(run) {
 }
 
 async function resumeAsk() {
-  if (document.hidden || !mobileApi.resumableAsk || mobileApi.demo) return;
+  // A connected stream already supplies progress. Poll only after it disconnects.
+  if (activeAsk || document.hidden || !mobileApi.resumableAsk || mobileApi.demo) return;
   const turn = state.chatTurn, account = mobileApi.accountId;
   let run = trackedAsk;
   if (!run && !restoreLatestAsk) return;
@@ -1356,7 +1357,10 @@ async function resumeAsk() {
       return finishTracked(run,null,item.message || '问答未完成，请重新提问。');
     }
     run.misses = 0;
-    if (item.preview) run.preview.replaceChildren(askMarkdown(item.preview));
+    if (item.preview && item.preview !== run.lastPreview) {
+      run.lastPreview = item.preview;
+      run.preview.replaceChildren(askMarkdown(item.preview));
+    }
     run.status.textContent = run.preview.hasChildNodes() ? '' : '正在生成，离开页面后仍会继续。';
   } catch (error) {
     if (turn !== state.chatTurn || trackedAsk !== run) return;
@@ -1481,6 +1485,7 @@ async function askRadar(query) {
     state.conversation = answer.can_follow === false ? null : answer.conversation_id || null;
     renderAnswer(output, query, response);
   } catch (error) {
+    if (activeAsk === controller) activeAsk = null;
     if (turn === state.chatTurn && requestId && trackedAsk?.id === requestId) {
       if (!error.httpStatus || error.httpStatus >= 500) {
         status.textContent = '连接中断，正在查询服务端进度…';

@@ -1064,12 +1064,14 @@ def verify_ask_reconnect(page):
       Object.defineProperty(mobileApi,'resumableAsk',{get:()=>true,configurable:true});
       window.submitted = 0;
       window.stopped = 0;
+      window.runReads = 0;
       window.mockRun = null;
       mobileApi.request = async (path,options={})=>{
         if(path==='/ask'){
           window.submitted++;
           window.mockRun={request_id:options.body.request_id,status:'running',
             question:options.body.query,preview:'后台查询中'};
+          if (submitted===1) await new Promise(resolve=>{window.dropStream=resolve;});
           throw new Error('simulated disconnect');
         }
         if(path==='/ask/runs/latest')return {data:{run:window.mockRun}};
@@ -1079,14 +1081,26 @@ def verify_ask_reconnect(page):
           window.stopped++;
           return {data:{status:'cancelled'}};
         }
-        if(path==='/ask/runs/'+window.mockRun?.request_id)return {data:window.mockRun};
+        if(path==='/ask/runs/'+window.mockRun?.request_id){
+          runReads++;
+          return {data:window.mockRun};
+        }
         return previous(path,options);
       };
       resetChat();switchTab('ask');
     }''')
     page.locator('#aiInput').fill('查询进展')
     page.locator('#aiInput').press('Enter')
+    page.wait_for_function('!!window.dropStream')
+    page.evaluate("""()=>{
+      switchTab('pulse');switchTab('ask');
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('online'));
+    }""")
+    assert page.evaluate("runReads===0 && submitted===1")
+    page.evaluate("dropStream()")
     page.get_by_text('后台查询中',exact=True).wait_for()
+    assert page.evaluate("runReads===1")
     assert page.evaluate("Boolean(window.mockRun.request_id)")
     page.evaluate('''() => {
       window.dispatchEvent(new Event('pagehide'));
