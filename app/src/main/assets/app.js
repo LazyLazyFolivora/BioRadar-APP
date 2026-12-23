@@ -11,7 +11,6 @@ const state = {
   scopeOptions: null,
   pulseCategory: 'all',
   pulseTrack: 'all',
-  pulsePage: 1,
   topic: '',
   topicView: 'recommended',
   mode: 'structured_ontology',
@@ -651,7 +650,6 @@ function applyScope() {
   state.scope = { ...state.draft };
   closeScopePanel();
   renderScopeLabel();
-  state.pulsePage = 1;
   renderPulse();
 }
 
@@ -663,20 +661,18 @@ function topicStrip(id, topics) {
     item.setAttribute('aria-label', topic.label || '专题');
     return item;
   });
-  const add = button('', () => mobileApi.canGenerate ? openResearchComposer('topic_report') : openMcpBuilder(), 'quick-item');
+  const add = button('', () => openMcpBuilder(), 'quick-item');
   add.append(node('div', 'quick-icon dashed', '+'), node('span', 'quick-label', '定制专题'));
   $(id).replaceChildren(...items, add);
 }
 function filterPulse(category, element) {
   if (mobileApi.contentBackend) { selectFeedColumn(); }
   state.pulseCategory = category;
-  state.pulsePage = 1;
   selectButton(element);
   renderPulse();
 }
 function filterTopic(track, element) {
   state.pulseTrack = track;
-  state.pulsePage = 1;
   selectButton(element);
   renderPulse();
 }
@@ -708,9 +704,8 @@ async function renderPulse() {
   topicStrip('homeQuickTopics', []);
   try {
     const pageSize = 20;
-    const response = await mobileApi.request('/pulse', { params: {
-      ...state.scope, category: state.pulseCategory, track: state.pulseTrack, page: state.pulsePage, page_size: pageSize
-    } });
+    const filters = {...state.scope, category:state.pulseCategory, track:state.pulseTrack, page_size:pageSize};
+    const response = await mobileApi.request('/pulse', {params:{...filters, page:1}});
     if (!current('pulse', serial)) return;
     const data = response.data || {};
     const signals = list(data.important_signals);
@@ -718,7 +713,6 @@ async function renderPulse() {
     target.replaceChildren(...[overlapStatus(response), ...signals.map(signalRow),
       !signals.length && fallbackEmpty(response, '该筛选下暂无重要事件。')].filter(Boolean));
     if (Number(response.total) > pageSize) {
-      const filters = {...state.scope, category:state.pulseCategory, track:state.pulseTrack, page_size:pageSize};
       target.append(listTail(2, async page => {
         const result = await mobileApi.request('/pulse', {params:{...filters, page}});
         return {items:result.data.important_signals, next:page * pageSize < result.total ? page + 1 : null};
@@ -780,7 +774,6 @@ async function legacyRenderReports() {
       const suggested = !recommended && entries.find(topic => topic.source === 'platform');
       const topicRow = topic => button(topic.label, () => selectTopic(topic.topic_id), 'topic-directory-item');
       target.replaceChildren(...[
-        mobileApi.canGenerate && button('推荐主题 · 直接阅读或加入定制', () => openTopicLibrary('topic_report')),
         recommended && node('section', 'topic-recommendation', node('h2', '', '推荐阅读'), reportCard(recommended)),
         suggested && node('section', 'topic-recommendation', node('h2', '', '推荐专题'),
           button(suggested.label, () => selectTopic(suggested.topic_id), 'topic-directory-item'),
@@ -805,7 +798,6 @@ async function legacyRenderReports() {
       overlapStatus(response),
       selected?.source === 'user' && node('p', 'inline-status', topicScheduleLabel(selected.schedule)),
       selected?.origin_topic_id && button('查看来源主题的已有内容', () => openLibraryTopic(selected.origin_topic_id)),
-      selected?.source === 'platform' && mobileApi.canGenerate && button('加入我的定制并设置生成计划', () => openLibraryTopic(topicId)),
       ...reports.map(reportCard),
       !reports.length && fallbackEmpty(response, '该专题暂无可阅读的报告。')
     ].filter(Boolean));
@@ -2008,7 +2000,6 @@ function refreshConnection(targetTab = 'pulse') {
   state.scopeOptions = null;
   state.topic = '';
   state.topicView = 'recommended';
-  state.pulsePage = 1;
   generatedFeed.recent = [];
   $('pulseColumns').replaceChildren();
   renderPulseHighlights([]);

@@ -1305,6 +1305,32 @@ def verify_profile_navigation(page, width, output):
     page.locator('#pulseSignalList .content-title').wait_for()
 
 
+def verify_legacy_lists(page):
+    page.reload()
+    requests = page.evaluate("""async () => {
+      const pages = [];
+      const topic = {topic_id:'demo', label:'示例专题', source:'platform'};
+      mobileApi.request = async (path, {params} = {}) => {
+        if (path === '/topics') return {status:'normal', data:{live_topics:[topic], reports:[]}};
+        if (path !== '/pulse') throw Error(path);
+        pages.push([params.page, params.track, params.category]);
+        return {status:'normal', total:21, data:{pinned_topics:[topic],
+          important_signals:[{title:'示例快讯'+params.page}]}};
+      };
+      state.pulseTrack='ADC';
+      state.pulseCategory='reg';
+      await renderPulse();
+      await document.querySelector('#pulseSignalList list-tail').load();
+      await renderReports();
+      return pages;
+    }""")
+    assert requests == [[1,'ADC','reg'],[2,'ADC','reg']]
+    assert page.locator('#pulseSignalList .signal-row').count() == 2
+    assert '示例专题' in page.locator('#reportList').text_content()
+    page.locator('#homeQuickTopics .quick-item').last.evaluate('el=>el.click()')
+    assert page.locator('#mcpBuilderOverlay.open').count() == 1
+
+
 def verify_anonymous_navigation(page):
     page.evaluate("""()=>{
       window.savedApiProperties=Object.getOwnPropertyDescriptors(mobileApi);
@@ -2554,6 +2580,7 @@ def main():
             ]""")
             assert values == ["2026-12-10 02:00", "2026-12-09 16:10", "", "2026-12-10（北京时间）",
                               "2026-12-10 01:00 至 2026-12-10 02:00（北京时间，不含结束时刻）"], values
+            verify_legacy_lists(page)
             error_page = context.new_page()
             error_page.on("pageerror", lambda error: errors.append(str(error)))
             error_page.goto(origin)
