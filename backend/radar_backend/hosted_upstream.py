@@ -6,7 +6,7 @@ import json
 import logging
 import re
 import time
-from contextlib import suppress
+from contextlib import asynccontextmanager, nullcontext, suppress
 from functools import lru_cache
 from html import unescape
 from typing import Annotated, Literal
@@ -282,15 +282,20 @@ def upstream_error(status):
     }.get(status, HTTPException(502, "托管服务暂不可用"))
 
 
-async def json_call(settings, owner, method, path, *, body=None, expected=200, request_id=None):
+async def json_call(settings, owner, method, path, *, body=None, expected=200, request_id=None, client_for=None):
+    if not IDENTITY.fullmatch(owner):
+        raise HTTPException(400, "当前账号标识不支持托管服务")
     try:
-        async with upstream_client(settings, owner) as client:
+        async with (nullcontext(client_for(owner)) if client_for else upstream_client(settings, owner)) as client:
             options = {"params": {"user_id": owner}} if method == "GET" else {
                 "json": {**(body or {}), "user_id": owner}
             }
             if request_id:
                 options["headers"] = {"Idempotency-Key": str(request_id)}
-            response = await client.request(method, path, **options)
+            request = client.build_request(method, path, **options)
+            # The service token is shared. An upstream cookie must never identify another reader.
+            request.headers.pop("cookie", None)
+            response = await client.send(request)
             if response.status_code != expected:
                 raise upstream_error(response.status_code)
             result = response.json()
@@ -462,7 +467,31 @@ def public_topic_articles(db, config, owner, seqs, offset):
 
 
 def hosted_router(settings, db, config):
-    router = APIRouter(prefix="/api/v1/mobile")
+    topic_client = None
+    preview_slots = asyncio.Semaphore(2)
+    previews = {}
+
+    def client_for(owner):
+        nonlocal topic_client
+        if topic_client is None:
+            topic_client = upstream_client(settings, owner)
+        return topic_client
+
+    @asynccontextmanager
+    async def lifespan(app):
+        nonlocal topic_client
+        try:
+            yield
+        finally:
+            tasks = list(previews.values())
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            if topic_client is not None:
+                await topic_client.aclose()
+                topic_client = None
+
+    router = APIRouter(prefix="/api/v1/mobile", lifespan=lifespan)
     auth = Auth(settings, db)
 
     def authenticate(authorization: Annotated[str | None, Header()] = None):
@@ -661,7 +690,7 @@ def hosted_router(settings, db, config):
 
     async def public_titles(owner):
         try:
-            data = await asyncio.wait_for(json_call(settings, owner, "GET", topics_path), timeout=3)
+            data = await asyncio.wait_for(json_call(settings, owner, "GET", topics_path, client_for=client_for), timeout=3)
         except (HTTPException, asyncio.TimeoutError) as exc:
             if isinstance(exc, HTTPException) and exc.status_code in (401, 403):
                 raise
@@ -704,7 +733,7 @@ def hosted_router(settings, db, config):
 
     @router.get("/custom-topics", response_model=Envelope[dict])
     async def list_topics(owner: User, preview: bool = False):
-        data = await json_call(settings, owner, "GET", topics_path)
+        data = await json_call(settings, owner, "GET", topics_path, client_for=client_for)
         items = data.get("items")
         if not isinstance(items, list):
             raise HTTPException(502, "托管专题列表格式有误")
@@ -716,7 +745,7 @@ def hosted_router(settings, db, config):
     async def create_topic(payload: ResearchRequest, owner: User,
                            idempotency_key: UUID | None = Header(None, alias="Idempotency-Key")):
         affiliations = await asyncio.to_thread(resolve_affiliations, db, owner, payload.user_affiliations)
-        data = await json_call(settings, owner, "POST", topics_path, body=payload.upstream_body(affiliations),
+        data = await json_call(settings, owner, "POST", topics_path, client_for=client_for, body=payload.upstream_body(affiliations),
                                request_id=idempotency_key or payload.request_id or uuid4(), expected=202)
         if not isinstance(data.get("job_id"), str) or not RESOURCE_ID.fullmatch(data["job_id"]):
             raise HTTPException(502, "托管专题未返回任务编号")
@@ -739,7 +768,7 @@ def hosted_router(settings, db, config):
             raise HTTPException(404, "专题或任务不存在")
         key = match[1]
         # The upstream mutation itself atomically checks the authenticated owner's workspace.
-        data = await json_call(settings, owner, "POST", f"{topics_path}/jobs/{key}/cancel")
+        data = await json_call(settings, owner, "POST", f"{topics_path}/jobs/{key}/cancel", client_for=client_for)
         if str(data.get("job_id")) != key or data.get("owner_user_id") not in (None, owner):
             raise HTTPException(502, "取消任务回执异常")
         if data.get("status") != "cancelled":
@@ -763,7 +792,7 @@ def hosted_router(settings, db, config):
     async def read_job(job_id, owner, preview):
         if not RESOURCE_ID.fullmatch(job_id):
             raise HTTPException(404, "专题或任务不存在")
-        data = await json_call(settings, owner, "GET", f"{topics_path}/jobs/{job_id}")
+        data = await json_call(settings, owner, "GET", f"{topics_path}/jobs/{job_id}", client_for=client_for)
         if data.get("owner_user_id") not in (None, owner) or str(data.get("job_id")) != job_id:
             raise HTTPException(404, "专题或任务不存在")
         if preview:
@@ -777,7 +806,7 @@ def hosted_router(settings, db, config):
                 # Newer upstream jobs may expose only topic_id on success. Hydrate the report once
                 # from the owner-scoped topic detail so the handset never stalls on a terminal job.
                 try:
-                    detail = await json_call(settings, owner, "GET", f"{topics_path}/{topic_id}")
+                    detail = await json_call(settings, owner, "GET", f"{topics_path}/{topic_id}", client_for=client_for)
                     if detail.get("topic_id") == topic_id and visible_topic(detail, owner):
                         for key in ("title", "trigger", "next_run_at", "last_update_error", "main_card_seqs"):
                             if data.get(key) is None and detail.get(key) is not None:
@@ -792,6 +821,21 @@ def hosted_router(settings, db, config):
                 data["title"] = data["result"].get("title") or data.get("title")
         return data
 
+    async def fetch_preview(owner, job_id):
+        try:
+            # Include time waiting for capacity in the deadline.
+            async with asyncio.timeout(3), preview_slots:
+                return await read_job(job_id, owner, True)
+        finally:
+            previews.pop((owner, job_id), None)
+
+    async def shared_preview(owner, job_id):
+        key = (owner, job_id)
+        if key not in previews:
+            previews[key] = asyncio.create_task(fetch_preview(owner, job_id))
+        # One disconnected caller must not cancel another reader of the same task.
+        return dict(await asyncio.shield(previews[key]))
+
     @router.post("/custom-topics/job-previews", response_model=Envelope[dict])
     async def job_previews(payload: JobPreviews, owner: User):
         ids = list(dict.fromkeys(payload.job_ids))
@@ -800,7 +844,7 @@ def hosted_router(settings, db, config):
 
         async def preview(key):
             try:
-                item = await asyncio.wait_for(read_job(key, owner, True), timeout=3)
+                item = await shared_preview(owner, key)
                 return {**item, "job_id": key}
             except HTTPException as exc:
                 if exc.status_code == 404:
@@ -825,7 +869,13 @@ def hosted_router(settings, db, config):
 
     @router.get("/custom-topics/jobs/{job_id}", response_model=Envelope[dict])
     async def topic_job(job_id: str, owner: User, preview: bool = False):
-        data = await read_job(job_id, owner, preview)
+        if preview:
+            try:
+                data = await shared_preview(owner, job_id)
+            except asyncio.TimeoutError as exc:
+                raise HTTPException(503, "任务进度暂不可用") from exc
+        else:
+            data = await read_job(job_id, owner, False)
         if not data.get("title") and db is not None:
             data["title"] = (await asyncio.to_thread(research_titles, owner, [job_id])).get(job_id)
         return Envelope(data=data, mock=bool(data.get("mock")))
@@ -842,7 +892,7 @@ def hosted_router(settings, db, config):
     async def topic_detail(topic_id: str, owner: User, article_offset: int | None = Query(None, ge=0)):
         if not RESOURCE_ID.fullmatch(topic_id):
             raise HTTPException(404, "专题或任务不存在")
-        data = await json_call(settings, owner, "GET", f"{topics_path}/{topic_id}")
+        data = await json_call(settings, owner, "GET", f"{topics_path}/{topic_id}", client_for=client_for)
         if not visible_topic(data, owner) or data.get("topic_id") != topic_id:
             raise HTTPException(404, "专题或任务不存在")
         data.pop("related_articles", None)

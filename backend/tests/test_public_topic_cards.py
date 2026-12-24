@@ -89,7 +89,7 @@ class PublicTopicTests(unittest.TestCase):
 
         data = dict(topic_id="multi_target", visibility="public", main_card_seqs=[2, 1, 3, 4, 1, 9])
         path = "/api/v1/mobile/custom-topics/multi_target"
-        with patch("radar_backend.hosted_upstream.json_call", new=AsyncMock(side_effect=lambda *a: dict(data))), \
+        with patch("radar_backend.hosted_upstream.json_call", new=AsyncMock(side_effect=lambda *a, **kw: dict(data))), \
                 TestClient(create_app(self.settings, self.db), base_url="https://testserver") as client:
             client.headers["Authorization"] = token(self.settings, "reader-a")
             self.assertNotIn("related_articles", client.get(path).json()["data"])

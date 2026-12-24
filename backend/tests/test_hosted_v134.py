@@ -36,7 +36,7 @@ class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
         active = peak = 0
         calls = []
 
-        async def read(config, owner, method, path):
+        async def read(config, owner, method, path, **options):
             nonlocal active, peak
             assert owner == "owner-a" and method == "GET"
             key = path.split("/")[-1]
@@ -63,6 +63,46 @@ class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
             assert rows[1]["unavailable"]
             assert rows[2] == {"job_id": "3", "status": "cancelled"}
             assert rows[3]["status"] == "succeeded"
+
+    async def test_overlapping_batches_share_limits_but_never_owner_data(self):
+        settings = Settings(_env_file=None, auth_secret="s" * 42)
+        app = FastAPI()
+        app.include_router(hosted_upstream.hosted_router(settings, None, None))
+        active = peak = 0
+        calls = []
+
+        async def handle(request):
+            nonlocal active, peak
+            assert "cookie" not in request.headers
+            owner = request.url.params["user_id"]
+            job = request.url.path.rsplit("/", 1)[-1]
+            calls.append((owner, job))
+            active += 1
+            peak = max(peak, active)
+            await asyncio.sleep(0.01)
+            active -= 1
+            return httpx.Response(200, headers={"set-cookie": "reader=private; Path=/"},
+                                  json={"job_id": job, "owner_user_id": owner, "title": owner, "status": "running"})
+
+        upstream = httpx.AsyncClient(base_url="https://test.invalid", transport=httpx.MockTransport(handle))
+        url = "/api/v1/mobile/custom-topics/job-previews"
+        ids = [str(i) for i in range(5)]
+        async with app.router.lifespan_context(app), httpx.AsyncClient(
+                base_url="https://app.invalid", transport=httpx.ASGITransport(app=app)) as client:
+            def batch(owner):
+                return client.post(url, json={"job_ids": ids}, headers={"Authorization": token(settings, owner)})
+
+            with patch.object(hosted_upstream, "upstream_client", return_value=upstream) as factory:
+                owners = [f"a{i}" for i in range(10)]
+                replies = await asyncio.gather(*(batch(owner) for owner in owners), batch("a0"))
+                assert peak == 2
+                assert len(calls) == len(set(calls)) == 50
+                for owner, reply in zip([*owners, "a0"], replies, strict=True):
+                    assert [row["title"] for row in reply.json()["data"]["items"]] == [owner] * 5
+                await batch("a0")
+                assert len(calls) == 55
+                factory.assert_called_once()
+        assert upstream.is_closed
 
     def test_ordered_report_charts_use_scoped_png_proxy(self):
         settings = Settings(_env_file=None, auth_secret="s" * 42,
