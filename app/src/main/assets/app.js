@@ -737,8 +737,7 @@ function reportCard(report) {
     node('div', 'report-foot', list(report.badges).map(label => pill(label, 'teal')), !mobileApi.contentBackend && checkBadge(report.biocheck_status),
       node('span', '', readerTime(report.published_at))));
   const handle = report.cover_media?.handle || report.cover_media_sha256;
-  const thumb = handle && node('div', 'report-thumb');
-  if (thumb) loadMedia(thumb, handle, '研报配图', { hideOnError: true });
+  const thumb = handle && Object.assign(node('article-cover', 'report-thumb'), {handle,caption:'研报配图'});
   const card = node('article', 'card report-card', detail, thumb);
   if (report.content_available || report.doc_type === 'report' || report.kind === 'topic_report') {
     detail.append(button('阅读正文', () => openGeneratedArticle(report.doc_id || report.id || report.report_id, true)));
@@ -1768,12 +1767,12 @@ async function loadMedia(target, key, title, { hideOnError = false, chartProof =
     if (signal?.aborted) return;
     if (!link && (typeof src !== 'string' || !src.startsWith('data:image/'))) return unavailable();
     const image = node('img', 'source-image');
-    image.loading = 'lazy';
     image.decoding = 'async';
     image.alt = title;
-    image.addEventListener('error', unavailable);
+    signal?.addEventListener('abort', () => image.removeAttribute('src'), {once:true});
     image.src = src;
-    target.replaceChildren(image);
+    await image.decode();
+    if (!signal?.aborted) target.replaceChildren(image);
   } catch { if (!signal?.aborted) unavailable(); }
 }
 async function openProvenance(id, proof, calendarRecord) {
@@ -1813,10 +1812,11 @@ async function openProvenance(id, proof, calendarRecord) {
     }
     for (const media of list(data.related_media)) {
       if (!media.media_sha256) continue;
-      const mediaBox = node('div');
+      const mediaBox = Object.assign(node('article-cover'), {
+        handle:media.media_sha256, caption:media.caption || '来源配图', showError:true
+      });
       details.append(node('figure', 'evidence-figure', mediaBox,
         node('figcaption', 'inline-status', media.caption || (media.page_no ? '第 ' + media.page_no + ' 页' : '来源配图'))));
-      loadMedia(mediaBox, media.media_sha256, media.caption || '来源配图');
     }
     target.replaceChildren(heading, details);
     target.scrollTop = 0;
@@ -1824,7 +1824,11 @@ async function openProvenance(id, proof, calendarRecord) {
     if (current('provenance', serial)) target.replaceChildren(heading, notice(message(error), '', () => openProvenance(id, proof, calendarRecord)));
   }
 }
-function closeProvenance() { nextSerial('provenance'); closeLayer('provBackdrop'); }
+function closeProvenance() {
+  nextSerial('provenance');
+  closeLayer('provBackdrop');
+  $('provSheetContent').replaceChildren();
+}
 
 let toastTimer;
 function toast(text) {

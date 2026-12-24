@@ -419,6 +419,51 @@ def verify_home_evidence(page):
     page.reload()
 
 
+def verify_image_limits(page):
+    page.reload()
+    page.evaluate("""() => {
+      openContentPanel('多图测试', {refreshOnClose:false});
+      window.imageSignals=[];
+      mobileApi.linkedImageUrl=()=>null;
+      mobileApi.request=(path,{signal})=>new Promise((resolve,reject)=>{
+        imageSignals.push(signal);
+        signal.addEventListener('abort',()=>reject(Error('closed')), {once:true});
+      });
+      const grid=node('div');
+      grid.style.cssText='display:grid;grid-template-columns:repeat(6,1fr)';
+      for (let i=0;i<36;i++) {
+        const slot=Object.assign(node('article-cover'),{handle:'m-'+(i+1),caption:'封面'});
+        slot.style.height='30px';
+        grid.append(slot);
+      }
+      $('contentBody').replaceChildren(grid);
+    }""")
+    page.wait_for_function("imageSignals.length===2 && waitingImages.size===34")
+    page.evaluate("closeContentPanel()")
+    page.wait_for_function("activeImages===0 && waitingImages.size===0")
+    assert page.evaluate("imageSignals.length===2 && imageSignals.every(s=>s.aborted)")
+    page.evaluate("""async () => {
+      openContentPanel('打印测试',{refreshOnClose:false});
+      const root=$('contentBody');
+      let count=0, peak=0, completed=0;
+      for(let i=0;i<7;i++){
+        const slot=node('article-cover','','');
+        slot.loadChart=async()=>{
+          peak=Math.max(peak,++count);
+          await new Promise(resolve=>setTimeout(resolve,15));
+          count--;
+          slot.textContent='已生成图表'+(++completed);
+        };
+        const figure=node('figure','',slot);
+        figure.style.minHeight='800px';
+        root.append(figure);
+      }
+      const html=await ReportPdf.buildDocument('打印测试',root);
+      if(peak!==2 || completed!==7 || !html.includes('已生成图表7')) throw Error('打印未补齐图表');
+      closeContentPanel();
+    }""")
+
+
 def verify_pinned_topic(page):
     page.reload()
     page.evaluate(FIXTURES)
@@ -2605,6 +2650,7 @@ def main():
                 verify_library(page, width, output)
                 verify_reader_topics(page, width, output)
             verify_home_evidence(page)
+            verify_image_limits(page)
             verify_pinned_topic(page)
             verify_topic_polling(page)
             verify_hosted_topics(page, output)

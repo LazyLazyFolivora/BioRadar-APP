@@ -103,8 +103,8 @@ function readerTopicCard(item, mine) {
   const pending = ['queued', 'running'].includes(job?.status), failed = job?.status === 'failed';
   const read = () => openGeneratedArticle(report.doc_id || report.id, true);
   if (report && !mine && !report.withdrawn) return recommendedReport(report, read);
-  const cover = report?.cover_media_sha256 ? node('div', 'article-cover') : null;
-  if (cover) loadMedia(cover, report.cover_media_sha256, report.cover_media?.caption || '来源配图');
+  const cover = report?.cover_media_sha256 ? Object.assign(node('article-cover', 'article-cover'),
+    {handle:report.cover_media_sha256, caption:report.cover_media?.caption || '来源配图', showError:true}) : null;
   const heading = report && !mine ? report.title : (item.title || item.label);
   const preview = report?.lead || report?.summary || (item.prompt && item.prompt !== heading ? item.prompt : '');
   const publication = ({ pending: '待平台审核', rejected: '暂未选入推荐', approved: '已审核，待上架',

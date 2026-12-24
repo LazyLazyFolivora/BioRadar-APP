@@ -113,6 +113,13 @@ li { margin: 3pt 0; }
   }
 
   async function settleContent(root) {
+    const figures = [...root.querySelectorAll('figure article-cover')].filter(slot=>slot.handle || slot.loadChart);
+    for (const slot of figures) slot.enqueue(true);
+    const until = Date.now() + 30000;
+    while (figures.some(slot => slot.isConnected && !slot.ready)) {
+      if (!root.isConnected || Date.now() > until) throw new Error('配图尚未加载完成，请稍后重试。');
+      await sleep(100);
+    }
     const deadline = Date.now() + 4500;
     while (Date.now() < deadline) {
       const loading = [...root.querySelectorAll('.report-chart-slot')].some(slot =>

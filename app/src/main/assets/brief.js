@@ -98,7 +98,7 @@ globalThis.renderRadarBrief = function renderRadarBrief(result, title, openRef) 
   function figure(block) {
     const f=el('figure','','report-chart');
     if(block.title)f.append(rich(el('figcaption'),block.title));
-    const slot=el('div','','report-chart-slot');
+    const slot=el('article-cover','','report-chart-slot');
     f.append(slot);
     if(block.caption)f.append(rich(el('div','','chart-caption'),block.caption));
     const path=block.image_url;
@@ -107,16 +107,16 @@ globalThis.renderRadarBrief = function renderRadarBrief(result, title, openRef) 
       return f;
     }
     const account=mobileApi.accountId;
-    async function load(){
+    slot.loadChart=async signal=>{
       slot.textContent='正在加载图表…';
       try {
-        const src=await mobileApi.request(path,{params:{proof:block.image_proof}});
+        const src=await mobileApi.request(path,{params:{proof:block.image_proof},signal});
         if(typeof src!=='string'||!src.startsWith('data:image/png;base64,'))throw Error();
         const img=el('img');
         img.alt=block.title||block.caption||'专题数据图表';
         img.src=src;
         await img.decode();
-        if(account!==mobileApi.accountId || !slot.isConnected)return;
+        if(signal.aborted || account!==mobileApi.accountId || !slot.isConnected)return;
         const zoom=el('button');
         zoom.type='button';
         zoom.setAttribute('aria-label','放大图表');
@@ -127,12 +127,12 @@ globalThis.renderRadarBrief = function renderRadarBrief(result, title, openRef) 
         zoom.append(img);
         slot.replaceChildren(zoom);
       } catch {
+        if(signal.aborted)return;
         const retry=el('button','图表加载失败，点击重试','chart-retry');
-        retry.onclick=load;
+        retry.onclick=()=>{slot.ready=false;slot.enqueue();};
         slot.replaceChildren(retry);
       }
-    }
-    load();
+    };
     return f;
   }
   function chart(c) {

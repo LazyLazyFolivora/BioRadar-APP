@@ -234,14 +234,14 @@ function renderDocumentBlocks(article, byCard = new Map(), byNumber = new Map(),
         node('caption', '', block.caption), node('thead', '', node('tr', '', ...list(block.columns).map(c => node('th', '', c)))),
         node('tbody', '', ...list(block.rows).map(row => node('tr', '', ...list(row).map(c => node('td', '', String(c ?? '—'))))))), footnotes(block.citation_ids)); break;
       case 'figure': {
-        const media = node('div');
+        const media = node('article-cover');
         element = node('figure', 'article-figure', media, node('figcaption', '', block.caption),
           (block.license || block.attribution) && node('p', 'article-image-credit',
             [block.license, block.attribution].filter(Boolean).join(' · ')), footnotes([block.citation_id]));
         const chart = block.kind === 'data_chart';
         const handle = chart ? block.image_url : block.media_handle || block.media_sha256;
         if (!handle || (chart && (!block.image_proof || !/^\/custom-topics\/charts\/[0-9a-f]{64}\.png$/.test(handle)))) return [];
-        loadMedia(media, handle, block.caption || '资料配图', {hideOnError:true, chartProof:chart && block.image_proof});
+        Object.assign(media, {handle, caption:block.caption || '资料配图', chartProof:chart && block.image_proof});
         break;
       }
       case 'callout': element = node('aside', 'document-change', block.text); break;
@@ -756,26 +756,60 @@ function renderPulseHighlights(items) {
   $('pulseHighlightsCard').hidden = !!generatedFeed.column || !highlights.childElementCount;
 }
 
-// The native bridge downloads protected images before an <img> can use loading="lazy".
+// Keep one of the three bridge workers available for navigation and data requests.
+const waitingImages = new Set();
+let activeImages = 0;
+function drainImages() {
+  while (activeImages < 2 && waitingImages.size) {
+    const target = waitingImages.values().next().value;
+    waitingImages.delete(target);
+    if (!target.isConnected) continue;
+    activeImages++;
+    target.load().finally(() => {
+      activeImages--;
+      drainImages();
+    });
+  }
+}
 const coverObserver = new IntersectionObserver(entries => {
   for (const {target, isIntersecting} of entries) {
-    if (!isIntersecting || !target.isConnected || target.controller) continue;
-    coverObserver.unobserve(target);
-    target.controller = new AbortController();
-    void loadMedia(target, target.handle, target.caption, {
-      hideOnError: true, chartProof: target.chartProof, signal: target.controller.signal
-    });
+    if (isIntersecting) target.enqueue();
+    else if (!target.printing) waitingImages.delete(target);
   }
 }, {rootMargin:'180px'});
 
 customElements.define('article-cover', class extends HTMLElement {
   connectedCallback() {
-    if (!this.firstChild) coverObserver.observe(this);
+    if (!this.ready && (this.handle || this.loadChart)) coverObserver.observe(this);
+  }
+  enqueue(printing = false) {
+    if (this.ready || this.controller || !this.isConnected || !(this.handle || this.loadChart)) return;
+    if (printing) this.printing = true;
+    waitingImages.add(this);
+    drainImages();
+  }
+  async load() {
+    coverObserver.unobserve(this);
+    this.controller = new AbortController();
+    const {signal} = this.controller;
+    try {
+      if (this.loadChart) await this.loadChart(signal);
+      else await loadMedia(this, this.handle, this.caption, {
+        hideOnError: !this.showError, chartProof: this.chartProof, signal
+      });
+    } finally {
+      if (!signal.aborted) {
+        this.ready = true;
+        this.controller = null;
+      }
+    }
   }
   disconnectedCallback() {
     coverObserver.unobserve(this);
+    waitingImages.delete(this);
     this.controller?.abort();
     this.controller = null;
+    this.printing = false;
   }
 });
 
