@@ -440,7 +440,9 @@ function hostedReportCard(meta, read) {
 
 function mountHostedTopics(target, serial, signal) {
   const key = hostedJobKey();
-  const complete = new Map();
+  const previews = new Map();
+  const batchSize = 5;
+  let visible = batchSize, rotation = 0, busy = false;
   const previewOptions = {signal, params:{preview:true}};
   let polling = true;
   const active = () => key === hostedJobKey() && current('topics', serial) && target.isConnected;
@@ -453,8 +455,8 @@ function mountHostedTopics(target, serial, signal) {
         if (key !== hostedJobKey()) return;
         try { saveHostedJobs(key, list(mobileApi.readLocal(key, [])).filter(value => String(value) !== id)); }
         catch (_) { /* The server record has already been removed. */ }
-        complete.delete(id);
-        if (active()) { toast('已移除记录'); await refresh(); }
+        previews.delete(id);
+        if (active()) { toast('已移除记录'); restart(); }
       } catch (error) {
         if (active()) toast(message(error));
         control.disabled = false;
@@ -463,6 +465,8 @@ function mountHostedTopics(target, serial, signal) {
     return control;
   };
   const refresh = async () => {
+    if (busy || !active()) return;
+    busy = true;
     try {
       const topics = await mobileApi.request('/custom-topics', previewOptions);
       if (!active()) return;
@@ -472,16 +476,23 @@ function mountHostedTopics(target, serial, signal) {
       const finished = new Set(own.map(topic => topic.topic_id));
       const known = [...new Set([...list(topics.data?.job_ids), ...list(mobileApi.readLocal(key, []))].map(String))];
       const pending = known.filter(id => !finished.has('app-' + id));
-      const jobs = await Promise.all(pending.map(async id => {
-        if (complete.has(id)) return complete.get(id);
-        try {
-          const {data} = await mobileApi.request('/custom-topics/jobs/' + encodeURIComponent(id), previewOptions);
-          return data;
-        } catch (error) {
-          return error.httpStatus === 404 ? {job_id:id,status:'cancelled'} : null;
+      const shown = pending.slice(0, visible);
+      const unseen = shown.filter(id => !previews.has(id));
+      const running = shown.filter(id => previews.has(id) &&
+        (!previews.get(id) || ['queued','running','pending'].includes(previews.get(id).status)));
+      rotation %= running.length || 1;
+      const batch = [...unseen, ...running.slice(rotation), ...running.slice(0,rotation)].slice(0,batchSize);
+      rotation += Math.max(0, batch.length - unseen.length);
+      if (batch.length) {
+        const {data} = await mobileApi.request('/custom-topics/job-previews', {signal, body:{job_ids:batch}});
+        for (const id of unseen.slice(0,batchSize)) previews.set(id,null);
+        for (const job of list(data.items)) {
+          const id = String(job.job_id);
+          if (batch.includes(id) && !job.unavailable) previews.set(id,job);
         }
-      }));
+      }
       if (!active()) return;
+      const jobs = shown.map(id => previews.get(id));
       const reports = [], working = [];
       const resolved = new Set(known.filter(id => finished.has('app-' + id)));
       const savedMeta = new Map(list(mobileApi.readLocal(key + ':titles', [])).map(item => [String(item.id), item]));
@@ -490,7 +501,6 @@ function mountHostedTopics(target, serial, signal) {
         const jobId = String(data.job_id);
         if (data.status === 'cancelled' || finished.has(data.topic_id)) {
           resolved.add(jobId);
-          complete.set(jobId, {job_id:jobId,status:data.status,topic_id:data.topic_id,title:data.title});
           continue;
         }
         const saved = savedMeta.get(jobId) || {};
@@ -498,14 +508,11 @@ function mountHostedTopics(target, serial, signal) {
         if (data.status === 'succeeded' && (data.topic_id || data.result)) {
           const preview = hostedResultPreview(data.result);
           const asOf = String(data.result?.as_of_date || data.result?.as_of || '').slice(0, 10);
-          // Keep only card fields even when talking to an older server returning full reports.
           const card = {job_id:jobId, status:data.status, topic_id:data.topic_id, title,
             trigger:data.trigger, result:{summary:preview, as_of_date:asOf}};
-          complete.set(jobId, card);
           if (data.topic_id) linked.set(data.topic_id, card);
           else reports.push({jobId, title, preview, asOf});
         } else {
-          if (data.status === 'failed') complete.set(jobId, data);
           working.push(data);
         }
       }
@@ -572,15 +579,32 @@ function mountHostedTopics(target, serial, signal) {
         return card;
       });
       libraryBody(target, ...reportCards, ...jobCards,
-      !reports.length && !working.length && !ownTopics.length && !jobs.some(job=>!job)
+      !reports.length && !working.length && !ownTopics.length && !jobs.some(job=>!job) && shown.length === pending.length
         && node('p','inline-status','还没有托管专题或调研专报。'),
       jobs.some(job => !job) && notice('部分专题进度暂不可用。'),
-      ...ownCards);
+      ...ownCards,
+      shown.length < pending.length && button('加载更多调研记录', () => {
+        if (busy) return;
+        visible += batchSize;
+        restart();
+      }, 'text-button'));
     } catch (error) {
-      if (active()) target.replaceChildren(notice(message(error), '', refresh));
+      if (active()) {
+        polling = false;
+        target.replaceChildren(notice(message(error), '', restart));
+      }
+    } finally {
+      busy = false;
     }
   };
-  return refreshWhileVisible(() => polling && active(), refresh, {interval:5000});
+  let stop;
+  function restart() {
+    stop?.();
+    polling = true;
+    stop = refreshWhileVisible(() => polling && active(), refresh, {interval:5000});
+  }
+  restart();
+  return () => stop();
 }
 
 const pinnedMultiTarget = {topic_id:'multi_target', title:'多靶标前沿追踪', hosted:true};
@@ -642,7 +666,7 @@ async function renderReaderTopics(background = false, loaded = null){
       if (unified && !official.length) official.push(pinnedMultiTarget);
       if (!shared && showDirectory && official.length) shared = node('section','official-list');
       const hosted = view === 'mine' && mobileApi.hostedTopics ? node('section', '', notice('正在加载定制专题…')) : null;
-      libraryBody(body,tabs(response.data.personal_topics_label),
+      libraryBody(body,tabs(data.personal_topics_label || '我的定制专题'),
         shared, hosted,
         data.directory_unavailable && notice('专题目录暂不可用','',()=>renderReports()),
         ...items.map(item=>readerTopicCard(item,view==='mine')),

@@ -545,37 +545,30 @@ def verify_topic_polling(page):
       const request = mobileApi.request;
       window.topicCalls = {directory:0, hosted:0, failed:0, running:0, done:0, missing:0, linked:0};
       mobileApi.request = async (path, options) => {
-        if (path.startsWith('/custom-topics') && !options?.params?.preview) throw Error('应请求列表预览');
+        if (path==='/custom-topics' && !options?.params?.preview) throw Error('应请求列表预览');
         if (path === '/topics') {
           topicCalls.directory++;
           return {data:{live_topics:[{topic_id:'topic-a',title:'本地专题',latest_job:{status:'queued'}}]}};
         }
         if (path === '/custom-topics') {
           topicCalls.hosted++;
-          return {data:{items:[],job_ids:['51','52','53','54','55']}};
+          return {data:{items:[],job_ids:Array.from({length:30},(_,i)=>String(i+51))}};
         }
-        if (path === '/custom-topics/jobs/51') {
-          topicCalls.failed++;
-          return {data:{job_id:'51',status:'failed',title:'已失败'}};
-        }
-        if (path === '/custom-topics/jobs/52') {
-          topicCalls.running++;
-          return {data:{job_id:'52',status:topicCalls.running === 1 ? 'queued' : 'running',title:'进行中'}};
-        }
-        if (path === '/custom-topics/jobs/53') {
-          topicCalls.done++;
-          return {data:{job_id:'53',status:'succeeded',result:{title:'已完成',summary:'一次性专报摘要'}}};
-        }
-        if (path === '/custom-topics/jobs/54') {
-          topicCalls.missing++;
-          throw Object.assign(Error('已移除'), {httpStatus:404});
-        }
-        if (path === '/custom-topics/jobs/55') {
-          topicCalls.linked++;
-          return {data:{job_id:'55',status:'succeeded',topic_id:'app-55',result:{summary:'周期专题摘要'}}};
+        if (path === '/custom-topics/job-previews') {
+          const ids=options.body.job_ids;
+          window.batches.push(ids);
+          return {data:{items:ids.map(job_id=>{
+            if(job_id==='51'){topicCalls.failed++;return {job_id,status:'failed',title:'已失败'};}
+            if(job_id==='52'){topicCalls.running++;return {job_id,status:topicCalls.running===1?'queued':'running',title:'进行中'};}
+            if(job_id==='53'){topicCalls.done++;return {job_id,status:'succeeded',result:{title:'已完成',summary:'一次性专报摘要'}};}
+            if(job_id==='54'){topicCalls.missing++;return {job_id,status:'cancelled'};}
+            if(job_id==='55'){topicCalls.linked++;return {job_id,status:'succeeded',topic_id:'app-55',result:{summary:'周期专题摘要'}};}
+            return {job_id,status:'failed',title:'历史任务'+job_id};
+          })}};
         }
         return request(path, options);
       };
+      window.batches=[];
       state.topicView='mine'; state.topic=''; switchTab('topics');
     }""")
     page.locator('#reportList [data-job-id="52"]').wait_for(timeout=3000)
@@ -590,6 +583,11 @@ def verify_topic_polling(page):
     assert summaries.all_text_contents() == ['一次性专报摘要', '周期专题摘要']
     expected.update(directory=2, hosted=2, running=2)
     assert page.evaluate("topicCalls") == expected
+    assert page.evaluate("batches") == [['51','52','53','54','55'], ['52']]
+    page.get_by_text('加载更多调研记录', exact=True).click()
+    page.get_by_text('历史任务60', exact=True).wait_for(timeout=2500)
+    assert page.evaluate("batches[2]") == ['56','57','58','59','60']
+    expected.update(hosted=3)
     page.evaluate("switchTab('pulse'); document.dispatchEvent(new Event('visibilitychange'))")
     assert page.evaluate("topicCalls") == expected
 
@@ -615,8 +613,8 @@ def verify_hosted_topics(page, output):
         if(path==='/custom-topics')return {data:{items:[shared,...(cancelled.includes('app-16')?[]:[own]),
           {...own,title:'他人专题',topic_id:'app-17',owner_user_id:'b'}],job_ids:cancelled.includes('22')?[]:['22']}};
         if(path==='/custom-topics/adc_global')return {data:shared};
-        if(path==='/custom-topics/jobs/22')return {data:{job_id:'22',status:'running',
-          title:'中国药科大学参与的临床试验和新药进展',progress:{message:'正在核对证据'}}};
+        if(path==='/custom-topics/job-previews')return {data:{items:[{job_id:'22',status:'running',
+          title:'中国药科大学参与的临床试验和新药进展',progress:{message:'正在核对证据'}}]}};
         if(path.endsWith('/cancel')){
           cancelled.push(path.split('/')[3]);
           return {data:{status:'cancelled'}};
@@ -684,7 +682,7 @@ def verify_hosted_topics(page, output):
       const previous = mobileApi.request;
       mobileApi.request = async (path, options) => {
         if(path==='/custom-topics' && options?.body) return {data:{job_id:'39'}};
-        if(path==='/custom-topics/jobs/39') return {data:{job_id:'39',status:'queued',...window.job39}};
+        if(path==='/custom-topics/job-previews') return {data:{items:[{job_id:'39',status:'queued',...window.job39}]}};
         return previous(path, options);
       };
     }""")
@@ -726,14 +724,12 @@ def verify_hosted_topics(page, output):
           dismissed.push('45');
           return {data:{job_id:'45',status:'dismissed'}};
         }
-        if(path==='/custom-topics/jobs/45'){
-          window.jobPolls[45]++;
-          return {data:{job_id:'45',status:'failed',error:'资料不足，生成失败'}};
-        }
-        if(path==='/custom-topics/jobs/47'){
-          window.jobPolls[47]++;
-          return {data:{job_id:'47',status:'succeeded',topic_id:'app-47',title:'专题图文专报'}};
-        }
+        if(path==='/custom-topics/job-previews')return {data:{items:options.body.job_ids.map(job_id=>{
+          if (job_id==='39') return {job_id,...window.job39};
+          window.jobPolls[job_id]++;
+          return job_id==='45'?{job_id,status:'failed',error:'资料不足，生成失败'}:
+            {job_id,status:'succeeded',topic_id:'app-47',title:'专题图文专报'};
+        })}};
         if(path==='/custom-topics/app-47'){
           window.topicDetailCalls++;
           return {data:{topic_id:'app-47',title:'专题图文专报',visibility:'private',owner_user_id:'a',
@@ -913,8 +909,8 @@ def verify_hosted_ask(page):
       const original=mobileApi.request;
       mobileApi.request=async (path,opts)=>{
         if(path==='/custom-topics')return {data:{items:[],job_ids:['31']}};
-        if(path==='/custom-topics/jobs/31' && opts?.params?.preview)
-          return {data:{job_id:'31',status:'succeeded',result:{title:'调研样稿',summary:'列表预览'}}};
+        if(path==='/custom-topics/job-previews')
+          return {data:{items:[{job_id:'31',status:'succeeded',result:{title:'调研样稿',summary:'列表预览'}}]}};
         if(path==='/custom-topics/jobs/31')return {data:{job_id:'31',status:'succeeded',
           result:{title:'调研样稿',as_of:'2026-12-15',answer_blocks:[
             {heading:'核心提要',text:'要点',cites:['F22.1','F22.1']},
