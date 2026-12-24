@@ -1157,8 +1157,23 @@ def verify_notifications(page):
     assert not page.locator('#provBackdrop').is_visible()
     assert page.locator('#contentHeaderActions').get_by_role('button', name='全部标为已读').is_visible()
     assert page.locator('#contentBody').get_by_role('button', name='全部标为已读').count() == 0
+    page.evaluate("""() => {
+      const original = mobileApi.request;
+      mobileApi.request = (path, options) => {
+        if (path==='/notifications' && options.params.unread_only) {
+          mobileApi.request = original;
+          window.oldBadgeSignal = options.signal;
+          return new Promise(resolve => {window.oldBadge=()=>resolve({total:1,data:{items:noticeFixtureBefore}})});
+        }
+        return original(path, options);
+      };
+      const noticeFixtureBefore = noticeFixture.items;
+      void refreshInAppNotifications();
+    }""")
     page.get_by_role('button', name='查看内容', exact=True).click()
     page.locator('.reader-article').wait_for()
+    page.evaluate('oldBadge()')
+    assert page.evaluate('oldBadgeSignal.aborted')
     assert not page.locator('#inAppNotice').is_visible()
     assert not page.locator('#notificationDot').is_visible()
     assert page.locator('#contentHeaderActions').get_by_role('button', name='全部标为已读').count() == 0
@@ -1809,6 +1824,30 @@ def verify_article_images(page, output):
 
 def verify_feed_events(page):
     page.evaluate(FIXTURES)
+    page.evaluate("""async () => {
+      switchTab('pulse');
+      const original=mobileApi.request;
+      try {
+        const items=Array.from({length:20},(_,i)=>({id:'feed-'+i,title:'快讯'+i}));
+        mobileApi.request=async()=>({status:'normal',data:{items,next_cursor:'more'}});
+        await renderGeneratedFeed();
+        const first=$('pulseSignalList').firstChild;
+        mobileApi.request=async()=>{throw Error('offline')};
+        await renderGeneratedFeed(true);
+        if (!first.isConnected) throw Error('自动刷新失败清空了列表');
+        let finish;
+        mobileApi.request=()=>new Promise(resolve=>{finish=resolve});
+        const late=renderGeneratedFeed(true);
+        $('appBody').scrollTop=250;
+        finish({status:'normal',data:{items:[]}});
+        await late;
+        if (!first.isConnected || canRefreshFeed()) throw Error('阅读位置丢失');
+        $('appBody').scrollTop=0;
+        mobileApi.request=async()=>({status:'normal',data:{items:[{id:'later',title:'下一页'}]}});
+        await $('pulseSignalList').querySelector('list-tail').load();
+        if (canRefreshFeed()) throw Error('已翻页列表不应自动重置');
+      } finally { mobileApi.request=original; }
+    }""")
     result = page.evaluate("""async () => {
       switchTab('pulse');
       const original=mobileApi.request, Observer=window.IntersectionObserver, batches=[];
@@ -2298,7 +2337,7 @@ def verify_faculty_and_directory(page, output):
       mobileApi.request=async(path,options={})=>{
         if (path==='/notifications') return {total:messages.length,data:{items:messages,can_dismiss:deleteSupport}};
         if (path==='/notifications/read') return {data:{updated:1}};
-        if (path==='/notifications/one/dismiss') {
+        if (path==='/notifications/one/dismiss' || path==='/notifications/dismiss') {
           deleteCalls++;
           if (syncFailed) throw Error('服务器未响应');
           messages=[]; return {data:{deleted:true}};
@@ -2505,12 +2544,9 @@ def verify_faculty_and_directory(page, output):
       let release;
       const blocked = new Promise(resolve => { release = resolve; });
       mobileApi.writeLocal(key, ['gone','second']);
-      mobileApi.request = async path => {
-        calls.push(path);
-        if (path === '/notifications/gone/dismiss') {
-          await blocked;
-          return {code:404,status:'unresolved',data:{}};
-        }
+      mobileApi.request = async (path,options) => {
+        calls.push([path,...options.body.notice_ids]);
+        await blocked;
         return {data:{deleted:true}};
       };
       try {
@@ -2519,7 +2555,7 @@ def verify_faculty_and_directory(page, output):
         mobileApi.writeLocal(key, ['gone','second','added-later']);
         release();
         await Promise.all([first, second]);
-        if (calls.join() !== '/notifications/gone/dismiss,/notifications/second/dismiss'
+        if (calls.length !== 1 || calls[0].join() !== '/notifications/dismiss,gone,second'
             || [...pendingNoticeIds(key)].join() !== 'added-later') throw Error('删除重试队列异常');
       } finally {
         mobileApi.request = original;

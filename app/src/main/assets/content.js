@@ -331,15 +331,12 @@ async function syncNoticeDeletes(key, ids, canDismiss, unread) {
       if (hidden.length) await mobileApi.request('/notifications/read', {body:{notice_ids:hidden}});
       return;
     }
-    for (const id of [...ids].slice(0, 10)) {
-      if (key !== noticeStorageKey()) return;
-      if (!pendingNoticeIds(key).has(id)) continue;
-      await deleteNotice(id);
-      if (key !== noticeStorageKey()) return;
-      const pending = pendingNoticeIds(key);
-      pending.delete(id);
-      mobileApi.writeLocal(key, [...pending]);
-    }
+    const notice_ids = [...ids].slice(0, 100);
+    const response = await mobileApi.request('/notifications/dismiss', {body:{notice_ids}});
+    if (key !== noticeStorageKey() || !response.data?.deleted) return;
+    const pending = pendingNoticeIds(key);
+    for (const id of notice_ids) pending.delete(id);
+    mobileApi.writeLocal(key, [...pending]);
   } catch {
     // Keep unsynced IDs for the next visible refresh. Never undo a local dismissal.
   } finally {
@@ -496,7 +493,7 @@ async function openNotifications() {
       button('查看内容', async () => {
         try {
           await mobileApi.request('/notifications/read', { body: { notice_ids: [item.notice_id] } });
-          void refreshInAppNotifications();
+          if (key === noticeStorageKey()) resetInAppNotifications();
           if (current('content', serial) && item.calendar_date) {
             closeContentPanel();
             state.month = item.calendar_date.slice(0,7);
@@ -510,7 +507,11 @@ async function openNotifications() {
     const rows = response.items.map(notificationRow);
     const readAll = button('全部标为已读', async () => {
       readAll.disabled = true;
-      try { await mobileApi.request('/notifications/read', { body: { all: true } }); void refreshInAppNotifications(); if (current('content', serial)) openNotifications(); }
+      try {
+        await mobileApi.request('/notifications/read', { body: { all: true } });
+        if (key === noticeStorageKey()) resetInAppNotifications();
+        if (current('content', serial)) openNotifications();
+      }
       catch (error) { if (current('content', serial)) { toast(message(error)); readAll.disabled = false; } }
     });
     $('contentHeaderActions').replaceChildren(readAll);
@@ -533,14 +534,22 @@ async function openDataInfo() {
 }
 
 // Poll only while visible and connected; a background tab must not accumulate requests.
-setInterval(() => { if (!document.hidden && mobileApi.contentBackend && state.tab === 'pulse' && !$('contentOverlay').classList.contains('open')) renderGeneratedFeed(); }, 300000);
+function canRefreshFeed() {
+  return !document.hidden && mobileApi.contentBackend && state.tab === 'pulse'
+    && $('appBody').scrollTop <= 0 && !document.querySelector('.overlay-page.open')
+    && !$('pulseSignalList').querySelector('list-tail[data-paged]');
+}
+setInterval(() => { if (canRefreshFeed()) void renderGeneratedFeed(true); }, 300000);
 
-let noticeSession = 0;
+let noticeTimer, noticeDelay = 15000, lastNoticeSignature;
 let noticePending = null;
 let dismissedNotices = '';
 function resetInAppNotifications() {
-  noticeSession++;
+  clearTimeout(noticeTimer);
+  noticePending?.abort();
   noticePending = null;
+  lastNoticeSignature = undefined;
+  noticeDelay = 15000;
   dismissedNotices = '';
   updateNotificationBadge(0);
   $('inAppNotice').hidden = true;
@@ -555,21 +564,24 @@ function updateNotificationBadge(total) {
 
 async function refreshInAppNotifications() {
   if (document.hidden || !mobileApi.connected || !mobileApi.contentBackend || noticePending !== null) return;
-  const session = noticeSession;
-  noticePending = session;
+  clearTimeout(noticeTimer);
+  noticePending = new AbortController();
+  const {signal} = noticePending;
   try {
     const key = noticeStorageKey();
     const pending = pendingNoticeIds(key);
     const response = await mobileApi.request('/notifications', {
-      params: { unread_only:true, page_size:Math.min(100, pending.size + 1) }
+      signal, params: { unread_only:true, page_size:Math.min(100, pending.size + 1) }
     });
-    if (session !== noticeSession) return;
+    if (signal.aborted) return;
     const unread = list(response.data?.items);
     const visible = unread.filter(n=>!pending.has(n.notice_id));
     const total = Math.max(0, Number(response.total || 0) - (unread.length - visible.length));
     const item = visible[0];
     void syncNoticeDeletes(key, pending, response.data?.can_dismiss === true, unread);
     const signature = item ? item.notice_id + ':' + total : '';
+    noticeDelay = signature === lastNoticeSignature ? Math.min(120000, noticeDelay * 2) : 15000;
+    lastNoticeSignature = signature;
     const banner = $('inAppNotice');
     banner.hidden = !item || signature === dismissedNotices;
     if (item) banner.replaceChildren(
@@ -581,13 +593,18 @@ async function refreshInAppNotifications() {
       button('稍后', () => { dismissedNotices = signature; banner.hidden = true; }, 'text-button'));
     updateNotificationBadge(total);
   } catch (_) {
-    // A transient refresh failure must not interrupt reading; retry on the next visible tick.
+    if (!signal.aborted) noticeDelay = Math.min(120000, noticeDelay * 2);
   } finally {
-    if (noticePending === session) noticePending = null;
+    if (!signal.aborted) {
+      noticePending = null;
+      if (!document.hidden) noticeTimer = setTimeout(refreshInAppNotifications, noticeDelay);
+    }
   }
 }
-setInterval(refreshInAppNotifications, 15000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshInAppNotifications(); });
+document.addEventListener('visibilitychange', () => {
+  clearTimeout(noticeTimer);
+  if (!document.hidden) void refreshInAppNotifications();
+});
 
 let homeViews, readingTimer;
 function sendActivities(ids, kind, dwell_ms) {
@@ -619,9 +636,10 @@ function stopGeneratedFeed() {
   homeViews = null;
   return nextSerial('generated-feed');
 }
-async function renderGeneratedFeed() {
+async function renderGeneratedFeed(background = false) {
   if (state.tab !== 'pulse') return;
-  const serial = stopGeneratedFeed();
+  const silent = background === true;
+  let serial = silent ? state.serials.get('generated-feed') : stopGeneratedFeed();
   const target = $('pulseSignalList');
   const columns = Object.entries(readerColumns).map(([column_code, label]) => ({
     column_code, label, labels: mobileApi.homeColumns?.find(item => item.column_code === column_code)?.labels
@@ -646,17 +664,23 @@ async function renderGeneratedFeed() {
     control.setAttribute('aria-pressed', String(selected));
     return control;
   }));
-  $('pulseColumns').replaceChildren(columnNav);
-
   const showHighlights = !selectedColumn;
-  $('pulseHighlightsCard').hidden = true;
-  target.replaceChildren(notice('加载快讯…'));
+  if (!silent) {
+    $('pulseColumns').replaceChildren(columnNav);
+    $('pulseHighlightsCard').hidden = true;
+    target.replaceChildren(notice('加载快讯…'));
+  }
   try {
     const params = { limit: 20 };
     if (selectedColumn) params.column = selectedColumn.column_code;
     if (selectedColumn && generatedFeed.label) params.label = generatedFeed.label;
     const feed = await mobileApi.request('/feed', {params});
     if (!current('generated-feed', serial)) return;
+    if (silent) {
+      if (!canRefreshFeed() || !Array.isArray(feed.data?.items) || !statusHasDetails(feed)) return;
+      serial = stopGeneratedFeed();
+      $('pulseColumns').replaceChildren(columnNav);
+    }
     if (Array.isArray(feed.data?.available_labels)) {
       for (const chip of [...labels.children]) {
         if (!feed.data.available_labels.includes(chip.textContent)) chip.remove();
@@ -696,6 +720,7 @@ async function renderGeneratedFeed() {
       },{threshold:0.5});
     }
     const tail = listTail(feed.data?.next_cursor, async cursor => {
+      tail.dataset.paged = 'true';
       const {data} = await mobileApi.request('/feed', {params:{...params, cursor}});
       return {items:data.items, next:data.next_cursor};
     }, articleRow, () => current('generated-feed',serial));
@@ -706,7 +731,7 @@ async function renderGeneratedFeed() {
       feed.data?.deferred_notice && notice(feed.data.deferred_notice, 'coverage')
     ].filter(Boolean));
   } catch (error) {
-    if (current('generated-feed', serial)) target.replaceChildren(notice(message(error), '', renderGeneratedFeed));
+    if (!silent && current('generated-feed', serial)) target.replaceChildren(notice(message(error), '', renderGeneratedFeed));
   }
 }
 
