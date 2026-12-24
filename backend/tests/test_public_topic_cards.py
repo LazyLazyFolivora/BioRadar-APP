@@ -64,7 +64,8 @@ class PublicTopicTests(unittest.TestCase):
             self.assertNotIn("job_ids", data)
             upstream.assert_awaited_once()
             self.assertEqual(upstream.await_args.args[1], "reader-a")
-            self.assertNotIn("tracking_topics", client.get(path, params={"offset": 8}).json()["data"])
+            with patch("radar_backend.featured.navigation", side_effect=AssertionError):
+                self.assertNotIn("tracking_topics", client.get(path, params={"offset": 8}).json()["data"])
             upstream.assert_awaited_once()
             for failure in (HTTPException(503, "offline"), TimeoutError()):
                 upstream.side_effect = failure

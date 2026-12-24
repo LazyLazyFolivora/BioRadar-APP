@@ -56,8 +56,12 @@ def publication_states(session, owner, ids):
     return dict(session.execute(query).all())
 
 
-def local_directory(db, config, owner, *, view, **paging):
-    selection, navigation = featured.navigation(db, production=config.settings.environment == "production")
+def local_directory(db, config, owner, *, view, include_navigation=True, **paging):
+    if include_navigation:
+        selection, navigation = featured.navigation(db, production=config.settings.environment == "production")
+    else:
+        with db.session() as session:
+            selection, navigation = featured.read(session), {}
     if view == "recommended" and not selection.automatic:
         return {**navigation, "live_topics": [], "next_offset": None, "recommended_report": None}
     result = reader_directory(db, config, owner, view=view, excluded=selection.local_ids(), **paging)
@@ -96,7 +100,7 @@ def recommended_page(local, public, offset):
     if regional:
         tracking.insert(1, regional)
     return {**page, "official_topics": official, "tracking_topics": tracking,
-            "personal_topics_label": local.get("personal_topics_label")}
+            "personal_topics_label": local.get("personal_topics_label") or "我的定制专题"}
 
 
 def reader_directory(db, config, owner, *, view, scope=None, limit=8, offset=0, pinned_only=False, excluded=()):

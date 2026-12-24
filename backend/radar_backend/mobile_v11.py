@@ -92,6 +92,10 @@ class ProfileUpdate(BaseModel):
             raise ValueError(str(error)) from error
 
 
+class DismissNotices(BaseModel):
+    notice_ids: list[UUID] = Field(min_length=1, max_length=100)
+
+
 class ReadNotices(BaseModel):
     notice_ids: list[UUID] = Field(default_factory=list, max_length=200)
     all: bool = False
@@ -415,6 +419,14 @@ def mobile_router(db, config, contents, topics):
                                "next_after_id": items[-1]["notice_id"] if more else None,
                                "next_page": page + 1 if more and not after_id else None}
         )
+
+    @router.post("/notifications/dismiss", response_model=Envelope[dict])
+    def dismiss_notices(payload: DismissNotices, owner: User):
+        with db.session.begin() as session:
+            session.execute(update(Notification).where(
+                Notification.user_id == owner, Notification.id.in_([str(key) for key in payload.notice_ids])
+            ).values(dismissed=True, read=True))
+        return Envelope(data={"deleted": True})
 
     @router.post("/notifications/{notice_id}/dismiss", response_model=Envelope[dict])
     def dismiss_notification(notice_id: UUID, owner: User):

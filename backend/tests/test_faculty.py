@@ -180,6 +180,9 @@ class FacultyTests(unittest.TestCase):
         with TestClient(create_app(settings, self.db), base_url="https://testserver") as client:
             self.login(client, "乙", "cpu:b")
             self.assertEqual(client.post(dismiss, json={}).status_code, 404)
+            batch = path + "/dismiss"
+            self.assertEqual(client.post(batch, json={"notice_ids": []}).status_code, 422)
+            self.assertEqual(client.post(batch, json={"notice_ids": [notices[0].id]}).status_code, 200)
             self.login(client, "甲", "cpu:a")
             listed = client.get(path).json()
             self.assertEqual(listed["total"], 1)
@@ -193,3 +196,5 @@ class FacultyTests(unittest.TestCase):
             self.assertEqual(client.get(PREFIX + "/feed").json()["data"]["unread_notices"], 0)
             self.login(client, "乙", "cpu:b")
             self.assertEqual(client.get(path).json()["total"], 1)
+            self.assertEqual(client.post(batch, json={"notice_ids": [n.id for n in notices]}).status_code, 200)
+            self.assertEqual(client.get(path).json()["total"], 0)

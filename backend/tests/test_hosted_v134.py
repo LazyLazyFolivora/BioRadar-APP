@@ -29,6 +29,41 @@ def token(settings, owner):
 
 
 class HostedV134Tests(unittest.IsolatedAsyncioTestCase):
+    def test_job_preview_batch_caps_upstream_and_isolates_failures(self):
+        settings = Settings(_env_file=None, auth_secret="s" * 42)
+        app = FastAPI()
+        app.include_router(hosted_upstream.hosted_router(settings, None, None))
+        active = peak = 0
+        calls = []
+
+        async def read(config, owner, method, path):
+            nonlocal active, peak
+            assert owner == "owner-a" and method == "GET"
+            key = path.split("/")[-1]
+            calls.append(key)
+            active += 1
+            peak = max(peak, active)
+            await asyncio.sleep(0.01)
+            active -= 1
+            if key == "2":
+                raise asyncio.TimeoutError()
+            return {"job_id": key, "owner_user_id": "b" if key == "3" else owner,
+                    "status": "succeeded", "result": {"summary": "ok", "body": "full report"}}
+
+        url = "/api/v1/mobile/custom-topics/job-previews"
+        with patch.object(hosted_upstream, "json_call", read), TestClient(app) as client:
+            assert client.post(url, json={"job_ids": ["1"]}).status_code == 401
+            client.headers["Authorization"] = token(settings, "owner-a")
+            for ids in ([], ["../1"], ["1"] * 30):
+                assert client.post(url, json={"job_ids": ids}).status_code == 422
+            response = client.post(url, json={"job_ids": ["1", "2", "3", "4", "1"]})
+            rows = response.json()["data"]["items"]
+            assert peak == 2 and calls == ["1", "2", "3", "4"]
+            assert rows[0]["result"]["summary"] == "ok" and "full report" not in response.text
+            assert rows[1]["unavailable"]
+            assert rows[2] == {"job_id": "3", "status": "cancelled"}
+            assert rows[3]["status"] == "succeeded"
+
     def test_ordered_report_charts_use_scoped_png_proxy(self):
         settings = Settings(_env_file=None, auth_secret="s" * 42,
                             hosted_upstream_url="https://upstream.test", app_service_token="service-secret")

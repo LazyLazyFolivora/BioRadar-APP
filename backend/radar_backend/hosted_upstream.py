@@ -61,6 +61,10 @@ class HostedQuery(BaseModel):
             raise ValueError(str(error)) from error
 
 
+class JobPreviews(BaseModel):
+    job_ids: list[str] = Field(min_length=1, max_length=5)
+
+
 class ResearchRequest(HostedQuery):
     mode: Literal["once", "track"] | None = None
     period: Literal["once", "daily", "weekly", "monthly"] | None = None
@@ -640,10 +644,10 @@ def hosted_router(settings, db, config):
             return list(session.scalars(select(HostedResearch.job_id).where(HostedResearch.user_id == owner)
                                         .order_by(HostedResearch.created_at.desc()).limit(30)))
 
-    def research_title_for(owner, job_id):
+    def research_titles(owner, ids):
         with db.session() as session:
-            return session.scalar(select(HostedResearch.title).where(
-                HostedResearch.user_id == owner, HostedResearch.job_id == job_id))
+            return dict(session.execute(select(HostedResearch.job_id, HostedResearch.title).where(
+                HostedResearch.user_id == owner, HostedResearch.job_id.in_(ids))).all())
 
     def remember_research(owner, job_id, title):
         with db.session.begin() as session:
@@ -684,7 +688,8 @@ def hosted_router(settings, db, config):
 
         def local_page():
             try:
-                return local_directory(db, config, owner, view="recommended", limit=limit, offset=offset)
+                return local_directory(db, config, owner, view="recommended", limit=limit, offset=offset,
+                                       include_navigation=not offset)
             except SQLAlchemyError:
                 if offset:
                     raise
@@ -755,8 +760,7 @@ def hosted_router(settings, db, config):
             await asyncio.to_thread(forget_research, owner, key)
         return Envelope(data={"job_id": key, "status": "dismissed"})
 
-    @router.get("/custom-topics/jobs/{job_id}", response_model=Envelope[dict])
-    async def topic_job(job_id: str, owner: User, preview: bool = False):
+    async def read_job(job_id, owner, preview):
         if not RESOURCE_ID.fullmatch(job_id):
             raise HTTPException(404, "专题或任务不存在")
         data = await json_call(settings, owner, "GET", f"{topics_path}/jobs/{job_id}")
@@ -786,8 +790,44 @@ def hosted_router(settings, db, config):
             if isinstance(data.get("result"), dict):
                 data["result"] = prepare_report(settings, owner, data["result"])
                 data["title"] = data["result"].get("title") or data.get("title")
+        return data
+
+    @router.post("/custom-topics/job-previews", response_model=Envelope[dict])
+    async def job_previews(payload: JobPreviews, owner: User):
+        ids = list(dict.fromkeys(payload.job_ids))
+        if not all(RESOURCE_ID.fullmatch(key) for key in ids):
+            raise HTTPException(422, "任务编号格式有误")
+
+        async def preview(key):
+            try:
+                item = await asyncio.wait_for(read_job(key, owner, True), timeout=3)
+                return {**item, "job_id": key}
+            except HTTPException as exc:
+                if exc.status_code == 404:
+                    return {"job_id": key, "status": "cancelled"}
+                if exc.status_code < 500 and exc.status_code != 429:
+                    raise
+            except asyncio.TimeoutError:
+                pass
+            return {"job_id": key, "unavailable": True}
+
+        # Upstream has only a single-job endpoint. Never fan out the whole history.
+        items = []
+        for start in range(0, len(ids), 2):
+            items.extend(await asyncio.gather(*(preview(key) for key in ids[start:start + 2])))
+        missing = [item for item in items if not item.get("title") and not item.get("unavailable")
+                   and item.get("status") != "cancelled"]
+        if missing and db is not None:
+            titles = await asyncio.to_thread(research_titles, owner, [item["job_id"] for item in missing])
+            for item in missing:
+                item["title"] = titles.get(item["job_id"])
+        return Envelope(data={"items": items})
+
+    @router.get("/custom-topics/jobs/{job_id}", response_model=Envelope[dict])
+    async def topic_job(job_id: str, owner: User, preview: bool = False):
+        data = await read_job(job_id, owner, preview)
         if not data.get("title") and db is not None:
-            data["title"] = await asyncio.to_thread(research_title_for, owner, job_id)
+            data["title"] = (await asyncio.to_thread(research_titles, owner, [job_id])).get(job_id)
         return Envelope(data=data, mock=bool(data.get("mock")))
 
     @router.get("/custom-topics/charts/{filename}", response_class=Response)
