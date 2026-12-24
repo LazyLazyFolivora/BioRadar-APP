@@ -65,7 +65,7 @@ async function openTagPage(tagId, column = '', overview) {
   let filters, feed;
   target.replaceChildren(notice('加载标签内容…'));
   try {
-    feed = await mobileApi.request(base + '/feed', {params: {...params, page: 1}});
+    feed = await mobileApi.request(base + '/feed', {signal:readSignal(), params: {...params, page: 1}});
     if (!current('content', serial)) return;
     filters = node('div', 'entity-tags', ...Object.entries(readerColumns).map(([code, label]) => {
       const control = button(label, () => openTagPage(tagId, column === code ? '' : code, overview), 'entity-tag');
@@ -465,7 +465,7 @@ async function openNotifications() {
       // Older servers return a page number. New ones anchor on the last row,
       // so a deletion on the previous page cannot skip an unread message.
       const position = typeof next === 'string' ? {after_id:next} : {page:next};
-      const {data} = await mobileApi.request('/notifications', {params:{...position,page_size:20}});
+      const {data} = await mobileApi.request('/notifications', {signal:readSignal(), params:{...position,page_size:20}});
       if (!current('content',serial) || key !== noticeStorageKey()) break;
       canDismiss = data.can_dismiss === true;
       const hidden = pendingNoticeIds(key);
@@ -524,7 +524,7 @@ async function openDataInfo() {
   const serial = openContentPanel('数据说明');
   $('contentBody').replaceChildren(notice('正在获取来源说明…'));
   try {
-    const result = await mobileApi.request('/meta');
+    const result = await mobileApi.request('/meta', {signal:readSignal()});
     if (!current('content', serial)) return;
     $('contentBody').replaceChildren(notice(result.coverage_statement || '来源覆盖范围'),
       ...list(result.data.sources).map(s => node('p', 'content-paragraph', s.name + (s.fresh_to ? ' · 更新至 ' + s.fresh_to : ''))),
@@ -636,8 +636,18 @@ function stopGeneratedFeed() {
   homeViews = null;
   return nextSerial('generated-feed');
 }
-async function renderGeneratedFeed(background = false) {
+let feedPending;
+function renderGeneratedFeed(background = false) {
   if (state.tab !== 'pulse') return;
+  const key = JSON.stringify([mobileApi.accountId, generatedFeed.column, generatedFeed.label]);
+  if (feedPending?.key === key && current('generated-feed', feedPending.serial)) return feedPending.promise;
+  const promise = loadGeneratedFeed(background).finally(() => {
+    if (feedPending?.promise === promise) feedPending = null;
+  });
+  feedPending = {key, promise, serial:state.serials.get('generated-feed')};
+  return promise;
+}
+async function loadGeneratedFeed(background) {
   const silent = background === true;
   let serial = silent ? state.serials.get('generated-feed') : stopGeneratedFeed();
   const target = $('pulseSignalList');
@@ -674,7 +684,7 @@ async function renderGeneratedFeed(background = false) {
     const params = { limit: 20 };
     if (selectedColumn) params.column = selectedColumn.column_code;
     if (selectedColumn && generatedFeed.label) params.label = generatedFeed.label;
-    const feed = await mobileApi.request('/feed', {params});
+    const feed = await mobileApi.request('/feed', {signal:readSignal('generated-feed'), params});
     if (!current('generated-feed', serial)) return;
     if (silent) {
       if (!canRefreshFeed() || !Array.isArray(feed.data?.items) || !statusHasDetails(feed)) return;
@@ -721,7 +731,7 @@ async function renderGeneratedFeed(background = false) {
     }
     const tail = listTail(feed.data?.next_cursor, async cursor => {
       tail.dataset.paged = 'true';
-      const {data} = await mobileApi.request('/feed', {params:{...params, cursor}});
+      const {data} = await mobileApi.request('/feed', {signal:readSignal('generated-feed'), params:{...params, cursor}});
       return {items:data.items, next:data.next_cursor};
     }, articleRow, () => current('generated-feed',serial));
     target.replaceChildren(...[
@@ -937,7 +947,7 @@ async function openSavedArticles(kind, page = 1) {
     const target = $('contentBody');
     target.replaceChildren(notice('正在加载…'));
     try {
-      const {data} = await mobileApi.request('/me/reading/' + kind, {params:{page, limit:20}});
+      const {data} = await mobileApi.request('/me/reading/' + kind, {signal:readSignal(), params:{page, limit:20}});
       if (!current('content', serial)) return;
       if (page > 1 && !data.items.length) return openSavedArticles(kind, page - 1);
       target.replaceChildren();
@@ -966,7 +976,7 @@ async function openSavedArticles(kind, page = 1) {
         target.prepend(migrate);
       }
       if (data.has_more) target.append(listTail(page+1, async page => {
-        const {data} = await mobileApi.request('/me/reading/' + kind, {params:{page,limit:20}});
+        const {data} = await mobileApi.request('/me/reading/' + kind, {signal:readSignal(), params:{page,limit:20}});
         return {items:data.items, next:data.has_more ? page+1 : null};
       }, savedRow, () => current('content',serial)));
       if (kind === 'history' && data.items.length) $('contentHeaderActions').append(button('清空', async () => {
@@ -1155,7 +1165,7 @@ async function openGeneratedArticle(id, report = false) {
   const target = $('contentBody');
   target.replaceChildren(notice('加载正文…'));
   try {
-    const response = await mobileApi.request((report ? '/reports/' : '/articles/') + encodeURIComponent(id));
+    const response = await mobileApi.request((report ? '/reports/' : '/articles/') + encodeURIComponent(id), {signal:readSignal()});
     if (!current('content', serial)) return;
     const article = response.data;
     const saved = { id, report, title: article.title, published_at: article.published_at };
@@ -1303,7 +1313,7 @@ async function openGeneratedArticle(id, report = false) {
     if (!report && mobileApi.readerActions && article.column_code) {
       const section = node('section', 'article-related', node('h3', '', '同栏目快讯'));
       const loadMore = async page => {
-        const {data} = await mobileApi.request('/docs/' + encodeURIComponent(id) + '/related', {params:{page}});
+        const {data} = await mobileApi.request('/docs/' + encodeURIComponent(id) + '/related', {signal:readSignal(), params:{page}});
         if (!current('content', serial) || !data.items.length) return;
         if (page === 1) {
           body.querySelector('.article-related')?.remove();
@@ -1314,7 +1324,7 @@ async function openGeneratedArticle(id, report = false) {
           const more = button('更多相关快讯', async () => {
             more.disabled = true;
             try { await loadMore(page + 1); more.remove(); }
-            catch (error) { more.disabled = false; toast(message(error)); }
+            catch (error) { more.disabled = false; if (current('content', serial)) toast(message(error)); }
           });
           section.append(more);
         }
@@ -1463,7 +1473,7 @@ async function openTopicSchedule(id) {
   const target = $('contentBody');
   target.replaceChildren(notice('正在加载定时设置…'));
   try {
-    const response = await mobileApi.request(base, { params: {limit:1} });
+    const response = await mobileApi.request(base, {signal:readSignal(), params: {limit:1} });
     if (!current('content', serial)) return;
     if (response.data.source !== 'user') { target.replaceChildren(notice('平台专题的生成计划由管理员设置。')); return; }
     const schedule = response.data.schedule || {};

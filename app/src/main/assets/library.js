@@ -16,7 +16,7 @@ async function openTopicLibrary(kind = 'brief', query = '', offset = 0) {
   form.onsubmit = event => { event.preventDefault(); openTopicLibrary(kind, search.value.trim()); };
   body.replaceChildren(form, notice('加载推荐主题…'));
   try {
-    const response = await mobileApi.request('/topic-library', { params: { kind, q: query, offset, limit: 20 } });
+    const response = await mobileApi.request('/topic-library', {signal:readSignal(), params: { kind, q: query, offset, limit: 20 } });
     if (!current('content', serial)) return;
     const topicRow = item => node('article', 'card content-article',
         button(item.title, () => openLibraryTopic(item.topic_id), 'text-button content-title'),
@@ -36,7 +36,7 @@ async function openLibraryTopic(id, cursors = [null]) {
   body.replaceChildren(notice('加载主题内容…'));
   try {
     const cursor = cursors[cursors.length - 1];
-    const response = await mobileApi.request('/topics/' + encodeURIComponent(id), { params: { limit: 20, ...(cursor ? { cursor } : {}) } });
+    const response = await mobileApi.request('/topics/' + encodeURIComponent(id), {signal:readSignal(), params: { limit: 20, ...(cursor ? { cursor } : {}) } });
     if (!current('content', serial)) return;
     const item = response.data;
     if (item.source !== 'platform') { body.replaceChildren(notice('该主题不在推荐池中。')); return; }

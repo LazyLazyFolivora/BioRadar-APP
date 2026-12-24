@@ -1871,8 +1871,25 @@ def verify_feed_events(page):
     page.evaluate(FIXTURES)
     page.evaluate("""async () => {
       switchTab('pulse');
+      await renderGeneratedFeed();
       const original=mobileApi.request;
       try {
+        const calls=[];
+        mobileApi.request=(path,options)=>new Promise(resolve=>calls.push({path,signal:options.signal,resolve}));
+        const pending=Array.from({length:10},()=>renderGeneratedFeed());
+        if (calls.length!==1 || calls[0].path!=='/feed') throw Error('重复加载快讯');
+        selectFeedColumn('pharmacy');
+        pending.push(renderGeneratedFeed());
+        if (!calls[0].signal.aborted || calls[1].signal.aborted) throw Error('切换栏目未取消旧请求');
+        stopGeneratedFeed();
+        if (!calls[1].signal.aborted) throw Error('离开快讯未停止加载');
+        selectFeedColumn();
+        pending.push(openGeneratedArticle('slow'));
+        closeContentPanel();
+        if (calls[2].path!=='/articles/slow' || !calls[2].signal.aborted) throw Error('关闭详情未取消读取');
+        calls.forEach(call=>call.resolve({status:'normal',data:{items:[]}}));
+        await Promise.all(pending);
+        stopGeneratedFeed();
         const items=Array.from({length:20},(_,i)=>({id:'feed-'+i,title:'快讯'+i}));
         mobileApi.request=async()=>({status:'normal',data:{items,next_cursor:'more'}});
         await renderGeneratedFeed();
@@ -1895,6 +1912,7 @@ def verify_feed_events(page):
     }""")
     result = page.evaluate("""async () => {
       switchTab('pulse');
+      await renderGeneratedFeed();
       const original=mobileApi.request, Observer=window.IntersectionObserver, batches=[];
       Object.defineProperty(mobileApi,'demo',{get:()=>false, configurable:true});
       let stopped=false;
@@ -1932,12 +1950,16 @@ def verify_feed_events(page):
 
 def verify_late_root_response(page):
     page.evaluate(FIXTURES)
-    page.evaluate("""() => {
+    page.evaluate("""async () => {
       switchTab('pulse');
+      await renderGeneratedFeed();
       window.rootJobCalls=0;window.releaseFeed=null;
       const original=mobileApi.request;
       mobileApi.request=async(path,options={})=>{
-        if(path==='/feed') return await new Promise(resolve=>{releaseFeed=()=>resolve({status:'normal',data:{items:[]}});});
+        if(path==='/feed') return await new Promise(resolve=>{releaseFeed=()=>{
+          if(!options.signal.aborted) throw Error('离开首页未取消快讯请求');
+          resolve({status:'normal',data:{items:[]}});
+        };});
         if(path==='/topics') {rootJobCalls++;return {data:{live_topics:[{topic_id:'pending-topic',title:'后台专题',
           latest_job:{job_id:'pending-report',status:rootJobCalls>=3?'failed':'queued'}}]}};}
         return original(path,options);

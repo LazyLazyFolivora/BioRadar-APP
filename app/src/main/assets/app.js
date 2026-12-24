@@ -155,16 +155,25 @@ function listTail(next, fetchPage, render, active = () => true) {
 }
 
 function pageTail(serial, path, params, next, render, key = 'page', channel = 'content') {
+  const signal = readSignal(channel);
   return listTail(next, async value => {
-    const {data} = await mobileApi.request(path, {params:{...params, [key]:value}});
+    const {data} = await mobileApi.request(path, {signal, params:{...params, [key]:value}});
     const page = key === 'cursor' ? data.reports : data;
     return {items:page.items, next:page['next_' + key]};
   }, render, () => current(channel, serial));
 }
 
+// Only reads belong to a screen. Mutations may need to finish after navigation.
+const readControllers = new Map();
+function readSignal(channel = 'content') {
+  if (!readControllers.has(channel)) readControllers.set(channel, new AbortController());
+  return readControllers.get(channel).signal;
+}
 function nextSerial(channel) {
   const value = (state.serials.get(channel) || 0) + 1;
   state.serials.set(channel, value);
+  readControllers.get(channel)?.abort();
+  readControllers.delete(channel);
   return value;
 }
 function current(channel, serial) { return state.serials.get(channel) === serial; }
@@ -184,7 +193,6 @@ function switchTab(tab, board) {
   if (state.tab === 'calendar' && tab !== 'calendar') stopCalendar();
   if (state.tab === 'topics' && tab !== 'topics') {
     nextSerial('topics');
-    stopTopicRefresh();
   }
   closeScopePanel();
   if (tab === 'pulse' && state.tab !== 'pulse') selectFeedColumn();
@@ -1596,7 +1604,7 @@ function submitSearch(event, scope = $('searchScopes').querySelector('.active')?
   async function loadObjects() {
     objects.replaceChildren(notice('正在搜索对象…'));
     try {
-      const response = await mobileApi.request('/objects/search', {params: {...state.scope, q, limit: 5}});
+      const response = await mobileApi.request('/objects/search', {signal:readSignal('search'), params: {...state.scope, q, limit: 5}});
       if (!active()) return;
       const rows = list(response.data?.items || response.data?.candidates).map(item => {
         const detail = button(item.name || item.object_id, () => {
@@ -1623,7 +1631,7 @@ function submitSearch(event, scope = $('searchScopes').querySelector('.active')?
   remote.append(node('h2', '', remoteTitle), remoteBody);
 
   async function fetchRemote(offset) {
-    const {data} = await mobileApi.request('/search', {params:{q, scope, offset, limit:20}});
+    const {data} = await mobileApi.request('/search', {signal:readSignal('search'), params:{q, scope, offset, limit:20}});
     const items = list(data.items).filter(item => !remoteEntries.has(item.id));
     return {items, next: data.has_more && items.length ? offset + 20 : null};
   }
@@ -1651,7 +1659,7 @@ function submitSearch(event, scope = $('searchScopes').querySelector('.active')?
   async function loadLocal() {
     local.replaceChildren(node('h2', '', '应用内内容'), notice('正在搜索应用内内容…'));
     try {
-      const {data} = await mobileApi.request('/search', {params:{q, scope:'local', limit:20}});
+      const {data} = await mobileApi.request('/search', {signal:readSignal('search'), params:{q, scope:'local', limit:20}});
       if (!active()) return;
       const items = list(data.items);
       local.replaceChildren(node('h2', '', '应用内内容'), ...(items.length ? items.map(searchEntry) : [notice('应用内没有匹配内容。')]));
@@ -1677,7 +1685,7 @@ async function openObjectPage(id) {
   openLayer('objectOverlay');
   target.replaceChildren(notice('加载对象档案…'));
   try {
-    const response = await mobileApi.request('/objects/' + encodeURIComponent(id), { params: state.scope });
+    const response = await mobileApi.request('/objects/' + encodeURIComponent(id), {signal:readSignal('object'), params:state.scope});
     if (!current('object', serial)) return;
     const data = response.data;
     if (response.status === 'ambiguous') {
@@ -1784,8 +1792,8 @@ async function openProvenance(id, proof, calendarRecord) {
   target.replaceChildren(heading, notice('加载原件信息…'));
   try {
     const response = calendarRecord ? {status:'normal', data:calendarRecord}
-      : proof ? await mobileApi.request('/provenance/hosted', {body:{version_id:id, proof}})
-      : await mobileApi.request('/provenance/' + encodeURIComponent(id));
+      : proof ? await mobileApi.request('/provenance/hosted', {signal:readSignal('provenance'), body:{version_id:id, proof}})
+      : await mobileApi.request('/provenance/' + encodeURIComponent(id), {signal:readSignal('provenance')});
     if (!current('provenance', serial)) return;
     const data = response.data;
     if (!statusHasDetails(response) || data?.version_id !== id) {

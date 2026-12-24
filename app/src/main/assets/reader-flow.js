@@ -155,7 +155,7 @@ async function openMySubscriptions(kind='brief', offset=0){
   readerRoute('subscriptions:'+kind+':'+offset,()=>openMySubscriptions(kind,offset));
   const serial=openContentPanel('关注的主题'),body=$('contentBody');body.replaceChildren(notice('加载中…'));
   try{
-    const followed=await mobileApi.request('/topic-library/following',{params:{kind,offset,limit:20}});
+    const followed=await mobileApi.request('/topic-library/following', {signal:readSignal(), params:{kind,offset,limit:20}});
     if(!current('content',serial))return;
     const publicItems=list(followed.data.items);
     const subscription = item => node('article','card content-article',
@@ -169,11 +169,6 @@ async function openMySubscriptions(kind='brief', offset=0){
   }catch(error){if(current('content',serial))body.replaceChildren(notice(message(error),'',()=>openMySubscriptions(kind,offset)));}
 }
 
-let topicRequest;
-function stopTopicRefresh() {
-  topicRequest?.abort();
-  topicRequest = null;
-}
 function hostedJobKey() {
   return 'hostedTopicJobs:' + mobileApi.serverOrigin + ':' + mobileApi.accountId;
 }
@@ -325,14 +320,14 @@ async function showTopicArticles(id, serial, target, page) {
         !page.items.length && notice('暂无已发布的关联文章。'),
         listTail(page.next_offset, async offset => {
           const {data} = await mobileApi.request('/custom-topics/' + encodeURIComponent(id),
-            {params:{article_offset:offset}});
+            {signal:readSignal(), params:{article_offset:offset}});
           return {items:data.related_articles.items, next:data.related_articles.next_offset};
         }, render, active));
       return;
     }
     // Older servers expose only the topic-filtered feed.
     const params = {topic_id:id, page_size:100};
-    const {data} = await mobileApi.request('/feed', {params:{...params, page:1}});
+    const {data} = await mobileApi.request('/feed', {signal:readSignal(), params:{...params, page:1}});
     if (!active()) return;
     const items = list(data.items);
     libraryBody(target, ...items.map(render), !items.length && notice('暂无已发布的关联文章。'),
@@ -349,7 +344,7 @@ async function openHostedTopic(id, title, once = false) {
   body.replaceChildren(notice('正在加载专题…'));
   try {
     const {data} = await mobileApi.request((once ? '/custom-topics/jobs/' : '/custom-topics/') + encodeURIComponent(id),
-      once ? {} : {params:{article_offset:0}});
+      {signal:readSignal(), params:once ? undefined : {article_offset:0}});
     if (!current('content', serial)) return;
     if (data.visibility === 'public' && !hasHostedReport(data.result)) {
       return showTopicArticles(id, serial, body, data.related_articles);
@@ -391,7 +386,7 @@ async function openOfficialTopic(topic, label = '', page = 1) {
   const body = $('contentBody');
   body.replaceChildren(notice('正在加载专题内容…'));
   try {
-    const response = await mobileApi.request('/feed', {params:{
+    const response = await mobileApi.request('/feed', {signal:readSignal(), params:{
       topic_id: topic.topic_id, page, page_size: 20, ...(label ? {label} : {})
     }});
     if (!current('content', serial)) return;
@@ -633,13 +628,11 @@ function renderDirectory(target, official, tracked, status) {
 async function renderReaderTopics(background = false, loaded = null){
   const serial=nextSerial('topics'),body=$('reportList'),id=state.topic;
   const view=state.topicView||'recommended';
-  stopTopicRefresh();
   const showDirectory = !id && view === 'recommended';
   const tabs = label => readerTabs(view,key=>{state.topicView=key;renderReports();},label);
   const unified = showDirectory && mobileApi.hostedTopics;
   const path = unified ? '/topic-directory' : '/topics';
-  topicRequest = new AbortController();
-  const {signal} = topicRequest;
+  const signal = readSignal('topics');
   let shared = unified ? node('section','official-list') : null;
   if (!background) {
     if (shared) {
