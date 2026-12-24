@@ -869,15 +869,18 @@ function stopContentRefresh() {
 function refreshWhileVisible(active, refresh, {interval = 3000, immediate = true} = {}) {
   const controller = new AbortController();
   const {signal} = controller;
-  let busy = false, timer;
+  let busy = false, timer, delay = interval;
   const tick = async () => {
     clearTimeout(timer);
     if (signal.aborted || busy || !active() || document.hidden) return;
     busy = true;
-    try { await refresh(signal); }
+    try {
+      // A transient failure backs off until the next successful refresh.
+      delay = await refresh(signal) === false ? Math.min(60000, delay * 2) : interval;
+    }
     finally {
       busy = false;
-      if (!signal.aborted && active() && !document.hidden) timer = setTimeout(tick, interval);
+      if (!signal.aborted && active() && !document.hidden) timer = setTimeout(tick, delay);
     }
   };
   const resume = () => { if (document.hidden) clearTimeout(timer); else void tick(); };

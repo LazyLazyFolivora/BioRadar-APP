@@ -439,6 +439,7 @@ function mountHostedTopics(target, serial, signal) {
   const batchSize = 5;
   let visible = batchSize, rotation = 0, busy = false;
   const previewOptions = {signal, params:{preview:true}};
+  let topics, expiresAt = 0;
   let polling = true;
   const active = () => key === hostedJobKey() && current('topics', serial) && target.isConnected;
   const dismiss = id => {
@@ -450,8 +451,13 @@ function mountHostedTopics(target, serial, signal) {
         if (key !== hostedJobKey()) return;
         try { saveHostedJobs(key, list(mobileApi.readLocal(key, [])).filter(value => String(value) !== id)); }
         catch (_) { /* The server record has already been removed. */ }
-        previews.delete(id);
-        if (active()) { toast('已移除记录'); restart(); }
+        if (active()) {
+          toast('已移除记录');
+          if (busy) return renderReaderTopics();
+          previews.delete(id);
+          topics.job_ids = list(topics.job_ids).filter(value => String(value) !== id);
+          restart();
+        }
       } catch (error) {
         if (active()) toast(message(error));
         control.disabled = false;
@@ -463,13 +469,25 @@ function mountHostedTopics(target, serial, signal) {
     if (busy || !active()) return;
     busy = true;
     try {
-      const topics = await mobileApi.request('/custom-topics', previewOptions);
-      if (!active()) return;
-      const own = list(topics.data?.items).filter(topic =>
+      // Reuse this account's directory only for the lifetime of this view.
+      let stale = false;
+      if (!topics || Date.now() >= expiresAt) {
+        try {
+          const fresh = await mobileApi.request('/custom-topics', previewOptions);
+          if (!active()) return;
+          topics = fresh.data;
+          expiresAt = Date.now() + 60000;
+        } catch (error) {
+          if (!active()) return;
+          if (!topics || error.retryable === false) throw error;
+          stale = true;
+        }
+      }
+      const own = list(topics.items).filter(topic =>
         topic.visibility === 'private' && topic.owner_user_id === mobileApi.accountId);
       const linked = new Map();
       const finished = new Set(own.map(topic => topic.topic_id));
-      const known = [...new Set([...list(topics.data?.job_ids), ...list(mobileApi.readLocal(key, []))].map(String))];
+      const known = [...new Set([...list(topics.job_ids), ...list(mobileApi.readLocal(key, []))].map(String))];
       const pending = known.filter(id => !finished.has('app-' + id));
       const shown = pending.slice(0, visible);
       const unseen = shown.filter(id => !previews.has(id));
@@ -478,15 +496,25 @@ function mountHostedTopics(target, serial, signal) {
       rotation %= running.length || 1;
       const batch = [...unseen, ...running.slice(rotation), ...running.slice(0,rotation)].slice(0,batchSize);
       rotation += Math.max(0, batch.length - unseen.length);
+      let unavailable = false;
       if (batch.length) {
-        const {data} = await mobileApi.request('/custom-topics/job-previews', {signal, body:{job_ids:batch}});
-        for (const id of unseen.slice(0,batchSize)) previews.set(id,null);
-        for (const job of list(data.items)) {
-          const id = String(job.job_id);
-          if (batch.includes(id) && !job.unavailable) previews.set(id,job);
+        let items = [];
+        try {
+          const {data} = await mobileApi.request('/custom-topics/job-previews', {signal, body:{job_ids:batch}});
+          items = list(data.items);
+        } catch (error) {
+          if (error.retryable === false) throw error;
+        }
+        if (!active()) return;
+        for (const id of batch) {
+          const job = items.find(item => String(item.job_id) === id);
+          if (job && !job.unavailable) previews.set(id,job);
+          else {
+            unavailable = true;
+            if (!previews.has(id)) previews.set(id,null);
+          }
         }
       }
-      if (!active()) return;
       const jobs = shown.map(id => previews.get(id));
       const reports = [], working = [];
       const resolved = new Set(known.filter(id => finished.has('app-' + id)));
@@ -511,7 +539,7 @@ function mountHostedTopics(target, serial, signal) {
           working.push(data);
         }
       }
-      polling = jobs.some(job => !job)
+      polling = stale || unavailable || jobs.some(job => !job)
         || working.some(job => ['queued','running','pending'].includes(job.status));
       if (resolved.size) {
         try {
@@ -576,17 +604,20 @@ function mountHostedTopics(target, serial, signal) {
       libraryBody(target, ...reportCards, ...jobCards,
       !reports.length && !working.length && !ownTopics.length && !jobs.some(job=>!job) && shown.length === pending.length
         && node('p','inline-status','还没有托管专题或调研专报。'),
-      jobs.some(job => !job) && notice('部分专题进度暂不可用。'),
+      stale && notice('专题目录暂未更新。', '', restart),
+      (unavailable || jobs.some(job => !job)) && notice('部分专题进度暂不可用。', '', restart),
       ...ownCards,
       shown.length < pending.length && button('加载更多调研记录', () => {
         if (busy) return;
         visible += batchSize;
         restart();
       }, 'text-button'));
+      return !stale && !unavailable;
     } catch (error) {
       if (active()) {
-        polling = false;
+        polling = error.retryable !== false;
         target.replaceChildren(notice(message(error), '', restart));
+        return false;
       }
     } finally {
       busy = false;
@@ -679,7 +710,10 @@ async function renderReaderTopics(background = false, loaded = null){
           try {
             const fresh=await mobileApi.request(path,{params, signal});
             if(!signal.aborted&&active()&&JSON.stringify(fresh.data)!==signature) renderReaderTopics(true,fresh);
-          } catch (_) { /* Preserve the last known cards and retry on the next tick. */ }
+          } catch (error) {
+            if (error.retryable === false) stopLocal();
+            return false;
+          }
         }, {interval:5000, immediate:false});
         signal.addEventListener('abort', stopLocal, {once:true});
       }

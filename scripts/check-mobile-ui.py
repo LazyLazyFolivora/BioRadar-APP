@@ -626,15 +626,57 @@ def verify_topic_polling(page):
     page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     task.get_by_text('正在生成').wait_for(timeout=2000)
     assert summaries.all_text_contents() == ['一次性专报摘要', '周期专题摘要']
-    expected.update(directory=2, hosted=2, running=2)
+    expected.update(directory=2, running=2)
     assert page.evaluate("topicCalls") == expected
     assert page.evaluate("batches") == [['51','52','53','54','55'], ['52']]
     page.get_by_text('加载更多调研记录', exact=True).click()
     page.get_by_text('历史任务60', exact=True).wait_for(timeout=2500)
     assert page.evaluate("batches[2]") == ['56','57','58','59','60']
-    expected.update(hosted=3)
     page.evaluate("switchTab('pulse'); document.dispatchEvent(new Event('visibilitychange'))")
     assert page.evaluate("topicCalls") == expected
+    page.evaluate("""async () => {
+      const original=mobileApi.request, schedule=window.setTimeout, clock=Date.now;
+      const target=document.createElement('section'), controller=new AbortController();
+      document.body.append(target);
+      let tick, stop, now=0, directory=0, batches=0;
+      const delays=[];
+      try {
+        Date.now=()=>now;
+        window.setTimeout=(callback,ms,...args)=>{
+          if(callback.name!=='tick') return schedule(callback,ms,...args);
+          tick=callback; delays.push(ms);
+        };
+        mobileApi.request=async path=>{
+          if(path==='/custom-topics'){
+            if(++directory===2) throw Error('directory offline');
+            return {data:{items:[{topic_id:'app-90',owner_user_id:'poll',visibility:'private',title:'已有专题'}],job_ids:['91']}};
+          }
+          if(path!=='/custom-topics/job-previews') throw Error(path);
+          if(++batches===1 || batches===4) throw Error('batch offline');
+          if(batches===3) return {data:{items:[{job_id:'91',unavailable:true}]}};
+          return {data:{items:[{job_id:'91',status:'running',title:'正在调研'}]}};
+        };
+        stop=mountHostedTopics(target,state.serials.get('topics'),controller.signal);
+        await new Promise(resolve=>schedule(resolve,0));
+        if(!target.innerText.includes('已有专题') || !target.innerText.includes('暂不可用')) throw Error('首次进度失败清空专题');
+        for(let i=0;i<4;i++){
+          await tick();
+          if(!target.innerText.includes('已有专题') || !target.innerText.includes('正在调研')) throw Error('进度失败丢失已有卡片');
+        }
+        if(directory!==1 || delays.join()!=='10000,5000,10000,20000,5000') throw Error('重试间隔异常 '+delays);
+        now=61000;
+        await tick();
+        if(directory!==2 || !target.innerText.includes('已有专题') || !target.innerText.includes('暂未更新')) throw Error('目录刷新失败丢失卡片');
+        await tick();
+        if(directory!==3 || target.innerText.includes('暂未更新')) throw Error('目录未恢复');
+        stop();
+        await tick();
+        if(batches!==7) throw Error('离开专题后继续轮询');
+      } finally {
+        stop?.(); controller.abort(); target.remove();
+        mobileApi.request=original; window.setTimeout=schedule; Date.now=clock;
+      }
+    }""")
 
 
 def verify_hosted_topics(page, output):
