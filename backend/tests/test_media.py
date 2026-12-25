@@ -28,6 +28,26 @@ class MediaValidationTests(unittest.TestCase):
         self.assertIsNone(card_media({"cover_media":{**MEDIA,"url":"http://127.0.0.1/secret"}}))
         self.assertIsNone(card_media({"cover_media":{**MEDIA,"sha256":"../x"}}))
 
+    def test_shared_image_client_never_forwards_reader_cookies(self):
+        from radar_backend.config import Settings
+        from radar_backend.media import image_client
+        settings = Settings(_env_file=None, auth_secret="x"*40, mcp_url="http://upstream.test/mcp")
+        calls = []
+        def reply(request):
+            calls.append(request)
+            return httpx.Response(200, content=PNG, headers={"Set-Cookie":"reader=private; Path=/"})
+        factory = httpx.Client
+        with patch("radar_backend.media.httpx.Client",
+                   side_effect=lambda **kw: factory(transport=httpx.MockTransport(reply), **kw)) as create:
+            with image_client() as pool:
+                for _ in range(2):
+                    self.assertEqual(fetch_image(settings, SHA, pool=pool).body, PNG)
+                    self.assertFalse(pool.is_closed)
+            create.assert_called_once()
+        self.assertTrue(pool.is_closed)
+        self.assertEqual(len(calls), 2)
+        self.assertNotIn("cookie", calls[1].headers)
+
     def test_fetch_authenticated_origin_without_redirect_or_html(self):
         from radar_backend.config import Settings
         settings=Settings(_env_file=None,auth_secret="media-test-"+"x"*40,mcp_url="http://upstream.test:9996/mcp",mcp_headers={"Authorization":"Bearer test"})
@@ -100,7 +120,7 @@ class MediaAccessTests(unittest.TestCase):
             with self.assertRaises(HTTPException):
                 authorized_image(self.db, self.settings, "m-2656", owner="B")
             self.assertEqual(authorized_image(self.db, self.settings, "m-2656", owner="A"), "image")
-            fetch.assert_called_once_with(self.settings, "m-2656", None)
+            fetch.assert_called_once_with(self.settings, "m-2656", None, pool=None)
         article = self.contents.detail(source.id, "A")
         with self.db.session() as session:
             summary = decorate_summaries(session, [article], "A")[0]

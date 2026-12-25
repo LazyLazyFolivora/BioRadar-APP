@@ -1,5 +1,6 @@
 import base64
 import binascii
+from contextlib import asynccontextmanager
 from html import escape
 
 import jwt
@@ -133,7 +134,16 @@ def unread_count(session, owner, settings):
 
 
 def mobile_router(db, config, contents, topics):
-    router = APIRouter(prefix="/api/v1/mobile")
+    from .media import image_client
+    pool = None
+
+    @asynccontextmanager
+    async def lifespan(app):
+        nonlocal pool
+        with image_client() as pool:
+            yield
+
+    router = APIRouter(prefix="/api/v1/mobile", lifespan=lifespan)
     auth = Auth(config.settings, db)
 
     def user(authorization: Annotated[str | None, Header()] = None):
@@ -227,7 +237,7 @@ def mobile_router(db, config, contents, topics):
     @router.get("/media/{handle}")
     def media_image(handle: str, owner: User):
         from .media import authorized_image
-        return authorized_image(db, config.effective(db).settings, handle, owner=owner)
+        return authorized_image(db, config.effective(db).settings, handle, owner=owner, pool=pool)
 
     def tag_query(tag_id, owner):
         query = (

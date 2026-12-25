@@ -1,6 +1,7 @@
 """Serve only image handles present in an authorized article's upstream citations."""
 import hashlib
 import re
+from contextlib import nullcontext
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
@@ -181,7 +182,16 @@ def summary_covers(session, content_ids):
     return covers
 
 
-def fetch_image(settings, handle, expected_sha=None):
+def image_client():
+    def strip_cookies(request):
+        request.headers.pop("cookie", None)
+
+    return httpx.Client(timeout=httpx.Timeout(30, connect=10), follow_redirects=False, trust_env=False,
+                        limits=httpx.Limits(max_connections=12, max_keepalive_connections=6),
+                        event_hooks={"request": [strip_cookies]})
+
+
+def fetch_image(settings, handle, expected_sha=None, *, pool=None):
     origin=urlsplit(settings.mcp_url)
     if origin.scheme not in {"http","https"} or not origin.netloc or origin.username or origin.password:
         raise HTTPException(503,"图片来源尚未配置")
@@ -189,7 +199,7 @@ def fetch_image(settings, handle, expected_sha=None):
         raise HTTPException(404, "图片不存在")
     url=urlunsplit((origin.scheme,origin.netloc,UPSTREAM_MEDIA+handle,"",""))
     try:
-        with httpx.Client(timeout=httpx.Timeout(30,connect=10),follow_redirects=False,trust_env=False) as client:
+        with (nullcontext(pool) if pool is not None else image_client()) as client:
             with client.stream("GET",url,headers=settings.effective_mcp_headers()) as upstream:
                 if upstream.status_code!=200: raise HTTPException(502,"上游原图暂不可用")
                 data=bytearray()
@@ -209,7 +219,7 @@ def fetch_image(settings, handle, expected_sha=None):
     return Response(value,media_type=mime,headers={"Cache-Control":"no-store","Vary":"Authorization","X-Content-Type-Options":"nosniff"})
 
 
-def authorized_image(db, settings, handle, *, owner=None, admin=False):
+def authorized_image(db, settings, handle, *, owner=None, admin=False, pool=None):
     from .storage import ContentRevision
 
     if not HANDLE.fullmatch(handle): raise HTTPException(404,"图片不存在")
@@ -232,4 +242,5 @@ def authorized_image(db, settings, handle, *, owner=None, admin=False):
                       if item["handle"] == handle and display_media(item, sections)), None)
     if not image:
         raise HTTPException(404, "图片不存在或无权访问")
-    return fetch_image(settings, handle, image["sha256"]) if handle.startswith("m-") else fetch_image(settings, handle)
+    expected = image["sha256"] if handle.startswith("m-") else None
+    return fetch_image(settings, handle, expected, pool=pool)
