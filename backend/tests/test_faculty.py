@@ -126,6 +126,33 @@ class FacultyTests(unittest.TestCase):
             self.assertEqual(low["radar_scores"], dict(achievement=19, undergrad=50, other=0, total_contract=0))
             self.assertEqual(high["radar_scores"], dict(achievement=67, undergrad=50, other=0, total_contract=67))
 
+    def test_ranking_reuses_period_but_detects_roster_replacement(self):
+        from sqlalchemy import delete, event
+
+        settings = self.settings.model_copy(update={"campus_login_enabled": True, "faculty_viewers": ["甲"]})
+        path = PREFIX + "/faculty/overview"
+        reads = []
+        def count(conn, cursor, statement, *args):
+            if "faculty_summaries.periods" in statement.lower():
+                reads.append(statement)
+        def replace(name):
+            with self.db.session.begin() as session:
+                session.execute(delete(FacultySummary))
+                session.add(FacultySummary(name=name, department="院部", majors=[], periods={"all":{"achievement":1}}))
+        replace("原教师")
+        with TestClient(create_app(settings, self.db), base_url="https://testserver") as client:
+            self.login(client, "甲", "cpu:faculty")
+            event.listen(self.db.engine, "before_cursor_execute", count)
+            try:
+                for query in [{}, {"search":"原"}, {"page":2}]:
+                    client.post(path, json=query).raise_for_status()
+                self.assertEqual(len(reads), 1)
+                replace("新教师")
+                self.assertEqual(client.post(path, json={}).json()["data"]["items"][0]["name"], "新教师")
+                self.assertEqual(len(reads), 2)
+            finally:
+                event.remove(self.db.engine, "before_cursor_execute", count)
+
     def test_campus_permission_pagination_and_minimal_response(self):
         viewers = ["授权甲", "授权乙", "授权丙"]
         settings = self.settings.model_copy(update={"campus_login_enabled": True, "faculty_viewers": viewers})

@@ -2,6 +2,8 @@
 
 from bisect import bisect_left, bisect_right
 from statistics import median
+from threading import Lock
+from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -67,12 +69,10 @@ def _display_values(values):
     return {key: amount / 100_000_000 for key, amount in values.items()}
 
 
-def dashboard(session, query, *, portraits=False):
+def dashboard(session, query, records, *, portraits=False):
     table = FacultySummary
-    statement = select(table.id, table.name, table.department, table.majors,
-                       table.periods[query.period].label("values"))
     departments, majors, rows = set(), set(), []
-    for key, name, dept, subjects, values in session.execute(statement):
+    for key, name, dept, subjects, values in records:
         departments.add(dept)
         majors.update(subjects)
         if values is None or (query.department and dept != query.department):
@@ -120,6 +120,22 @@ def dashboard(session, query, *, portraits=False):
 
 def faculty_router(db, auth):
     router = APIRouter()
+    snapshots = {}
+    lock = Lock()
+
+    def records(session, period):
+        # Imports replace the roster with fresh UUIDs. Check one indexed ID
+        # before reusing a period, never caching portraits or viewer decisions.
+        table = FacultySummary
+        with lock:
+            first = session.scalar(select(table.id).order_by(table.id).limit(1))
+            cached = snapshots.get(period)
+            if cached and cached[0] == first and cached[1] > monotonic():
+                return cached[2]
+            rows = session.execute(select(table.id, table.name, table.department, table.majors,
+                                          table.periods[period].label("values"))).all()
+            snapshots[period] = (first, monotonic() + 60, rows)
+            return rows
 
     @router.post("/faculty/overview", response_model=Envelope[dict])
     def overview(query: FacultyQuery, response: Response, authorization: Annotated[str | None, Header()] = None,
@@ -132,6 +148,6 @@ def faculty_router(db, auth):
             device = session.get(CampusDeviceSession, claims["sid"])
             if not device or device.user_id != claims["sub"] or not can_view_faculty(session, auth.settings, device):
                 raise HTTPException(403, "无权查看教师数据")
-            return Envelope(data=dashboard(session, query, portraits=portraits))
+            return Envelope(data=dashboard(session, query, records(session, query.period), portraits=portraits))
 
     return router
