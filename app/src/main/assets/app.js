@@ -189,6 +189,10 @@ function overlapStatus(envelope, unknown = '暂未在本体库认准该对象。
 function statusHasDetails(envelope) { return ['normal', 'partial_coverage'].includes(envelope.status); }
 function fallbackEmpty(envelope, label = '暂无数据。') { return envelope.status === 'normal' ? notice(label) : null; }
 
+function selectNavTab(tab) {
+  if (state.tab !== tab) return switchTab(tab);
+  $('appBody').scrollTop = 0;
+}
 function switchTab(tab, board) {
   if (!$('tab-' + tab)) return;
   if (state.tab === 'pulse' && tab !== 'pulse') stopGeneratedFeed();
@@ -1219,7 +1223,7 @@ async function openAskHistory(offset=0) {
   const panel=$('contentBody');
   panel.append(notice('加载问答记录…'));
   try {
-    const {data}=await mobileApi.request('/ask/history',{params:{offset,limit:20}});
+    const {data}=await mobileApi.request('/ask/history',{signal:readSignal(),params:{offset,limit:20}});
     if (!current('content',serial)) return;
     const historyRow = item => node('div','article-section',
         button(item.question,()=>restoreAsk(item.conversation_id)),
@@ -1236,7 +1240,7 @@ async function openAskHistory(offset=0) {
     panel.replaceChildren(node('section','card', data.items.map(historyRow),
       !data.items.length && notice('还没有问答记录。'),
       data.has_more && listTail(offset+20, async offset => {
-        const {data} = await mobileApi.request('/ask/history',{params:{offset,limit:20}});
+        const {data} = await mobileApi.request('/ask/history',{signal:readSignal(),params:{offset,limit:20}});
         return {items:data.items, next:data.has_more ? offset+20 : null};
       }, historyRow, () => current('content', serial))));
   } catch(error) {if(current('content',serial))panel.replaceChildren(notice(message(error)));}
@@ -1256,7 +1260,13 @@ async function restoreAsk(id,before=null,automatic=false) {
       state.conversation=data.can_follow?id:null;
     } else feed.querySelector('.earlier-turns')?.remove();
     const nodes=[];
-    if (data.before) nodes.push(button('查看更早问答',()=>restoreAsk(id,data.before),'text-button earlier-turns'));
+    if (data.before) nodes.push(button('查看更早问答', async event => {
+      const more = event.currentTarget;
+      if (more.disabled) return;
+      more.disabled = true;
+      try { await restoreAsk(id, data.before); }
+      finally { more.disabled = false; }
+    }, 'text-button earlier-turns'));
     for(const pair of data.turns) {
       const output=node('div','bubble-ai');
       renderAnswer(output,pair.question,{data:pair.answer,status:'normal'});
@@ -1275,7 +1285,7 @@ async function restoreAsk(id,before=null,automatic=false) {
   }
 }
 
-let activeAsk, trackedAsk, restoreLatestAsk = false, resumeTimer;
+let activeAsk, trackedAsk, restoreLatestAsk = false, resumeTimer, latestAskTurn;
 
 function detachAsk() {
   clearTimeout(resumeTimer);
@@ -1323,9 +1333,10 @@ async function resumeAsk() {
   if (activeAsk || document.hidden || !mobileApi.resumableAsk || mobileApi.demo) return;
   const turn = state.chatTurn, account = mobileApi.accountId;
   let run = trackedAsk;
-  if (!run && !restoreLatestAsk) return;
+  if (!run && (!restoreLatestAsk || latestAskTurn === turn)) return;
   if (run?.checking) return;
   if (run) run.checking = true;
+  else latestAskTurn = turn;
   clearTimeout(resumeTimer);
   try {
     const {data} = await mobileApi.request('/ask/runs/' + (run?.id || 'latest'));
@@ -1370,6 +1381,7 @@ async function resumeAsk() {
     }
     run.status.textContent = '正在等待网络恢复，稍后自动查询结果…';
   } finally {
+    if (latestAskTurn === turn) latestAskTurn = undefined;
     if (run) run.checking = false;
     if (run && trackedAsk === run && state.chatTurn === turn) resumeTimer = setTimeout(resumeAsk,2500);
   }
@@ -1559,7 +1571,9 @@ function renderSearchLanding() {
       ...recentArticles.map((item, index) => generatedArticleCard(item, {searchPosition: index + 1}))) : '');
 }
 
+let submittedSearch = '';
 function closeSearch() {
+  submittedSearch = '';
   nextSerial('search');
   $('searchInput').value = '';
   $('searchResults').replaceChildren();
@@ -1579,15 +1593,21 @@ function searchEntry(item) {
 
 function submitSearch(event, scope = $('searchScopes').querySelector('.active')?.dataset.scope || 'cards') {
   event?.preventDefault();
-  selectButton($('searchScopes').querySelector('[data-scope="' + scope + '"]'));
   const q = $('searchInput').value.trim();
-  if (!q) { nextSerial('search'); renderSearchLanding(); return; }
+  const control = $('searchScopes').querySelector('[data-scope="' + scope + '"]');
+  if (event?.currentTarget === control && control?.classList.contains('active') && submittedSearch === q) return;
+  selectButton(control);
+  if (!q) { submittedSearch = ''; nextSerial('search'); renderSearchLanding(); return; }
   $('searchScopes').hidden = !mobileApi.contentBackend;
   try {
     const recent = list(mobileApi.readLocal(profileKey('searches'), []));
     mobileApi.writeLocal(profileKey('searches'), [q, ...recent.filter(term => term !== q)].slice(0, 8));
   } catch (_) { /* Search still works when local storage is unavailable. */ }
-  if (mobileApi.readerActions) syncReaderProfile({search:q}).catch(() => toast('搜索历史未同步'));
+  if (mobileApi.readerActions && submittedSearch !== q) syncReaderProfile({search:q}).catch(() => {
+    if (submittedSearch === q) submittedSearch = '';
+    toast('搜索历史未同步');
+  });
+  submittedSearch = q;
   $('searchInput').blur();
   const serial = nextSerial('search');
   const target = $('searchResults');

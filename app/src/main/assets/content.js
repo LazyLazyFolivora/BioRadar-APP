@@ -450,7 +450,7 @@ function dismissibleNotice(row, item, serial, canDismiss) {
 }
 
 async function openNotifications() {
-  const serial = openContentPanel('通知');
+  const serial = openContentPanel('通知', {refreshOnClose:false});
   const target = $('contentBody');
   const key = noticeStorageKey();
   let canDismiss = false;

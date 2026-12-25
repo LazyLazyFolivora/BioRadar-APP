@@ -1133,6 +1133,57 @@ def verify_citation_folding(page):
     assert result['legacyPdfFolds'] == 0, result
 
 
+def verify_request_reuse(page):
+    page.reload()
+    page.evaluate(FIXTURES)
+    page.evaluate("""async () => {
+      const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+      await wait(10);
+      Object.defineProperties(mobileApi,{
+        demo:{get:()=>false},resumableAsk:{get:()=>true},facultyAccess:{get:()=>true},readerActions:{get:()=>true}
+      });
+      const calls=[], signals=[];
+      mobileApi.request=async(path,opts={})=>{
+        calls.push(path);
+        if(path==='/faculty/overview') {
+          signals.push(opts.signal);
+          await new Promise(resolve=>opts.signal.addEventListener('abort',resolve,{once:true}));
+          throw Error('cancelled');
+        }
+        if(path==='/ask/history/history-test') return {data:opts.params.before
+          ? {turns:[{question:'早期问题',answer:{answer_blocks:[]}}]} : {before:1,turns:[]}};
+        return {status:'normal',data:{items:[],live_topics:[],milestones:[],searches:[]}};
+      };
+      restoreLatestAsk=true;
+      resumeAsk(); $('nav-ask').click(); window.dispatchEvent(new Event('online'));
+      await wait(5);
+      await restoreAsk('history-test',null,true);
+      const more=$('chatFeed').querySelector('.earlier-turns');
+      more.click(); more.click(); more.click();
+      await wait(5);
+      if($('chatFeed').querySelectorAll('.bubble-user').length!==1) throw Error('重复插入历史');
+      for(const tab of ['calendar','topics','pulse']){
+        for(let i=0;i<10;i++) $('nav-'+tab).click();
+        await wait(5);
+      }
+      openSearch(); $('searchInput').value='ADC';
+      for(const scope of ['cards','archive','cards']) await submitSearch(null,scope);
+      closeSearch();
+      await openNotifications(); closeContentPanel();
+      mobileApi.writeLocal(profileKey('name'),null);
+      openFaculty();
+      const input=document.querySelector('.faculty-dashboard input');
+      input.value='abc';input.dispatchEvent(new Event('input'));
+      await wait(330);
+      closeContentPanel();
+      if(signals.length!==2 || !signals.every(s=>s.aborted)) throw Error('教师页遗留请求');
+      for(const path of ['/ask/runs/latest','/calendar','/topics','/feed','/me/profile']){
+        if(calls.filter(c=>c===path).length!==1) throw Error(path+': '+calls.join());
+      }
+    }""")
+    page.reload()
+
+
 def verify_ask_reconnect(page):
     page.evaluate(FIXTURES)
     page.evaluate('''() => {
@@ -2738,6 +2789,7 @@ def main():
             verify_ask_indicator(page, output)
             verify_hosted_ask(page)
             verify_citation_folding(page)
+            verify_request_reuse(page)
             verify_ask_reconnect(page)
             verify_keyword_search(page, output)
             verify_search_retry_and_pagination(page)

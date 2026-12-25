@@ -108,7 +108,7 @@ function facultyProfile(data, clear) {
 function openFaculty() {
   if (!showFacultyEntry()) return;
   const title = '教师教学科研全景';
-  const serial = openContentPanel(title);
+  const serial = openContentPanel(title, {refreshOnClose:false});
   const target = $('contentBody');
   const query = {period:'all',department:'',major:'',search:'',metric:'achievement',page:1,selected:[]};
   const filters = node('div','faculty-filters');
@@ -119,14 +119,14 @@ function openFaculty() {
   search.placeholder = '搜索教师姓名';
   search.setAttribute('aria-label',search.placeholder);
   search.autocomplete = 'off';
-  let generation = 0, delay, overview;
+  let pending, delay, overview;
   const active = () => current('content',serial) && showFacultyEntry();
   $('contentOverlay').classList.add('faculty-open');
   contentBackHandler = () => {
     if (!active() || !query.selected.length || !overview) return false;
     // Ignore late detail or search responses after returning to the original ranking.
     clearTimeout(delay);
-    generation++;
+    pending?.abort();
     const {params, data, scrollTop, index} = overview;
     Object.assign(query, params);
     search.value = query.search;
@@ -139,6 +139,7 @@ function openFaculty() {
   };
   contentRefreshCleanup = () => {
     clearTimeout(delay);
+    pending?.abort();
     $('contentOverlay').classList.remove('faculty-open');
     target.replaceChildren();
   };
@@ -161,7 +162,7 @@ function openFaculty() {
   target.replaceChildren(node('div','faculty-dashboard',filters,summary,status,profile,listPanel));
   search.oninput = () => {
     clearTimeout(delay);
-    generation++;
+    pending?.abort();
     query.search = search.value.trim().slice(0,60);
     delay = setTimeout(()=>load(1),280);
   };
@@ -215,16 +216,18 @@ function openFaculty() {
     if (!active()) return;
     clearTimeout(delay);
     query.page = page;
-    const request = ++generation;
+    pending?.abort();
+    pending = new AbortController();
+    const {signal} = pending;
     rows.replaceChildren(notice('正在加载教师数据…'));
     status.replaceChildren();
     try {
-      const {data} = await mobileApi.request('/faculty/overview',{params:{portraits:true},body:{...query}});
-      if (!active() || request !== generation) return;
+      const {data} = await mobileApi.request('/faculty/overview',{signal,params:{portraits:true},body:{...query}});
+      if (!active() || signal.aborted) return;
       render(data);
       if (focus) focus.scrollIntoView({block:'start'});
     } catch (error) {
-      if (!active() || request !== generation) return;
+      if (!active() || signal.aborted) return;
       if (error.httpStatus === 403 || error.httpStatus === 404) {
         overview = null;
         const reason = error.httpStatus === 403
