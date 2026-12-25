@@ -119,6 +119,26 @@ def test_personal_order_events_and_cursor_isolation():
             assert page["items"][0]["id"] == ids[0]
             assert page["items"][7]["recommendation_reasons"] == ["探索新方向"]
             cursor = page["next_cursor"]
+            # Simulate withdrawn entries before the last slot on a continuation page.
+            from sqlalchemy import event as sql_event
+            from radar_backend.storage import FeedSnapshot
+            with service.db.session.begin() as session:
+                snapshot = session.scalar(select(FeedSnapshot).where(FeedSnapshot.user_id == "user-a"))
+                ordered = snapshot.content_ids
+                snapshot.content_ids = ordered[:15] + [[str(uuid4()), []] for _ in range(50)] + ordered[15:]
+                engine = session.get_bind()
+            queries = []
+            def count_queries(conn, cursor, statement, *args):
+                queries.append(statement)
+            sql_event.listen(engine, "before_cursor_execute", count_queries)
+            try:
+                more = c.get(root + "/feed", headers=a, params={"limit":8,"cursor":cursor}).json()["data"]
+            finally:
+                sql_event.remove(engine, "before_cursor_execute", count_queries)
+            assert len(queries) < 30
+            assert [i["id"] for i in more["items"]] == [i[0] for i in ordered[8:16]]
+            tail = c.get(root + "/feed", headers=a, params={"cursor":more["next_cursor"]}).json()["data"]
+            assert [i["id"] for i in tail["items"]] == [i[0] for i in ordered[16:]]
             assert c.get(root + "/feed", headers=b, params={"cursor": cursor}).status_code == 400
             event = {"event_id": str(uuid4()), "doc_id": ids[1], "kind": "dwell", "dwell_ms": 55000}
             for n in (1, 0):

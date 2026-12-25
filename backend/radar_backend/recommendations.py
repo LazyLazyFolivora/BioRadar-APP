@@ -234,8 +234,10 @@ def personalized_page(db, settings, base, owner, limit, cursor, fingerprint, anc
             )
         items = []
         while offset < len(entries) and len(items) < limit:
-            batch = entries[offset : offset + limit - len(items)]
-            offset += len(batch)
+            # A stale snapshot may contain many withdrawn rows. Refill in chunks
+            # even when only one slot remains, advancing only past consumed IDs.
+            size = max(20, limit) if offset else limit
+            batch = entries[offset : offset + size]
             current = {
                 c.id: (c, r)
                 for c, r in session.execute(
@@ -252,10 +254,13 @@ def personalized_page(db, settings, base, owner, limit, cursor, fingerprint, anc
                 )
             }
             for cid, reasons in batch:
+                offset += 1
                 if cid in current:
                     summary = article_summary(*current[cid])
                     summary.recommendation_reasons = reasons
                     items.append(summary)
+                    if len(items) == limit:
+                        break
         token = None
         if offset < len(entries):
             if not snapshot:

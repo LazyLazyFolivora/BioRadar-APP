@@ -1912,6 +1912,23 @@ def verify_article_images(page, output):
 def verify_feed_events(page):
     page.evaluate(FIXTURES)
     page.evaluate("""async () => {
+      let pages = 0;
+      const tail = listTail(1, async n => {
+        pages++;
+        return {items:[n],next:n+1};
+      }, n => n < 3 ? null : node('div','','next'));
+      document.body.prepend(tail);
+      try {
+        await tail.load();
+        await tail.load();
+        const more = tail.querySelector('button');
+        if (!more || pages !== 2) throw Error('重复页没有暂停自动加载');
+        await tail.load();
+        if (tail.previousElementSibling?.textContent !== 'next') throw Error('手动加载未恢复');
+        tail.previousElementSibling.remove();
+      } finally { tail.remove(); }
+    }""")
+    page.evaluate("""async () => {
       switchTab('pulse');
       await renderGeneratedFeed();
       const original=mobileApi.request;

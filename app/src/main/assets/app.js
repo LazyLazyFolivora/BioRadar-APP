@@ -124,7 +124,7 @@ function listTail(next, fetchPage, render, active = () => true) {
   const tail = node('list-tail', '', '继续下滑加载更多');
   tail.setAttribute('role', 'status');
   const visited = new Set();
-  let busy = false;
+  let busy = false, emptyPages = 0;
   tail.load = async () => {
     if (busy || !tail.isConnected || !active()) return;
     busy = true;
@@ -142,7 +142,9 @@ function listTail(next, fetchPage, render, active = () => true) {
         return;
       }
       busy = false;
-      if (tail.observer) {
+      // A changing cursor can still yield only hidden or duplicate rows.
+      emptyPages = rows.length ? 0 : emptyPages + 1;
+      if (tail.observer && emptyPages < 2) {
         tail.textContent = '继续下滑加载更多';
         tail.observer.observe(tail);
       } else tail.replaceChildren(button('加载更多', tail.load));
