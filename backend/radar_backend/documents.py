@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
+from itertools import batched
 from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -160,16 +161,23 @@ def _record_delivery(session, owner, contents, *, read):
                                    set_={"updated_at": now()})
         )
     # A first delivery after a change must also expose the correction notice.
-    for change in session.scalars(select(DocumentChange).where(DocumentChange.content_id.in_(ids))):
-        add_notices(session, [owner], contents[change.content_id], change.kind, change.summary, str(change.id), change.details)
+    _change_notices(session, [owner], contents)
 
 
-def add_notices(session, owners, content, kind, summary, event_key, details=None):
+def _change_notices(session, owners, contents):
+    changes = session.scalars(select(DocumentChange).where(DocumentChange.content_id.in_(contents.keys())))
+    rows = (row for change in changes for row in _notice_rows(
+        owners, contents[change.content_id], change.kind, change.summary, str(change.id), change.details))
+    for batch in batched(rows, 500):
+        _insert_notices(session, batch)
+
+
+def _notice_rows(owners, content, kind, summary, event_key, details):
     # Private content never leaks through subscriptions or historical delivery records.
     if content.source != "platform":
         owners = [owner for owner in owners if owner == content.owner_user_id]
     if not owners:
-        return
+        return []
     titles = {
         "withdrawal": "一篇你收到的文稿已撤回",
         "correction": "一篇你收到的文稿已更正",
@@ -179,10 +187,20 @@ def add_notices(session, owners, content, kind, summary, event_key, details=None
     }
     notice = dict(content_id=content.id, kind=kind, summary=summary,
                   title=titles.get(kind, "有新的研究内容"), event_key=event_key, details=details or {})
+    return [dict(notice, user_id=owner) for owner in owners]
+
+
+def _insert_notices(session, rows):
     session.execute(
-        insert(Notification).values([dict(notice, user_id=owner) for owner in owners])
+        insert(Notification).values(list(rows))
         .on_conflict_do_nothing(constraint="uq_notice_event_user")
     )
+
+
+def add_notices(session, owners, content, kind, summary, event_key, details=None):
+    rows = _notice_rows(owners, content, kind, summary, event_key, details)
+    if rows:
+        _insert_notices(session, rows)
 
 
 def notify_publication(session, content):
@@ -227,8 +245,7 @@ def dispatch_notifications(db, batch_size=100):
             session.execute(insert(DocumentReceipt).values([
                 {"user_id": owner, "content_id": content.id} for owner in owners
             ]).on_conflict_do_nothing())
-            for change in session.scalars(select(DocumentChange).where(DocumentChange.content_id == content.id)):
-                add_notices(session, owners, content, change.kind, change.summary, str(change.id), change.details)
+            _change_notices(session, owners, {content.id: content})
             label = "快讯主题" if content.kind == "brief" else "专题"
             add_notices(session, owners, content, "topic_update", f"你关注的{label}已发布新内容。", event.event_key)
             event.after_user = owners[-1]

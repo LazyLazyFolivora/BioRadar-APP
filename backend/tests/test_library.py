@@ -498,6 +498,38 @@ class LibraryTests(unittest.TestCase):
             self.library.adopt(public.id, "C")
         self.assertEqual(self.topics.get(other.id, "B").status, "active")
 
+    def test_change_notices_and_citation_checks_are_batched(self):
+        from radar_backend.documents import receive_many
+        from radar_backend.errors import PipelineError
+        from radar_backend.storage import DocumentChange, Notification, UpstreamCardState
+        from radar_backend.sync import assert_current_materials
+
+        source = self.source()
+        cards = [dict(upstream_namespace="test", card_id=str(i), card_revision="1") for i in range(20)]
+        with self.db.session.begin() as session:
+            session.add_all(DocumentChange(content_id=source.id, revision=1, kind="correction",
+                                           summary=str(i), reason="test") for i in range(40))
+            session.add_all(UpstreamCardState(namespace="test", card_id=c["card_id"], revision="1",
+                                              last_seq=1, payload={}) for c in cards)
+        statements = []
+        def count(conn, cursor, statement, *args):
+            statements.append(statement.lower())
+        sa.event.listen(self.db.engine, "before_cursor_execute", count)
+        try:
+            with self.db.session.begin() as session:
+                receive_many(session, "A", [source.id])
+                assert_current_materials(session, cards)
+        finally:
+            sa.event.remove(self.db.engine, "before_cursor_execute", count)
+        self.assertEqual(sum("insert into notifications" in q for q in statements), 1)
+        self.assertEqual(sum("from upstream_card_states" in q for q in statements), 1)
+        with self.db.session.begin() as session:
+            receive_many(session, "A", [source.id])
+            receive_many(session, "B", [source.id])
+            self.assertEqual(session.scalars(sa.select(Notification.user_id)).all(), ["A"] * 40)
+            with self.assertRaises(PipelineError):
+                assert_current_materials(session, [dict(cards[0], card_revision="2"), *cards])
+
     def source(self):
         with self.db.session.begin() as session:
             content = Content(kind="brief", source="user", owner_user_id="A", requested_at=now(),

@@ -7,7 +7,7 @@ import logging
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
-from sqlalchemy import select, text
+from sqlalchemy import select, text, tuple_
 
 from .card_contract import CARD_TYPES, CARD_V13, CARD_VERSIONS, card_validator, event_timestamp
 from .errors import PipelineError
@@ -71,12 +71,19 @@ def upstream_namespace(settings):
 def assert_current_materials(session, cards):
     # Shared with commit/publication; sync takes the exclusive side of this lock.
     session.execute(text("SELECT pg_advisory_xact_lock_shared(:lock)"), {"lock": PUBLICATION_LOCK})
-    for card in cards:
-        namespace = card.get("upstream_namespace")
-        if not namespace:
-            continue
-        state = session.get(UpstreamCardState, (namespace, card["card_id"]))
-        if state and (state.blocked or state.revision != str(card.get("card_revision", ""))):
+    references = [(card["upstream_namespace"], card["card_id"], str(card.get("card_revision", "")))
+                  for card in cards if card.get("upstream_namespace")]
+    if not references:
+        return
+    table = UpstreamCardState
+    keys = {(namespace, key) for namespace, key, _ in references}
+    states = {(row.namespace, row.card_id): row for row in session.execute(
+        select(table.namespace, table.card_id, table.blocked, table.revision)
+        .where(tuple_(table.namespace, table.card_id).in_(keys))
+    )}
+    for namespace, key, revision in references:
+        state = states.get((namespace, key))
+        if state and (state.blocked or state.revision != revision):
             raise PipelineError("upstream_material_changed", "引用的上游卡片已更正或撤回，需重新生成")
 
 
