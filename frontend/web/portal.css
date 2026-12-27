@@ -547,7 +547,30 @@ body:has(> #page-app:not([hidden])) { letter-spacing: 0; color: var(--ink); }
 #page-app .calendar-filters { display: flex; gap: 22px; border-bottom: 1px solid #dae4eb; padding: 0; margin: 0 0 2px; }
 #page-app .calendar-filters button { border: 0; background: white; border-radius: 0; color: #46586b; padding: 0 1px 10px; font-size: 15px; min-height: 34px; }
 #page-app .calendar-filters button[aria-pressed=true] { color: #106aaf; border-bottom: 2px solid currentColor; }
-#page-app .calendar-agenda-list { gap: 0; }
+#page-app .calendar-agenda-list {
+  gap: 0;
+  max-height: 60dvh;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #acbfdc transparent;
+  padding-inline-end: 10px;
+}
+@media (min-width: 920px) {
+  /* Keep the header and filters outside the agenda scroll area. */
+  #page-app .calendar-workspace .calendar-agenda {
+    grid-template-rows: auto auto minmax(0, 1fr);
+    height: clamp(300px, calc(100dvh - 300px), 860px);
+    gap: 8px;
+  }
+  #page-app .calendar-agenda-list {
+    min-height: 0;
+    max-height: none;
+    align-content: start;
+    grid-auto-rows: max-content;
+    scrollbar-gutter: stable;
+  }
+}
 #page-app #mobile-view .calendar-entry { padding: 21px 0; display: grid; grid-template-columns: 64px minmax(0,1fr); gap: 8px 16px; border: none; border-radius: 0; border-bottom: 1px solid #e1e8ed; }
 #page-app .calendar-entry>* { grid-column: 2; }
 #page-app .calendar-entry .calendar-entry-date { grid-area: 1/1/4/2; display: grid; align-self: start; text-align: center; border-right: 1px solid #dde6ee; padding-right: 13px; }

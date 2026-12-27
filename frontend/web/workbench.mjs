@@ -1,15 +1,14 @@
-import { calendarView } from './calendar-view.mjs?v=20261220-calendar';
+import { SituationPage, AboutPage, FavoritesPage, TopicEditorial, AskComposer, h, render as renderVue, shallowRef, nextTick, PortalColumns, NewsCard, NewsTimeline, ArticleReader, EvidenceList, useCalendar, pinia, useNavigation, radarBoards } from './framework.mjs';
+import { asNodes, showContent, watchRoute, router } from './vue-shell.mjs';
+import { calendarView } from './calendar-view.mjs?v=20261222-vue';
 import { createMobileGateway } from './mobile-api.mjs?v=20261218-campus';
-import { mountPublicPages } from './public-pages.mjs?v=20261220-public';
+import { mountPublicPages } from './public-pages.mjs?v=20261222-vue';
 
 const labels = {
   ask: '问雷达', pulse: '资讯', daily: '洞察报告', calendar: '关键日历',
   favorites: '收藏', topics: '专题', radar: '态势总览', about: '关于 BioRadar'
 };
 const askPath = '#/app/pulse/ask';
-const radarBoards = [
-  ['class-1', '1类新药'], ['class-2', '2类新药'], ['fda-cder', 'FDA CDER'], ['compound', '复方药物']
-];
 const columns = {
   '': '全部资讯', frontline: '一线', regulatory: '监管', clinical: '临床',
   research: '科研', pharmacy: '药学', industry: '产业'
@@ -83,71 +82,14 @@ export function mountWorkbench(ui) {
     linkToSource, configureDaily, startDaily } = ui;
   const find = selector => document.querySelector(selector);
   const target = find('#mobile-view');
+  const navState = useNavigation(pinia);
   const connection = find('#gateway');
   const accountMenu = find('#account-menu');
   const navigation = find('.workbench-nav');
-  if (!demo) navigation.querySelectorAll('[data-view="about"]').forEach(link => link.remove());
   const appShell = find('#page-app');
   const revealNavigation = find('#workbench-reveal');
   const mobileMenu = find('#workbench-menu');
   const mobileMenuButton = find('#workbench-menu-button');
-  const moduleLabel = find('#current-module');
-  const radarMenus = [...navigation.querySelectorAll('.workbench-radar-nav')].map(group => {
-    const trigger = group.querySelector('button');
-    const panel = group.querySelector('.workbench-radar-menu');
-    const desktop = group.closest('.workbench-primary') !== null;
-    const links = radarBoards.map(([board, label]) => {
-      const link = node('a', '', label);
-      link.href = '#/app/radar/' + board;
-      link.dataset.radarBoard = board;
-      return link;
-    });
-    panel.querySelector('.workbench-radar-links').append(...links);
-
-    function setOpen(open) {
-      panel.hidden = !open;
-      trigger.setAttribute('aria-expanded', String(open));
-    }
-    if (desktop) {
-      group.addEventListener('pointerenter', event => {
-        if (event.pointerType === 'mouse') setOpen(true);
-      });
-      group.addEventListener('pointerleave', event => {
-        if (event.pointerType === 'mouse' && !panel.contains(document.activeElement)) setOpen(false);
-      });
-    }
-    trigger.addEventListener('click', event =>
-      setOpen((desktop && event.pointerType === 'mouse') || panel.hidden));
-    group.addEventListener('focusout', event => {
-      if (!group.contains(event.relatedTarget)) setOpen(false);
-    });
-    group.addEventListener('keydown', event => {
-      if (event.key === 'ArrowDown' && event.target === trigger) {
-        event.preventDefault();
-        setOpen(true);
-        links[0].focus();
-      }
-      if (event.key === 'Escape' && !panel.hidden) {
-        event.preventDefault();
-        event.stopPropagation();
-        setOpen(false);
-        trigger.focus({ preventScroll: true });
-      }
-    });
-    panel.addEventListener('click', event => {
-      if (event.target.closest('a')) setOpen(false);
-    });
-    return { panel, links, setOpen };
-  });
-
-  function markRadarBoard(board) {
-    for (const { links } of radarMenus) {
-      for (const link of links) {
-        if (link.dataset.radarBoard === board) link.setAttribute('aria-current', 'page');
-        else link.removeAttribute('aria-current');
-      }
-    }
-  }
   let navigationScrollAnchor = window.scrollY;
 
   function setNavigationCollapsed(collapsed) {
@@ -170,7 +112,7 @@ export function mountWorkbench(ui) {
     if (navigation.inert || top - navigationScrollAnchor < 32 || top < navigation.offsetHeight) return;
     const menusOpen = [accountMenu, mobileMenu].some(menu => menu.classList.contains('workbench-menu--open') ||
       (typeof menu.showPopover === 'function' && menu.matches(':popover-open')));
-    if (drawer.open || menusOpen || radarMenus.some(({ panel }) => !panel.hidden) ||
+    if (drawer.open || menusOpen || navState.menu ||
         navigation.querySelector(':focus-visible')) {
       navigationScrollAnchor = top;
       return;
@@ -179,7 +121,7 @@ export function mountWorkbench(ui) {
   }
 
   function closeMenus() {
-    for (const menu of radarMenus) menu.setOpen(false);
+    navState.menu = '';
     for (const menu of [accountMenu, mobileMenu]) {
       if (typeof menu.hidePopover === 'function') menu.hidePopover();
       else menu.classList.remove('workbench-menu--open');
@@ -202,7 +144,7 @@ export function mountWorkbench(ui) {
     }
   });
   configureDaily(gateway);
-  const showPage = mountPublicPages({ demo, gateway, node, onLogin: updateAccount });
+  const showPage = mountPublicPages({ demo, gateway, router, onLogin: updateAccount });
   const fixtures = demo ? fetch('./mobile-fixtures.json').then(response => {
     if (!response.ok) throw new Error('移动端样例加载失败。');
     return response.json();
@@ -336,26 +278,21 @@ export function mountWorkbench(ui) {
     }
   }
   function updateAccount() {
-    find('.portal-links').hidden = !canAsk();
+    navState.canAsk = canAsk();
     const account = gateway.connected ? gateway.account : demo ? '演示管理员' : '登录账户';
     ui.setDailyAccount(gateway.accountId);
     const status = gateway.campusActive ? '已登录 · 校园统一身份认证' : gateway.connected ? '已登录 · 移动网关' : demo ? '演示模式' : '未登录';
-    find('#account-name').textContent = account;
-    find('#account-status').textContent = status;
-    connection.querySelector('.workbench-avatar').textContent = Array.from(account)[0];
-    connection.title = account + ' · ' + status;
     const exitLabel = demo && !gateway.connected ? '返回登录页' : '退出登录';
-    find('#account-exit').textContent = exitLabel;
-    find('#mobile-account-exit').textContent = exitLabel;
+    navState.$patch({ account, status, exitLabel });
   }
   function clearWorkbenchSession() {
-    gateway.disconnect(); topic = ''; personalTopic = ''; pulseScope = {};
+    gateway.disconnect(); calendarState.$reset(); topic = ''; personalTopic = ''; pulseScope = {};
     topicView = 'all'; topicOffset = 0; topicReportCursors = [''];
     feed = { mine: false, column: '', label: '' };
     pulseFeedState = undefined;
     if (drawer.open) drawer.close();
     updateAccount();
-    location.hash = '#/login';
+    router.replace('/login');
   }
   let signingOut = false;
   async function leaveWorkbench() {
@@ -515,33 +452,23 @@ export function mountWorkbench(ui) {
       else openSampleSignal(item);
     };
     const clue = item.card_kind === 'lead' || ['lead', 'clue'].includes(item.result_nature);
-    const title = button(item.title, 'feed__ttl workbench-story-link', open);
     if (pulseCard) {
       const { date, topicName, variant } = pulseCard;
-      const column = pulseColumn(item);
-      const headingTag = kind === 'report' ? 'h2' : 'h3';
-      const dateLabel = date && node('time', '', date);
-      if (dateLabel) dateLabel.dateTime = date;
-      if (id) title.dataset.pulseDocument = id;
-      const tags = [
-        tag(topicName, 'tag--column'), tag(articleColumnLabels[column], 'tag--column'),
-        tag(item.withdrawn && '已撤回', 'tag--warn'), tag(item.has_correction && '已更正', 'tag--info'),
-        tag(clue ? '线索 · 待核' : item.biocheck_status === 'passed' ? '已核验' : '', clue ? 'tag--clue' : '')
-      ].filter(Boolean);
-      const sources = [
-        text(sourceName(item)), dateLabel,
-        item.version_id ? button('查看原件', 'pulse-card__evidence',
-          () => openProvenance(item.version_id, !gateway.connected)) : null
-      ].filter(Boolean);
-      const card = node('article', variant ? 'pulse-card pulse-card--' + variant : 'pulse-card',
-        node(headingTag, '', title), bookmark(item, kind),
-        text(item.lead || item.summary, 'pulse-card__summary'),
-        tags.length || sources.length ? node('div', 'pulse-card__meta',
-          tags.length ? node('div', 'pulse-card__labels', ...tags) : null,
-          sources.length ? node('div', 'pulse-card__source', ...sources) : null) : null);
+      const labels = [
+        [topicName, 'tag--column'], [articleColumnLabels[pulseColumn(item)], 'tag--column'],
+        [item.withdrawn && '已撤回', 'tag--warn'], [item.has_correction && '已更正', 'tag--info'],
+        [clue ? '线索 · 待核' : item.biocheck_status === 'passed' ? '已核验' : '', clue ? 'tag--clue' : '']
+      ].filter(([label]) => label);
+      const card = node('article', variant ? 'pulse-card pulse-card--' + variant : 'pulse-card');
       if (id) card.dataset.activityId = id;
+      const saveButton = bookmark(item, kind);
+      renderVue(h(NewsCard, {
+        item, kind, labels, date, source: sourceName(item), docId: id, onRead: open,
+        onEvidence: () => openProvenance(item.version_id, !gateway.connected)
+      }, { default: () => asNodes([saveButton]) }), card);
       return card;
     }
+    const title = button(item.title, 'feed__ttl workbench-story-link', open);
     const info = node('div', 'feed__meta', tag(item.withdrawn && '已撤回', 'tag--warn'),
       tag(item.has_correction && '已更正', 'tag--info'), tag(item.is_demo && '联调样例'),
       tag(clue ? '线索 · 待核' : item.biocheck_status === 'passed' ? '✓ 已核验' : '', clue ? 'tag--clue' : ''),
@@ -571,22 +498,17 @@ export function mountWorkbench(ui) {
     for (const item of items) {
       const raw = item.disclosed_date_cst || item.published_at || '';
       const date = raw.match(/^\d{4}-\d{2}-\d{2}/)?.[0] ?? '日期未提供';
-      if (!groups.has(date)) {
-        const count = node('span');
-        const entries = node('div', 'pulse-day__entries');
-        groups.set(date, { count, entries });
-        list.append(node('section', 'pulse-day',
-          node('header', 'pulse-day__heading', node('h2', '', date), count), entries));
-      }
-      const { count, entries } = groups.get(date);
+      if (!groups.has(date)) groups.set(date, []);
+      const entries = groups.get(date);
       const card = feedCard(item, 'article', false, {});
-      // Limit the timeline to one illustrated story per day.
-      if (!entries.childElementCount && (item.cover_media?.handle || item.cover_media_sha256 || item.rank === 1)) {
+      if (!entries.length && (item.cover_media?.handle || item.cover_media_sha256 || item.rank === 1)) {
         card.prepend(newsCover(item, signal, 'home-lab.webp'));
       }
-      entries.append(card);
-      count.textContent = entries.childElementCount + ' 条';
+      entries.push(card);
     }
+    renderVue(h(NewsTimeline, { groups: [...groups] }, {
+      default: ({ cards }) => asNodes(cards)
+    }), list);
   }
 
   function pulseColumn(item) {
@@ -894,6 +816,7 @@ export function mountWorkbench(ui) {
     function updateList(added = null) {
       const query = pulseQuery.trim().toLowerCase();
       if (!added) {
+        renderVue(null, list);
         list.replaceChildren();
         groups.clear();
         shownCount = 0;
@@ -1115,14 +1038,10 @@ export function mountWorkbench(ui) {
   }
 
   function topicEditorial(entries, official = []) {
-    const name = entry => entry.label || entry.title || entry.name;
     const date = entry => (entry.latest_report?.published_at || entry.latest_report?.disclosed_date_cst || '').slice(0, 10);
     const ordered = entries.slice().sort((a, b) => date(b).localeCompare(date(a)));
     const published = ordered.filter(entry => entry.latest_report);
     const lead = published[0];
-    const short = (entry, label = name(entry)) => node('li', '',
-      button(label, 'workbench-story-link', () => selectTopic(entry.topic_id)),
-      text(date(entry), 'prov'));
     const groups = new Map();
     for (const entry of ordered) {
       const column = pulseColumn(entry.latest_report || {}) || entry.column_code || entry.scope?.column;
@@ -1130,30 +1049,12 @@ export function mountWorkbench(ui) {
       if (!groups.has(group)) groups.set(group, []);
       groups.get(group).push(entry);
     }
-    return [
-      lead && topicView === 'all' ? node('div', 'topic-editorial',
-        node('section', 'topic-editorial-lead', node('h2', '', '本期推荐专题'),
-          illustration('news-research.webp', 'topic-photo'),
-          button(name(lead), 'topic-card-title workbench-story-link', () => selectTopic(lead.topic_id)),
-          text(lead.latest_report.title), text(lead.latest_report.lead || lead.latest_report.summary),
-          text(date(lead), 'prov'),
-          node('div', 'topic-lead-actions', action('查看简报与证据', () =>
-            gateway.connected ? openDocument(documentId(lead.latest_report), 'report') : openSampleSignal(lead.latest_report)))),
-        node('section', '', node('h2', '', '最近更新'),
-          node('ul', 'topic-editorial-list', ...published.slice(0, 5).map(entry => short(entry, entry.latest_report.title))))) : null,
-      official.length ? node('section', 'topic-editorial-group',
-        node('h2', '', '官方专题'), node('ul', 'topic-editorial-list', ...official.map(entry => short(entry)))) : null,
-      ...[...groups].map(([group, items]) => node('section', 'topic-editorial-group',
-        node('h2', '', group),
-        node('ul', 'topic-editorial-list', ...items.map((entry, index) => node('li', '',
-          button(name(entry), 'topic-card-title workbench-story-link', () => selectTopic(entry.topic_id)),
-          text(entry.latest_report?.title || '暂无简报', 'prov'), text(date(entry), 'prov'),
-          index === 0 && entry.latest_report ? text(entry.latest_report.lead || entry.latest_report.summary, 'topic-group-summary') : null,
-          index === 0 && documentId(entry.latest_report || {}) ? button('查看简报与证据', 'workbench-story-link',
-            () => gateway.connected ? openDocument(documentId(entry.latest_report), 'report') : openSampleSignal(entry.latest_report)) : null,
-          !gateway.connected ? topicFollowControl(entry) : null))))),
-      !entries.length && !official.length ? message(topicView === 'mine' ? '暂无个人专题。' : '暂无可阅读的专题。') : null
-    ];
+    if (!entries.length && !official.length) return [message(topicView === 'mine' ? '暂无个人专题。' : '暂无可阅读的专题。')];
+    return [h(TopicEditorial, {
+      lead: topicView === 'all' ? lead : null, published, official, groups: [...groups],
+      hasDocument: documentId, onSelect: selectTopic,
+      onRead: report => gateway.connected ? openDocument(documentId(report), 'report') : openSampleSignal(report)
+    }, { follow: ({ entry }) => gateway.connected ? [] : asNodes([topicFollowControl(entry)]) })];
   }
 
   async function liveTopicContents(signal) {
@@ -1679,24 +1580,22 @@ export function mountWorkbench(ui) {
         }
         if (!selected.size && results.some(result => result.status === 'rejected' &&
             ![404, 422].includes(result.reason?.status))) {
-          output.replaceChildren(message('相关资讯暂时无法加载。',
-            () => renderRelatedArticles(output, article, id, sampleItems, signal)));
+          output.value = { error: '相关资讯暂时无法加载。', retry: () => {
+            output.value = { loading: true };
+            void renderRelatedArticles(output, article, id, sampleItems, signal);
+          } };
           return;
         }
       }
       if (signal.aborted) return;
-      if (!selected.size) {
-        output.closest('.article-related').hidden = true;
-        return;
-      }
-      output.replaceChildren(node('ul', 'article-related__list', ...[...selected].map(([itemId, { item, reason }]) => {
-        const link = node('a', '', item.title);
-        link.href = '#/app/pulse/' + segment(itemId);
-        const date = (item.published_at || item.disclosed_date_cst)?.slice(0, 10);
-        return node('li', '', node('span', 'article-related__meta', [reason, date].filter(Boolean).join(' · ')), link);
-      })));
+      output.value = selected.size ? {
+        items: [...selected].map(([itemId, { item, reason }]) => ({
+          title: item.title, href: '#/app/pulse/' + segment(itemId),
+          meta: [reason, (item.published_at || item.disclosed_date_cst)?.slice(0, 10)].filter(Boolean).join(' · ')
+        }))
+      } : null;
     } catch (error) {
-      if (!signal.aborted) output.replaceChildren(message(error.message));
+      if (!signal.aborted) output.value = { error: error.message };
     }
   }
 
@@ -1729,18 +1628,6 @@ export function mountWorkbench(ui) {
   const classified = (item, classes = '') => node('p', classes,
     item.nature === 'clue' ? tag('线索 · 待核', 'tag--clue') : null,
     item.text, ...footnotes(item.citation_ids));
-  const sourceRows = sources.map((source, index) => {
-    const version = source.version_id || source.evidence_version_id;
-    const card = node('section', 'card evidence-section',
-      node('h4', '', '[' + (index + 1) + '] ' + (source.label || source.source_name || '参考来源')),
-      text(source.support_note, 'prov'),
-      node('div', 'source-actions',
-        ...asList(source.reader_sources).map(ref => linkToSource(ref.title || ref.name || '原始来源', ref.url)),
-        version ? action('查看版本存证', () => openProvenance(version)) : null));
-    card.id = 'source-' + index;
-    card.tabIndex = -1;
-    return card;
-  });
   const blocks = asList(documentData.blocks).map(block => {
     let fragment;
     if (block.type === 'heading') fragment = node('h4', '', block.text);
@@ -1781,15 +1668,17 @@ export function mountWorkbench(ui) {
   const contents = blocks.length ? blocks : asList(documentData.sections).map(section =>
     node('section', 'evidence-section', node('h4', '', section.title), text(section.text || section.body),
       ...footnotes(section.citation_ids)));
-  const evidenceSources = sourceRows.length ? node('details', 'evidence-source-list',
-    node('summary', '', '证据与原件（' + sourceRows.length + '）'), ...sourceRows) : null;
-  if (evidenceSources) evidenceSources.open = true;
+  const evidenceSources = sources.length ? node('details', 'evidence-source-list') : null;
+  if (evidenceSources) {
+    evidenceSources.open = true;
+    renderVue(h(EvidenceList, { sources, onVersion: version => openProvenance(version) }), evidenceSources);
+  }
   const fullText = contents.some(Boolean) ? node(report ? 'details' : 'section', report ? 'evidence-source-list' : 'article-body',
     report ? node('summary', '', '完整正文') : null,
     asList(documentData.toc).length ? row(...documentData.toc.map(item => action(item.text,
       () => document.getElementById('block-' + item.block_id)?.scrollIntoView({ block: 'nearest' })))) : null,
     ...contents) : null;
-  if (report && fullText && !sourceRows.length) fullText.open = true;
+  if (report && fullText && !sources.length) fullText.open = true;
   const lead = documentData.lead || documentData.summary;
   const redundantLead = !report && contents.some(Boolean) && readingText(documentData.title).startsWith(readingText(lead));
   const source = sourceName(documentData);
@@ -2075,12 +1964,12 @@ export function mountWorkbench(ui) {
     });
   }
 
-  const calendarState = { day: '', type: '', gridOpen: false };
+  const calendarState = useCalendar(pinia);
   async function calendar(signal) {
     const fixture = fixtures ? (await fixtures).calendar : null;
     return calendarView({ state: calendarState, fixture, gateway, watched,
       storeWatch: () => save('bioradar.calendar.watch', [...watched]), signal,
-      node, action, button, tag, text, tabs, message, availability, offlineNote, notConnected, openProvenance,
+      availability, offlineNote, notConnected, openProvenance,
       reload: async control => {
         await renderRoute();
         if (current !== 'calendar') return;
@@ -2089,19 +1978,21 @@ export function mountWorkbench(ui) {
       }
     });
   }
+  let sceneId = 0;
   async function radar(signal) {
     const slug = location.hash.split('/')[3];
     const initialView = Math.max(0, radarBoards.findIndex(([id]) => id === slug));
-    const { createSituation } = await import('./situation/view.mjs?v=20261219-portal');
-    return [await createSituation(signal, {
-      gateway: demo ? null : gateway, refresh: renderRoute, initialView,
+    const { loadSituation, mountCharts } = await import('./situation/view.mjs?v=20261222-vue');
+    const assets = await loadSituation(signal, demo ? null : gateway);
+    return [h(SituationPage, {
+      key: ++sceneId, assets, mountCharts, connected: !demo, refresh: renderRoute, initialView,
       onViewChange(view) {
         if (signal.aborted) return;
         const board = radarBoards[view][0];
         const hash = '#/app/radar/' + board;
-        history.replaceState(history.state, '', hash);
         renderedHash = hash;
-        markRadarBoard(board);
+        router.replace(hash.slice(1));
+        navState.board = board;
       }
     })];
   }
@@ -2124,7 +2015,7 @@ export function mountWorkbench(ui) {
     viewRadar.href = '#/app/radar';
     const canvas = node('canvas', 'ask-heading-globe');
     canvas.setAttribute('aria-hidden', 'true');
-    import('./situation/view.mjs?v=20261219-portal')
+    import('./situation/view.mjs?v=20261222-vue')
       .then(({ mountGlobePreview }) => {
         if (!signal.aborted) return mountGlobePreview(canvas, signal, { gateway: demo ? null : gateway });
       })
@@ -2133,131 +2024,10 @@ export function mountWorkbench(ui) {
     return pulseHero;
   }
 
+  let askSequence = 0;
   function ask(signal) {
-    let mode = 'query';
-    const input = node('textarea', 'workbench-input'); input.rows = 4;
-    const autoResize = () => { input.style.height = 'auto'; input.style.height = input.scrollHeight + 'px'; };
-    input.addEventListener('input', autoResize);
     const answer = node('div');
-    const send = node('button', 'ask-send');
-    send.innerHTML = sendArrow;
-    send.type = 'submit'; send.setAttribute('aria-label', '发送问题');
-    const controls = node('div', 'ask-switch');
-    const bottomBar = node('div', 'askbar__bottom', controls);
-    const sample = demo && !gateway.connected;
-    const form = node('form', 'askbar', node('div', 'askbar__combo', input, sample ? bottomBar : null), send);
-    const examples = node('div', 'asksamples');
-    // Fade Up on Scroll：示例问题进入视口时从下方 24px 淡入上移到原位（0.6s），离开视口复位、滚动回来再播放
-    const askFadeObserver = 'IntersectionObserver' in window
-      ? new IntersectionObserver(entries => {
-          for (const entry of entries) {
-            entry.target.classList.toggle('is-visible', entry.isIntersecting);
-          }
-        }, { threshold: 0.2 })
-      : null;
-    const layer = node('div', 'ask-wave-layer');
-    layer.setAttribute('aria-hidden', 'true');
-    signal.addEventListener('abort', () => askFadeObserver?.disconnect(), { once: true });
-    const clear = node('button', 'btn ask-tool');
-    clear.type = 'button';
-    clear.setAttribute('aria-label', '清空问答');
-    clear.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m10 5v6m-4-6v6"/></svg>';
-    clear.addEventListener('click', () => { input.value = ''; answer.replaceChildren(); });
-    const historyButton = node('button', 'btn ask-tool');
-    historyButton.type = 'button';
-    historyButton.setAttribute('aria-label', '历史问答');
-    historyButton.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
-    historyButton.addEventListener('click', openAskHistory);
-    const composer = node('section', 'ask-composer', form, examples, row(clear, historyButton), layer);
-    const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
-    const activeWaves = new Set();
-    function clearWaves() {
-      for (const animation of activeWaves) animation.cancel();
-      activeWaves.clear();
-      layer.replaceChildren();
-    }
-    signal.addEventListener('abort', clearWaves, { once: true });
-    function markWaveLabel(control) {
-      control.replaceChildren(node('span', 'ask-wave-label', control.textContent));
-      return control;
-    }
-    function update() {
-      const switcher = tabs([['query', '常规问询'], ['deep', '深度研判']], mode, value => {
-        mode = value; answer.replaceChildren(); update(); updateExamples();
-      }, 'pilltab pilltab--slide');
-      for (const control of switcher.children) markWaveLabel(control);
-      controls.replaceChildren(switcher);
-    }
-    function updateExamples() {
-      input.placeholder = mode === 'query' ? '查询对象、事件和指标，查看可追溯的出处。' :
-        '按支持证据、反面解释和缺口组织材料，供研究员研判。';
-      const questions = mode === 'query'
-        ? ['江苏在 ADC 与小核酸赛道和上海、北京相比位次如何？', '查询尼莫地平片持有人（MAH）与生产企业']
-        : ['评估 GLP-1 靶点在代谢性肝病中的机制证据强度'];
-      if (askFadeObserver) {
-        for (const sample of examples.querySelectorAll('.asksample')) askFadeObserver.unobserve(sample);
-      }
-      examples.replaceChildren(...questions.map(question => markWaveLabel(button(question, 'asksample', () => {
-        input.value = question; form.requestSubmit();
-      }))));
-      // 等元素挂载到 DOM 后再 observe，否则 IntersectionObserver 拿不到 layout box、无法重播
-      requestAnimationFrame(() => {
-        if (signal.aborted) return;
-        for (const sample of examples.querySelectorAll('.asksample')) {
-          if (askFadeObserver) askFadeObserver.observe(sample);
-          else sample.classList.add('is-visible');
-        }
-      });
-    }
-    function sendWave() {
-      if (motionPreference.matches || typeof send.animate !== 'function') return;
-      clearWaves();
-      const surface = layer.getBoundingClientRect();
-      const buttonBounds = send.getBoundingClientRect();
-      const x = buttonBounds.left + buttonBounds.width / 2;
-      const y = buttonBounds.top + buttonBounds.height / 2;
-      const radius = Math.hypot(Math.max(x - surface.left, surface.right - x),
-        Math.max(y - surface.top, surface.bottom - y));
-      const duration = 880;
-      const labels = Array.from(composer.querySelectorAll('.ask-wave-label'),
-        label => [label, label.getBoundingClientRect()]);
-      const animate = (element, frames, options, remove = false) => {
-        const animation = element.animate(frames, options);
-        activeWaves.add(animation);
-        const finish = () => {
-          activeWaves.delete(animation);
-          if (remove) element.remove();
-        };
-        animation.onfinish = animation.oncancel = finish;
-      };
-      for (const delay of [0, 145]) {
-        const ring = node('span', 'ask-wave-ring');
-        ring.style.width = 2 * radius + 'px';
-        ring.style.left = x - surface.left - radius + 'px';
-        ring.style.top = y - surface.top - radius + 'px';
-        layer.append(ring);
-        animate(ring, [
-          { transform: 'scale(.025)', opacity: 0 },
-          { opacity: delay ? .55 : 1, offset: .12 },
-          { opacity: delay ? .3 : .58, offset: .55 },
-          { transform: 'scale(1)', opacity: 0 }
-        ], { duration, delay, fill: 'backwards' }, true);
-      }
-      for (const [label, bounds] of labels) {
-        const dx = bounds.left + bounds.width / 2 - x;
-        const dy = bounds.top + bounds.height / 2 - y;
-        const delay = Math.hypot(dx, dy) / radius * duration;
-        animate(label, [
-          { transform: 'none', filter: 'none' },
-          { transform: `translate(${Math.sign(dx) * 2}px, ${Math.sign(dy) * 3}px) skewX(-7deg) scaleY(1.13)`,
-            filter: 'url(#ask-glyph-wave)', offset: .23 },
-          { transform: 'translateY(-1px) skewX(4deg) scaleY(.94)', filter: 'url(#ask-glyph-wave)', offset: .56 },
-          { transform: 'none', filter: 'none' }
-        ], { duration: 330, delay, easing: 'ease-out' });
-      }
-    }
-    if (sample) update();
-    updateExamples();
+    const composer = shallowRef(null);
     function renderAnswer(query, envelope) {
       const result = envelope.data ?? {};
       const references = new Map(asList(result.citations).map(citation => [citation.id, citation]));
@@ -2268,17 +2038,14 @@ export function mountWorkbench(ui) {
           ...asList(item.citation_ids).map(id => references.get(id)).filter(Boolean).map(cite))))) : null;
       answer.replaceChildren(...[availability(envelope),
         node('article', 'askans', text(query, 'askans__q'), group('已提供的事实', result.facts), group('待核线索', result.clues),
-          ...asList(result.followups).map(question => action(question, () => { input.value = question; form.requestSubmit(); })),
+          ...asList(result.followups).map(question => action(question, () => composer.value?.(question))),
           !asList(result.facts).length && !asList(result.clues).length && message('当前覆盖范围内未返回可展示的回答。'))].filter(Boolean));
     }
     if (!gateway.connected && !fixtures) return [notConnected()];
-    form.addEventListener('submit', async event => {
-      event.preventDefault();
-      const query = input.value.trim();
-      if (!query || send.disabled) return;
-      const task = routeTask; const requestedMode = mode;
+    async function submitQuery(query, mode) {
+      const task = routeTask;
       let streamTask;
-      send.disabled = true; answer.replaceChildren(loadingStatus('正在读取证据…'));
+      answer.replaceChildren(loadingStatus('正在读取证据…'));
       try {
         if (gateway.connected) {
           const requestId = crypto.randomUUID();
@@ -2297,7 +2064,7 @@ export function mountWorkbench(ui) {
             signal: streamTask.signal,
             timeout: 170000,
             onFrame: frame => {
-              if (task.signal.aborted || mode !== requestedMode) return;
+              if (task.signal.aborted) return;
               if (frame.kind === 'progress') progress.replaceChildren(frame.text);
               else if (frame.kind === 'delta') {
                 progress.classList.remove('loading-status');
@@ -2313,7 +2080,7 @@ export function mountWorkbench(ui) {
           }
         } else {
           const data = await fixtures;
-          if (task.signal.aborted || mode !== requestedMode) return;
+          if (task.signal.aborted) return;
           if (mode === 'deep') {
             if (!/GLP.?1|MASH/i.test(query)) { answer.replaceChildren(message('样例覆盖 GLP-1 与 MASH，可用该关键词预览。')); return; }
             answer.replaceChildren(node('article', 'askans', node('h3', '', '机制证据样例'),
@@ -2327,11 +2094,12 @@ export function mountWorkbench(ui) {
       } catch (error) {
         if (!task.signal.aborted && !streamTask?.signal.aborted)
           answer.replaceChildren(message(error.status === 404 ? '当前移动网关未提供问雷达接口。' : error.message));
-      } finally { send.disabled = false; }
-    });
+      }
+    }
     return [gateway.connected ? null : offlineNote(),
       node('p', 'ask-slogan', '事实和待核线索分开展示，可逐条查证。'),
-      composer, answer];
+      h(AskComposer, { key: ++askSequence, sample: demo && !gateway.connected, submitQuery,
+        onReady: ask => { composer.value = ask; }, onClear: () => answer.replaceChildren(), onHistory: openAskHistory }), answer];
   }
   function askMarkdown(value) {
     const root = node('div', 'ask-md');
@@ -2395,7 +2163,8 @@ export function mountWorkbench(ui) {
     });
   }
   async function about(signal) {
-    const { createAboutFlow, mechanismExample } = await import('./about-flow.mjs?v=20261214-about');
+    const flow = await import('./about-flow.mjs?v=20261222-vue');
+    const { mechanismExample } = flow;
     const link = (title, path, classes = 'btn') => {
       const anchor = node('a', classes, title); anchor.href = '#/app/' + path; return anchor;
     };
@@ -2425,7 +2194,7 @@ export function mountWorkbench(ui) {
           action('当前版原件摘录', () => openCase('trial-07028268-current'))),
         link('阅读洞察报告 →', 'daily'));
     }
-    return [createAboutFlow({ node, button, signal, drawer, onReport: openCase })];
+    return [h(AboutPage, { key: ++sceneId, flow, drawer, onReport: openCase })];
   }
   async function refreshFavoritesAfterRemoval(control) {
     const before = [...target.querySelectorAll('.favorite-list article h2 button')];
@@ -2442,12 +2211,6 @@ export function mountWorkbench(ui) {
     const stored = Object.entries(bookmarks).filter(([, item]) =>
       item.sample === sample && (sample || (accountId && item.accountId === accountId)));
     const daily = ui.getDailyFavorites();
-    const count = text('共 ' + (stored.length + daily.length) + ' 条 · 收藏保存在当前浏览器', 'prov');
-    if (!stored.length && !daily.length) {
-      const entry = node('a', 'btn', '浏览资讯');
-      entry.href = '#/app/pulse';
-      return [count, node('div', 'favorite-empty', message('暂无收藏。'), entry)];
-    }
     const savedCard = item => {
       const card = feedCard({ title: item.title, ...item.preview, id: item.id }, item.kind, true);
       const photo = item.kind === 'report' ? 'news-research.webp' :
@@ -2455,41 +2218,36 @@ export function mountWorkbench(ui) {
       card.prepend(illustration(photo, 'favorite-photo'));
       return card;
     };
-    const entries = stored.map(([key, item]) => ({
-      key, item, slot: node('div', '', savedCard(item))
-    }));
-    const missing = entries.filter(({ item }) => !item.preview);
-    if (sample && missing.length) {
+    const entries = shallowRef(stored.map(([key, item]) => ({ key, item })));
+    if (sample && entries.value.some(({ item }) => !item.preview)) {
       fixtures?.then(fixture => {
         if (signal.aborted) return;
-        for (const { key, item, slot } of missing) {
+        entries.value = entries.value.map(entry => {
+          const { key, item } = entry;
+          if (item.preview || bookmarks[key] !== item) return entry;
           const list = item.kind === 'report' ? fixture.topics?.reports : fixture.pulse?.important_signals;
-          const match = asList(list).find(entry => String(documentId(entry)) === String(item.id));
-          if (!match || bookmarks[key] !== item) continue;
-          const updated = restoreBookmarkPreview(match, item.kind);
-          if (updated) slot.replaceChildren(savedCard(updated));
-        }
+          const match = asList(list).find(doc => String(documentId(doc)) === String(item.id));
+          return match ? { key, item: restoreBookmarkPreview(match, item.kind) || item } : entry;
+        });
       }).catch(() => { /* Keep the saved title if the demo fixture is unavailable. */ });
     }
-    const reports = daily.map(item => {
-      const remove = action('取消收藏', () => { item.remove(); refreshFavoritesAfterRemoval(remove); });
-      return node('article', 'saved-card favorite-story',
-        illustration('news-research.webp', 'favorite-photo'),
-        node('div', 'favorite-story__body',
-          node('h2', '', button(item.title, 'feed__ttl workbench-story-link', item.open)),
-          text('洞察报告 · ' + item.date, 'prov')),
-        row(action('证据卷宗', item.open), remove));
-    });
-    return [count, node('div', 'favorite-list', ...reports, ...entries.map(entry => entry.slot))];
+    return [h({ name: 'FavoriteCollection', setup: () => () => h(FavoritesPage, {
+      daily, entries: entries.value,
+      onRemove: (item, control) => { item.remove(); refreshFavoritesAfterRemoval(control); }
+    }, {
+      empty: () => asNodes([message('暂无收藏。')]),
+      default: ({ item }) => asNodes([savedCard(item)])
+    }) })];
   }
 
   const views = { pulse, topics, radar, calendar, ask, about, favorites: favoritePage };
   async function renderRoute() {
     routeTask?.abort();
-    if (location.hash === '#/app/ask') history.replaceState(history.state, '', askPath);
+    if (location.hash === '#/app/ask') return router.replace(askPath.slice(1));
     let hash = location.hash;
     if (!showPage(hash)) {
       clearPulseHero();
+      await showContent();
       return;
     }
     updateAccount();
@@ -2498,13 +2256,11 @@ export function mountWorkbench(ui) {
     } else if (hash.startsWith('#/app/topics/research/') && !canResearch()) {
       hash = '#/app/topics';
     }
-    if (hash !== location.hash) history.replaceState(history.state, '', hash);
-    const isAsk = hash === askPath;
-    const articleRoute = !isAsk && hash.match(/^#\/app\/pulse\/([^/?#]+)$/);
-    const radarRoute = hash.match(/^#\/app\/radar\/([^/?#]+)$/);
-    const researchRoute = hash.match(/^#\/app\/topics\/research\/([^/?#]+)$/);
+    if (hash !== location.hash) return router.replace(hash.slice(1));
+    const route = router.resolve(hash.slice(1));
+    const isAsk = route.name === 'ask';
+    const { article: articleRoute, board: radarRoute, research: researchRoute, column: sectionKey } = route.params;
     const returnedFromAsk = hash === '#/app/pulse' && renderedHash === askPath;
-    const sectionKey = hash.match(/^#\/app\/pulse\/column\/([a-z]+)$/)?.[1];
     const section = Object.hasOwn(columns, sectionKey) ? sectionKey : '';
     const isFeed = hash === '#/app/pulse' || !!section || sectionKey === 'all';
     if (isFeed && renderedHash !== hash && (sectionKey === 'all' || renderedHash === '#/app/pulse/column/all')) {
@@ -2521,23 +2277,17 @@ export function mountWorkbench(ui) {
     const pulseReturn = isFeed && renderedHash !== hash && !returnedFromAsk
       ? history.state?.pulseReturn : null;
     renderedHash = hash;
-    const requested = isAsk ? 'ask' : articleRoute || isFeed ? 'pulse' : researchRoute ? 'topics' : radarRoute ? 'radar' : hash.match(/^#\/app\/([a-z]+)$/)?.[1];
+    const requested = isAsk ? 'ask' : articleRoute || isFeed ? 'pulse' : researchRoute ? 'topics' : radarRoute ? 'radar' : route.params.page;
     current = Object.hasOwn(labels, requested) ? requested : 'pulse';
     if (hash !== '#/app/pulse') clearPulseHero();
     const task = routeTask = new AbortController();
-    find('#view').dataset.page = articleRoute || researchRoute ? 'article' : current;
-    find('#daily-view').hidden = current !== 'daily';
-    target.hidden = current === 'daily';
+    const active = isAsk ? 'pulse' : current;
+    navState.$patch({
+      page: articleRoute || researchRoute ? 'article' : current, active,
+      label: navigation.querySelector('[data-view="' + current + '"]')?.textContent || labels[current],
+      board: current === 'radar' ? radarBoards.find(([key]) => key === radarRoute)?.[0] ?? radarBoards[0][0] : ''
+    });
     document.title = labels[current] + ' · BioRadar';
-    const routeLinks = navigation.querySelectorAll('[data-view]');
-    moduleLabel.textContent = [...routeLinks].find(link => link.dataset.view === current)?.textContent || labels[current];
-    for (const link of routeLinks) {
-      if (link.dataset.view === (isAsk ? 'pulse' : current)) link.setAttribute('aria-current', 'page');
-      else link.removeAttribute('aria-current');
-    }
-    if (current === 'radar') {
-      markRadarBoard(radarBoards.find(([board]) => board === radarRoute?.[1])?.[0] ?? radarBoards[0][0]);
-    } else markRadarBoard('');
     if (articleRoute) {
       document.title = '资讯正文 · BioRadar';
       const fromFavorites = history.state?.fromFavorites;
@@ -2548,14 +2298,14 @@ export function mountWorkbench(ui) {
         event.preventDefault();
         history.back();
       });
-      const body = node('article', 'article-reading', loadingStatus('正在加载资讯…'));
-      const relatedBody = node('div', 'article-related__body');
-      const related = node('aside', 'article-related', node('h2', '', '相关资讯'), relatedBody);
-      related.hidden = true;
-      target.replaceChildren(back, node('div', 'article-layout', body, related));
+      const reading = shallowRef([loadingStatus('正在加载资讯…')]);
+      const related = shallowRef(null);
+      const reader = h({ setup: () => () => h(ArticleReader, { related: related.value },
+        { default: () => asNodes(reading.value) }) });
+      await showContent(back, reader);
       window.scrollTo({ top: 0, behavior: 'instant' });
       try {
-        const id = decodeURIComponent(articleRoute[1]);
+        const id = articleRoute;
         let content, article, sampleItems;
         if (gateway.connected) {
           const envelope = await gateway.request('articles/' + segment(id), { signal: task.signal });
@@ -2569,7 +2319,13 @@ export function mountWorkbench(ui) {
           content = article ? sampleSignalContents(article, 'h1') : [message('找不到这条资讯。')];
         }
         if (!task.signal.aborted) {
-          body.replaceChildren(...content.filter(Boolean));
+          const title = content.find(el => el?.matches?.('h1'));
+          if (title && article) {
+            content[content.indexOf(title)] = node('header', 'article-reading-title', title, bookmark({ ...article, id }, 'article'));
+          }
+          reading.value = content;
+          await nextTick();
+          if (task.signal.aborted) return;
           if (gateway.connected) {
             const owner = gateway.accountId;
             let started = document.hidden ? null : performance.now();
@@ -2587,26 +2343,19 @@ export function mountWorkbench(ui) {
             }, { signal: task.signal });
             task.signal.addEventListener('abort', finishDwell, { once: true });
           }
-          const title = body.querySelector('h1');
           if (title) {
             title.tabIndex = -1;
-            if (article) {
-              const heading = node('header', 'article-reading-title');
-              title.replaceWith(heading);
-              heading.append(title, bookmark({ ...article, id }, 'article'));
-            }
             title.focus({ preventScroll: true });
           }
           if (article) {
-            related.hidden = false;
-            relatedBody.replaceChildren(node('p', 'prov', '正在查找相关资讯…'));
-            void renderRelatedArticles(relatedBody, article, id, sampleItems, task.signal);
+            related.value = { loading: true };
+            void renderRelatedArticles(related, article, id, sampleItems, task.signal);
           }
         }
       } catch (error) {
         if (!task.signal.aborted) {
           updateAccount();
-          body.replaceChildren(message(error.message, renderRoute));
+          reading.value = [message(error.message, renderRoute)];
         }
       }
       return;
@@ -2616,10 +2365,10 @@ export function mountWorkbench(ui) {
       const back = node('a', 'btn article-back', '返回研究任务');
       back.href = '#/app/topics';
       const body = node('article', 'card article-reading', loadingStatus('正在加载专报…'));
-      target.replaceChildren(back, body);
+      await showContent(back, body);
       window.scrollTo({ top: 0, behavior: 'instant' });
       try {
-        const raw = decodeURIComponent(researchRoute[1]);
+        const raw = researchRoute;
         const once = /^\d+$/.test(raw);
         let data, envelope = null;
         if (gateway.connected) {
@@ -2676,7 +2425,7 @@ export function mountWorkbench(ui) {
       back.href = '#/app/pulse';
       title.unshift(back);
     }
-    target.replaceChildren(...title, loadingStatus('正在加载…'));
+    await showContent(...title, loadingStatus('正在加载…'));
     if (current === 'radar' || isAsk || returnedFromAsk) window.scrollTo({ top: 0, behavior: 'instant' });
     try {
       const contents = current === 'pulse'
@@ -2687,9 +2436,11 @@ export function mountWorkbench(ui) {
         const main = [...title, ...contents.filter(el => el && !side.includes(el))];
         if (side.length) {
           const rail = current === 'topics' ? node('aside', 'topic-rail', ...side) : side[0];
-          target.replaceChildren(node('div', 'portal-columns', node('div', 'portal-content', ...main), rail));
+          await showContent(h(PortalColumns, null, {
+            default: () => asNodes(main), rail: () => asNodes([rail])
+          }));
         } else {
-          target.replaceChildren(...main);
+          await showContent(...main);
         }
         observeActivity(target);
         if (pulseReturn) {
@@ -2701,7 +2452,7 @@ export function mountWorkbench(ui) {
       }
     } catch (error) {
       updateAccount();
-      if (!task.signal.aborted) target.replaceChildren(...title, message(error.message, renderRoute));
+      if (!task.signal.aborted) await showContent(...title, message(error.message, renderRoute));
     }
   }
   for (const [menu, trigger] of [[accountMenu, connection], [mobileMenu, mobileMenuButton]]) {
@@ -2770,11 +2521,12 @@ export function mountWorkbench(ui) {
     window.scrollTo({ top: 0, behavior: 'instant' });
   });
   drawer.addEventListener('close', () => drawerTask?.abort());
-  window.addEventListener('hashchange', () => {
+  watchRoute(() => {
+    // Internal board changes already rendered the new chart in the same shadow root.
+    if (current === 'radar' && renderedHash === location.hash && !routeTask?.signal.aborted) return;
     closeMenus();
     setNavigationCollapsed(false);
     if (drawer.open) drawer.close();
     renderRoute();
-  });
-  renderRoute();
+  }, renderRoute);
 }
