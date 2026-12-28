@@ -17,6 +17,20 @@ MEDIA={"sha256":SHA,"url":"/api/v1/upstream/media/"+SHA,"caption":"试验流程�
 
 
 class MediaValidationTests(unittest.TestCase):
+    def test_editorial_inline_images_preserve_placement_and_require_matching_digest(self):
+        from radar_backend.media import insert_figures, visual_images
+
+        visual = {"kind":"original_media", "block_type":"visual", "media_id":SHA,
+                  "media_sha256":SHA, "image_url":MEDIA["url"], "caption":"原图", "attribution":"作者"}
+        card = {"card_id":"manual:article", "app_blocks":{"blocks":[visual]}}
+        blocks = [{"type":"paragraph"}, {"type":"figure", "media_handle":SHA}, {"type":"paragraph"}]
+        media = insert_figures(blocks, [card], {}, None, False)
+        self.assertEqual([item["handle"] for item in media], [SHA])
+        self.assertEqual([item["type"] for item in blocks], ["paragraph","figure","paragraph"])
+        self.assertFalse(list(visual_images({**card, "card_id":"upstream"})))
+        visual["media_sha256"] = "1"*64
+        self.assertFalse(list(visual_images(card)))
+
     def test_image_only_update_does_not_withdraw_supported_text(self):
         from radar_backend.sync import metadata_only
         previous={"card_id":"card","summary":"受理阶段","cover_media":None}

@@ -50,7 +50,9 @@ def visual_images(card):
                      insert_after=block.get("insert_after") if isinstance(block.get("insert_after"), str) else "")
         if kind == "original_media":
             handle = block.get("media_id")
-            if not (isinstance(handle, str) and HANDLE.fullmatch(handle) and handle.startswith("m-")
+            local = str(card.get("card_id")).startswith("manual:")
+            if not (isinstance(handle, str) and HANDLE.fullmatch(handle)
+                    and (handle == sha if local else handle.startswith("m-"))
                     and url == UPSTREAM_MEDIA + handle):
                 continue
             credit = block.get("attribution")
@@ -96,6 +98,8 @@ def insert_figures(blocks, cards, reference_ids, sections, direct):
     media = []
     seen = {value for b in blocks if b.get("type") == "figure"
             for value in (b.get("media_sha256"), b.get("media_handle")) if value}
+    # Editorial revisions can already contain figures in the original paragraph order.
+    placed = seen.copy()
     positions = {}
     for card in cards:
         key = card.get("card_id")
@@ -107,6 +111,9 @@ def insert_figures(blocks, cards, reference_ids, sections, direct):
                 continue
             identity = ("chart-" + sha) if chart else handle
             if identity in seen or (not chart and sha and sha in seen):
+                if not chart and str(key).startswith("manual:") and handle in placed:
+                    media.append(image)
+                    placed.remove(handle)
                 continue
             cited = [i for i,b in enumerate(blocks)
                      if cid and (cid in (b.get("citation_ids") or []) or key in (b.get("citation_ids") or []))]
