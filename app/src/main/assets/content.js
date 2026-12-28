@@ -850,8 +850,9 @@ function generatedArticleCard(item, {column, searchPosition = 0} = {}) {
       item.backfill && pill('近 14 天回补 '+(item.original_event_date||'')), item.verify_status === 'supported' ? pill('核验支持', 'fact') : checkBadge(item.verify_status),
       (item.card_kind === 'judgment' || item.kind === 'judgment') && pill('研判预警','judgment'),
       category && category !== selected && pill(category), item.card_kind === 'lead' && pill('前沿线索', 'clue'),
-      item.preprint_notice && pill('预印本，未经同行评议', 'clue'),
-      ...list(item.tags).filter(t => t !== category && t !== selected).slice(0,3).map(t => pill(t))),
+      item.preprint_notice && pill('预印本', 'clue'),
+      ...list(item.tags).filter(t => t !== category && t !== selected &&
+        !(item.preprint_notice && (t === '预印本' || t === item.preprint_notice))).slice(0,3).map(t => pill(t))),
     node('span', 'brief-card-meta inline-status',
       [item.source_name || (searchPosition && readerColumns[item.column_code]), readerTime(item.published_at)].filter(Boolean).join(' · '))), cover || '');
   const card = node('article', 'card content-article feed-article', open);
@@ -1273,10 +1274,10 @@ async function openGeneratedArticle(id, report = false) {
     const body = node('article', 'reader-article' + (report ? ' reader-report' : '') + (article.withdrawn ? ' withdrawn-document' : ''),
       report && node('div', 'article-kicker', '专题研究'),
       node('h2', '', article.title),
-      article.preprint_notice && notice('预印本，未经同行评议', 'coverage'),
       ...(article.is_demo || response.mock ? [notice('演示数据：用于验收流程，不代表真实行业事件。', 'coverage')] : []),
       node('div', 'article-meta',
         !report && readerColumns[article.column_code] && pill(readerColumns[article.column_code], 'navy'),
+        article.preprint_notice && pill('预印本', 'clue'),
         article.published_at && (report ? '发布于 ' + readerTime(article.published_at) + '（北京时间）' : readerTime(article.published_at))),
       !report && authorPublication(article, id, serial),
       ...documentNotices(article),

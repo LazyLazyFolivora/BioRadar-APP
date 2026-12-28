@@ -1937,6 +1937,7 @@ def verify_article_images(page, output):
         const result=await original(path,options);
         if(path==='/articles/layout-test')Object.assign(result.data,{
           title:'临床试验完成日期调整，后续进度值得关注',
+          preprint_notice:'预印本，未经同行评议',
           evidence_sections:[{title:'原始资料',lines:['登记记录']}],
           judgment:{state:'open',claim:'试验登记的预计完成日期延后了一年。',why_flagged:'本次更新涉及主要终点的观察时间。',
             alternatives:['可能是登记信息的例行修订。'],falsifiers:['登记方确认原定时间未变。']},
@@ -1948,6 +1949,12 @@ def verify_article_images(page, output):
       };openGeneratedArticle('layout-test');
     }""")
     page.get_by_text('原始来源署名',exact=True).wait_for()
+    assert page.locator('#contentBody .article-meta .pill-clue').all_text_contents() == ['预印本']
+    assert '未经同行评议' not in page.locator('#contentBody').inner_text()
+    assert page.evaluate("""() => {
+      const card = generatedArticleCard({title:'样例',preprint_notice:'预印本，未经同行评议',tags:['预印本']});
+      return card.querySelector('.content-tags').textContent;
+    }""") == '预印本'
     page.locator('.article-figure').last.scroll_into_view_if_needed()
     page.wait_for_function("() => [...document.querySelectorAll('.article-figure img')].filter(e=>e.naturalWidth>0).length===2")
     assert page.evaluate("articleImages") == [['/media/m-12',''], ['/custom-topics/charts/'+'c'*64+'.png','signed']]
