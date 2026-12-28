@@ -12,6 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, func, select
 
 from .content_moderation import moderation_report
+from . import manual_briefs
+from .editorial_import import import_source
 from . import featured
 from .auth import password_hash, password_valid
 from .deepseek_probe import DeepSeekProbe, probe_deepseek
@@ -140,6 +142,8 @@ def content_row(content, revision):
         "summary": revision.summary,
         "tags": revision.subject_tags,
         "card_kind": (revision.document_json or {}).get("card_kind"),
+        "manual": bool(content.input_scope.get("manual_brief")),
+        "pinned": bool((revision.document_json or {}).get("editorial_pin")),
         "topic_id": content.topic_id,
         "revision": revision.revision,
         "moderation_revision": content.moderation_revision,
@@ -446,6 +450,29 @@ def make_admin_router(db, config, jobs, dashboards=None, releases=None):
                 )
         return Envelope(data=job_view(job).model_dump())
 
+    @router.get("/manual-briefs/columns", response_model=Envelope[list])
+    def manual_columns(admin: Admin):
+        from .navigation import HOME_COLUMNS
+        return Envelope(data=HOME_COLUMNS)
+
+    @router.post("/manual-briefs/import", response_model=Envelope[dict])
+    async def import_brief(payload: manual_briefs.Source, admin: Admin):
+        return Envelope(data=await import_source(payload))
+
+    @router.post("/manual-briefs/rewrite", response_model=Envelope[dict])
+    async def rewrite_brief(payload: manual_briefs.Rewrite, admin: Admin):
+        return Envelope(data=await manual_briefs.rewrite(config.effective(db).settings, payload))
+
+    @router.post("/manual-briefs", response_model=Envelope[dict])
+    def publish_brief(payload: manual_briefs.ManualBrief, admin: Admin):
+        with db.session.begin() as session:
+            return Envelope(data=manual_briefs.publish(session, payload, admin.username))
+
+    @router.post("/manual-briefs/{content_id}/pin", response_model=Envelope[dict])
+    def pin_brief(content_id: UUID, payload: manual_briefs.Pin, admin: Admin):
+        with db.session.begin() as session:
+            return Envelope(data=manual_briefs.change_pin(session, str(content_id), payload, admin.username))
+
     @router.get("/contents", response_model=Envelope[dict])
     def contents(
         admin: Admin,
@@ -552,6 +579,9 @@ def make_admin_router(db, config, jobs, dashboards=None, releases=None):
             from .documents import notify_publication, record_change
 
             if payload.action == "withdraw":
+                if content.input_scope.get("manual_brief"):
+                    revision = session.get(ContentRevision, (content.id, content.current_revision))
+                    revision.document_json = {**revision.document_json, "editorial_pin": False}
                 record_change(session, content, "withdrawal", payload.reason)
             elif payload.action == "publish":
                 if previous == "withdrawn":

@@ -146,6 +146,7 @@ def ordered_ids(session, base, owner, anchor, interests):
             Content.id,
             Content.published_at,
             Content.topic_id,
+            doc["editorial_pin"].as_boolean().label("pinned"),
             ContentRevision.subject_tags.label("tags"),
             doc["rec_features"].label("features"),
             doc["rank_score"].as_string().label("rank"),
@@ -200,8 +201,10 @@ def ordered_ids(session, base, owner, anchor, interests):
             if key:
                 recent[key] += weight
     profile = session.get(ReaderSegment, owner)
-    return order_rows(
-        rows, owner, profile.segment if profile else None, follows, recent, reads, anchor, set(interests)
+    pinned = sorted((r for r in rows if r.pinned), key=lambda r: (r.published_at, r.id), reverse=True)
+    return [[r.id, ["编辑置顶"]] for r in pinned] + order_rows(
+        [r for r in rows if not r.pinned], owner, profile.segment if profile else None,
+        follows, recent, reads, anchor, set(interests)
     )
 
 

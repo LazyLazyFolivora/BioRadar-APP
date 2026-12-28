@@ -609,6 +609,10 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
         # Windows registry MIME mappings can incorrectly label .js as text/plain.
         return FileResponse(ROOT / "admin/app.js", media_type="application/javascript")
 
+    @app.get("/admin/manual-briefs.js", include_in_schema=False)
+    def manual_briefs_script():
+        return FileResponse(ROOT / "admin/manual-briefs.js", media_type="application/javascript")
+
     @app.get("/admin/featured.js", include_in_schema=False)
     def featured_script():
         return FileResponse(ROOT / "admin/featured.js", media_type="application/javascript")

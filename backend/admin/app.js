@@ -334,7 +334,7 @@ async function contents() {
       if(checkbox)choices.push({item,checkbox});
       return [item.card_kind==="lead"?badge("一线·单篇审核"):checkbox,
         el("div",{},button(item.title,()=>showContent(item.id),"row-title"),el("div",{class:"sub"},item.summary)),
-        kind(item.kind),el("div",{},badge(item.status),item.is_demo?badge("demo"):null),
+        item.manual?"手动快讯":kind(item.kind),el("div",{},badge(item.status),item.pinned?badge("置顶"):null,item.is_demo?badge("demo"):null),
         date(item.published_at||item.requested_at),button("查看与审核",()=>showContent(item.id),"text-button")];
     });
     updateSelection();
@@ -382,7 +382,9 @@ async function contents() {
 
   showRows(initial);
   return panel("平台内容库","只有平台内容进入此列表。用户的私人定制内容保持独立。",el("div",{},filterbar(true),
-    el("div",{class:"review-actions"},publish,count),result,list),el("a",{href:"#presets"},"生成内容 →"));
+    el("div",{class:"review-actions"},publish,count),result,list),
+    el("div",{class:"review-actions"},el("a",{href:"#presets"},"生成内容 →"),
+      button("手动发布快讯",()=>openManualBrief(),"primary")));
 }
 function modal(title,body) {$("#modal-title").textContent=title;clear($("#modal-content"),body);if(!$("#modal").open)$("#modal").showModal();}
 async function showContent(id) {
@@ -391,6 +393,11 @@ async function showContent(id) {
   if(!session || session!==token || version!==pageVersion)return;
   const actions=el("div",{class:"dialog-actions"});
   if(item.job_id)actions.append(button("查看生成过程",()=>showJob(item.job_id)));
+  if(item.manual && item.status==="published")actions.append(button(item.pinned?"取消置顶":"置顶快讯",async()=>{
+    await post("/manual-briefs/"+item.id+"/pin",{pinned:!item.pinned,expected_revision:item.moderation_revision});
+    if(session!==token || !actions.isConnected)return;
+    $("#modal").close();toast(item.pinned?"已取消置顶":"已置顶");await renderPage();
+  }));
   if(["draft","withdrawn","rejected"].includes(item.status))actions.append(button("审核并发布",()=>moderate(item,"publish"),"primary"));
   if(item.status==="draft")actions.append(button("退回稿件",()=>moderate(item,"reject"),"danger"));
   if(item.status==="published")actions.append(button("下架内容",()=>moderate(item,"withdraw"),"danger"));
@@ -411,7 +418,7 @@ async function showContent(id) {
     el("h3",{},"证据与引用"),
     item.citations.map(c=>el("div",{class:"citation"},el("span",{class:"citation-number"},"["+c.number+"] "+c.card_id),
       el("p",{},c.snapshot.source_name||"来源名称未提供"),el("p",{},"证据版本："+(c.evidence_version_id||"未提供")),
-      item.card_kind==="lead"?el("div",{},el("p",{},c.snapshot.lead?.unverified_note),
+      item.card_kind==="lead" || item.manual ?el("div",{},el("p",{},c.snapshot.lead?.unverified_note),
         (c.snapshot.citations||[]).filter(ref=>/^https?:\/\//i.test(ref?.source_url)).map(ref=>
           el("a",{href:ref.source_url,target:"_blank",rel:"noopener noreferrer"},"查看原始出处 · "+(ref.source_id||"原文")))):null,
       details("展开证据快照",c.snapshot))),

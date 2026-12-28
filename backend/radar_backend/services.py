@@ -365,8 +365,9 @@ class ContentService:
         if scope:
             base = base.where(Content.input_scope.contains(scope))
         days = policy.feed_days
+        pinned = and_(Content.status == "published", ContentRevision.document_json.contains({"editorial_pin": True}))
         if not mine and not topic_id and not upstream_topic and entity_tag is None:
-            base = base.where(Content.published_at >= anchor - timedelta(days=days))
+            base = base.where(or_(Content.published_at >= anchor - timedelta(days=days), pinned))
         if personalized:
             from .recommendations import personalized_page
             return personalized_page(self.db, self.config.settings, base.where(Content.status=="published"),
@@ -396,6 +397,9 @@ class ContentService:
             score = score + case(
                 (ContentRevision.subject_tags.contains([tag]), policy.interest_weight), else_=0
             )
+        if brief_only and not (mine or topic_id or upstream_topic or entity_tag):
+            # Preserve the existing score/id cursor, with a separate range for pinned timestamps.
+            score = case((pinned, func.floor(func.extract("epoch", moment) * 1_000_000)), else_=score)
         ranked = base.with_only_columns(
             Content.id.label("cid"),
             score.label("score"),

@@ -14,6 +14,22 @@
 .dashboard-form label {display:flex;flex-direction:column;gap:6px;min-width:0}
 .dashboard-form input,.dashboard-form textarea,.dashboard-form select {width:100%;min-width:100px;padding:8px;border:1px solid #dfe7e8;border-radius:6px}
 .dashboard-form textarea {min-height:80px}
+.manual-editor,.manual-actions {border:0;padding:0;margin:0;min-width:0}
+.manual-editor {display:grid;gap:14px}
+.manual-editor label {display:grid;gap:6px;min-width:0}
+.manual-editor textarea {resize:vertical;line-height:1.65;min-height:0}
+.manual-editor input:not([type=checkbox]),.manual-editor textarea,.manual-editor select {width:100%;min-width:0}
+.manual-actions,.manual-thumbnail,.manual-editor .manual-pin {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.manual-actions input[type=url] {flex:1;min-width:150px}
+.manual-editor .manual-pin {margin-right:auto}
+.manual-pin input {width:auto;height:auto}
+.manual-thumbnail:empty {display:none}
+.manual-thumbnail img {max-width:160px;max-height:110px;border-radius:8px}
+.manual-pair {display:grid;grid-template-columns:2fr 1fr;gap:16px}
+.manual-preview {overflow-wrap:anywhere}
+.manual-preview img {max-width:100%;max-height:420px}
+.manual-preview .article-body {white-space:pre-wrap;line-height:1.8;margin:16px 0}
+.manual-preview .manual-actions:last-child {justify-content:flex-end}
 .dashboard-panel-editor {border-top:1px solid #dfe7e8;padding:12px 18px}
 .dashboard-panel-editor summary {cursor:pointer;min-height:44px;font-weight:600}
 .dashboard-editor > .toolbar {position:sticky;top:0;z-index:2;background:#f5f8f8;padding:12px;border-bottom:1px solid #dfe7e8}

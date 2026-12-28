@@ -240,6 +240,15 @@ def authorized_image(db, settings, handle, *, owner=None, admin=False, pool=None
         image = next((item for card, sections in session.execute(query)
                       for item in original_images(card)
                       if item["handle"] == handle and display_media(item, sections)), None)
+        if image and str(image.get("card_id")).startswith("manual:"):
+            from .storage import EditorialCover
+
+            cover = session.get(EditorialCover, handle)
+            if not cover:
+                raise HTTPException(404, "配图不存在")
+            return Response(cover.jpeg, media_type="image/jpeg", headers={
+                "Cache-Control": "no-store", "Vary": "Authorization", "X-Content-Type-Options": "nosniff"
+            })
     if not image:
         raise HTTPException(404, "图片不存在或无权访问")
     expected = image["sha256"] if handle.startswith("m-") else None

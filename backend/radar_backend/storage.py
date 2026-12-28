@@ -118,6 +118,13 @@ class Content(Base):
     )
 
 
+class EditorialCover(Base):
+    """Keep image bytes out of feed queries, article JSON and evidence snapshots."""
+    __tablename__ = "editorial_covers"
+    sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
+    jpeg: Mapped[bytes] = mapped_column(LargeBinary)
+
+
 class ContentReuse(Base):
     """Editorially approved public snapshot; never changes ownership of the source."""
     __tablename__ = "content_reuses"

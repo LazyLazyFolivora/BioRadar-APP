@@ -117,6 +117,8 @@ def public_metadata(data, read_at=None):
                 pass  # An absent/invalid timestamp cannot establish that a comment is new.
     return {
         "original_event_date": data.get("original_event_date"),
+        **({"byline": data["editorial_author"], "original_url": data["editorial_url"],
+            "pinned": bool(data.get("editorial_pin"))} if data.get("editorial_author") else {}),
         "backfill": bool(data.get("backfill")),
         "subtags": data.get("subtags", []),
         "entity_tags": data.get("entity_tags", []),

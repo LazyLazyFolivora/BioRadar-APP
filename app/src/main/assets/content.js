@@ -846,7 +846,8 @@ function generatedArticleCard(item, {column, searchPosition = 0} = {}) {
   open.append(node('span', 'feed-article-text',
     node('strong', 'content-title', item.title),
     node('span', 'content-preview', item.lead || item.summary),
-    node('span', 'content-tags', item.withdrawn ? pill('已撤回', 'clue') : item.has_correction && pill('已更正', 'clue'), item.is_demo && pill('合成测试', 'clue'),
+    node('span', 'content-tags', item.pinned && !item.withdrawn && pill('置顶', 'navy'),
+      item.withdrawn ? pill('已撤回', 'clue') : item.has_correction && pill('已更正', 'clue'), item.is_demo && pill('合成测试', 'clue'),
       item.backfill && pill('近 14 天回补 '+(item.original_event_date||'')), item.verify_status === 'supported' ? pill('核验支持', 'fact') : checkBadge(item.verify_status),
       (item.card_kind === 'judgment' || item.kind === 'judgment') && pill('研判预警','judgment'),
       category && category !== selected && pill(category), item.card_kind === 'lead' && pill('前沿线索', 'clue'),
@@ -854,7 +855,7 @@ function generatedArticleCard(item, {column, searchPosition = 0} = {}) {
       ...list(item.tags).filter(t => t !== category && t !== selected &&
         !(item.preprint_notice && (t === '预印本' || t === item.preprint_notice))).slice(0,3).map(t => pill(t))),
     node('span', 'brief-card-meta inline-status',
-      [item.source_name || (searchPosition && readerColumns[item.column_code]), readerTime(item.published_at)].filter(Boolean).join(' · '))), cover || '');
+      [item.byline || item.source_name || (searchPosition && readerColumns[item.column_code]), readerTime(item.published_at)].filter(Boolean).join(' · '))), cover || '');
   const card = node('article', 'card content-article feed-article', open);
   return card;
 }
@@ -1280,6 +1281,8 @@ async function openGeneratedArticle(id, report = false) {
         article.preprint_notice && pill('预印本', 'clue'),
         article.published_at && (report ? '发布于 ' + readerTime(article.published_at) + '（北京时间）' : readerTime(article.published_at))),
       !report && authorPublication(article, id, serial),
+      !report && article.byline && !article.withdrawn && node('div', 'article-meta',
+        '原作者 · ' + article.byline, socialSource(article.original_url)),
       ...documentNotices(article),
       !clean && (article.lead || article.summary) && node('p', 'content-summary', readerProse(article.lead || article.summary)),
       ...(list(article.coverage?.gaps).length && !list(article.blocks).some(block => block.type === 'coverage_note')

@@ -49,6 +49,14 @@ def check_publication(session, content, settings, *, automatic=False, acknowledg
         )
     ).all()
     direct = ((revision.document_json or {}).get("direct_card") or {}) if revision else {}
+    if (not automatic and content.kind == "brief" and content.source == "platform"
+            and content.input_scope.get("manual_brief") and revision and not content.is_demo
+            and len(citations) == 1 and citations[0].upstream_card_id == "manual:" + content.id):
+        from .manual_briefs import check_manual, check_unique_source
+
+        check_manual(revision.title, revision.summary, revision.body, revision.document_json["editorial_author"])
+        check_unique_source(session, content.dedupe_key)
+        return
     if not job:
         reuse = session.get(ContentReuse, content.id)
         if reuse:
