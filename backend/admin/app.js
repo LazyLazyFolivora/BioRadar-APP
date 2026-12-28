@@ -393,6 +393,7 @@ async function showContent(id) {
   if(!session || session!==token || version!==pageVersion)return;
   const actions=el("div",{class:"dialog-actions"});
   if(item.job_id)actions.append(button("查看生成过程",()=>showJob(item.job_id)));
+  if(item.editor)actions.append(button("编辑快讯",()=>openManualBrief(item),"primary"));
   if(item.manual && item.status==="published")actions.append(button(item.pinned?"取消置顶":"置顶快讯",async()=>{
     await post("/manual-briefs/"+item.id+"/pin",{pinned:!item.pinned,expected_revision:item.moderation_revision});
     if(session!==token || !actions.isConnected)return;
@@ -402,6 +403,7 @@ async function showContent(id) {
   if(item.status==="draft")actions.append(button("退回稿件",()=>moderate(item,"reject"),"danger"));
   if(item.status==="published")actions.append(button("下架内容",()=>moderate(item,"withdraw"),"danger"));
   const body=el("div",{},
+    item.editor?actions:null,
     el("div",{},badge(item.status)," ",badge(kind(item.kind)),item.is_demo?badge("demo"):null),
     item.card_kind==="lead"?el("p",{class:"notice"},"前沿线索·未核。请打开原文核对出处、时间和转述范围。发布后仍标为未核，不能作为事实报道。"):null,
     item.is_demo?el("p",{class:"notice"},"这是一篇演示稿件，包含合成数据，仅用于验证流程。"):null,
@@ -411,9 +413,9 @@ async function showContent(id) {
         ({block:"禁止发布",review:"人工复核",observe:"观察",medical:"医药语境"})[hit.level],
         hit.field,hit.word+" × "+hit.count,hit.context,hit.category]))):null,
     el("h2",{class:"article-title"},item.title),el("p",{class:"article-summary"},item.summary),
-    adminImages(item.media),
+    item.editor?manualArticle(item.editor):adminImages(item.media),
     el("div",{class:"muted"},"生成时间 "+date(item.requested_at)+" · 内容版本 "+item.revision),
-    item.sections?.length?item.sections.map(s=>el("section",{class:"article-section"},el("h3",{},s.heading),
+    item.editor?null:item.sections?.length?item.sections.map(s=>el("section",{class:"article-section"},el("h3",{},s.heading),
       el("p",{},s.text),el("small",{class:"muted"},"引用卡片："+(s.citation_ids||[]).join("、")))):el("div",{class:"article-body"},item.body),
     el("h3",{},"证据与引用"),
     item.citations.map(c=>el("div",{class:"citation"},el("span",{class:"citation-number"},"["+c.number+"] "+c.card_id),
@@ -422,7 +424,7 @@ async function showContent(id) {
         (c.snapshot.citations||[]).filter(ref=>/^https?:\/\//i.test(ref?.source_url)).map(ref=>
           el("a",{href:ref.source_url,target:"_blank",rel:"noopener noreferrer"},"查看原始出处 · "+(ref.source_id||"原文")))):null,
       details("展开证据快照",c.snapshot))),
-    details("覆盖范围、缺口与自动核验",item.coverage),actions);
+    details("覆盖范围、缺口与自动核验",item.coverage),item.editor?null:actions);
   modal("内容预览与审核",body);
 }
 async function library() {

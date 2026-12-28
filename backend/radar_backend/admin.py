@@ -8,12 +8,14 @@ from uuid import UUID
 
 import jwt
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, func, select
 
 from .content_moderation import moderation_report
 from . import manual_briefs
 from .editorial_import import import_source
+from .editorial_word import MAX_UPLOAD, import_word
 from . import featured
 from .auth import password_hash, password_valid
 from .deepseek_probe import DeepSeekProbe, probe_deepseek
@@ -459,6 +461,15 @@ def make_admin_router(db, config, jobs, dashboards=None, releases=None):
     async def import_brief(payload: manual_briefs.Source, admin: Admin):
         return Envelope(data=await import_source(payload))
 
+    @router.post("/manual-briefs/docx", response_model=Envelope[dict])
+    async def word_brief(request: Request, admin: Admin):
+        data = bytearray()
+        async for chunk in request.stream():
+            if len(data) + len(chunk) > MAX_UPLOAD:
+                raise HTTPException(413, "Word 文件不能超过 10 MB")
+            data.extend(chunk)
+        return Envelope(data=await run_in_threadpool(import_word, data))
+
     @router.post("/manual-briefs/rewrite", response_model=Envelope[dict])
     async def rewrite_brief(payload: manual_briefs.Rewrite, admin: Admin):
         return Envelope(data=await manual_briefs.rewrite(config.effective(db).settings, payload))
@@ -467,6 +478,11 @@ def make_admin_router(db, config, jobs, dashboards=None, releases=None):
     def publish_brief(payload: manual_briefs.ManualBrief, admin: Admin):
         with db.session.begin() as session:
             return Envelope(data=manual_briefs.publish(session, payload, admin.username))
+
+    @router.post("/manual-briefs/{content_id}/edit", response_model=Envelope[dict])
+    def edit_brief(content_id: UUID, payload: manual_briefs.EditBrief, admin: Admin):
+        with db.session.begin() as session:
+            return Envelope(data=manual_briefs.edit(session, str(content_id), payload, admin.username))
 
     @router.post("/manual-briefs/{content_id}/pin", response_model=Envelope[dict])
     def pin_brief(content_id: UUID, payload: manual_briefs.Pin, admin: Admin):
@@ -544,6 +560,8 @@ def make_admin_router(db, config, jobs, dashboards=None, releases=None):
             }
             from .media import revision_media
             data["media"] = revision_media(session, content)
+            if data["manual"] and content.status == "published" and citations:
+                data["editor"] = manual_briefs.editor_data(session, revision, citations[0].snapshot_json)
         return Envelope(data=data)
 
     @router.post("/contents/{content_id}/moderation", response_model=Envelope[dict])
